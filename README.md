@@ -95,6 +95,12 @@ tokendealer status      # the pots of the current profile, best first
 tokendealer doctor      # configuration, clients and hook files, one line each
 ```
 
+A chat that was open before the install needs nothing in Claude Code and in
+`kiro-cli`: the hooks run from its next prompt, and the overview comes with
+that prompt. Copilot reads its hook files only when it starts. Leave the chat
+with `/exit` and take it up again with `copilot --continue`, which keeps the
+conversation. For the Kiro IDE this has not been measured.
+
 Readings arrive as the clients are used. Until one has, a pot says `nothing
 known yet` and is assumed usable. `doctor` notes it on a line that starts with
 `--`. A note fails nothing, so right after a correct install `doctor` exits 0.
@@ -168,12 +174,16 @@ tokendealer profile show                   # which profile applies here, and why
 tokendealer profile set private            # pin the current directory
 tokendealer profile set private --dir ~/scratch
 tokendealer profile unset --dir ~/scratch
+tokendealer profile set private --client claude-code --session "$CLAUDE_CODE_SESSION_ID"
 tokendealer profile unset --client claude-code --session <id>
 ```
 
-The last line takes back the pin of one session, which is the pin the
-assistant sets after it has asked. Only the pin goes; what else tokendealer
-remembers about the session stays.
+The last two lines are about one session. Inside a Claude Code chat
+`$CLAUDE_CODE_SESSION_ID` holds the id of that chat, so the first of them,
+typed after `!`, pins the chat it is typed in. An empty id is refused. The
+second takes back the pin of a session, which is the pin the assistant sets
+after it has asked. Only the pin goes; what else tokendealer remembers about
+the session stays.
 
 When nothing answers, `settings.unknown_profile` decides what a hook does:
 

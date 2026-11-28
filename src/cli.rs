@@ -178,7 +178,7 @@ pub enum ProfileAction {
         #[arg(long, conflicts_with = "session")]
         dir: Option<PathBuf>,
         /// The client session to pin; needs --client
-        #[arg(long, requires = "client")]
+        #[arg(long, requires = "client", value_parser = session_id)]
         session: Option<String>,
         /// The client the session belongs to
         #[arg(long, value_enum, requires = "session")]
@@ -190,7 +190,7 @@ pub enum ProfileAction {
         #[arg(long, conflicts_with = "session")]
         dir: Option<PathBuf>,
         /// The client session whose pin goes; needs --client
-        #[arg(long, requires = "client")]
+        #[arg(long, requires = "client", value_parser = session_id)]
         session: Option<String>,
         /// The client the session belongs to
         #[arg(long, value_enum, requires = "session")]
@@ -429,6 +429,20 @@ fn command(args: &[OsString]) -> Output {
         }
         Err(error) => usage_output(&error),
     }
+}
+
+/// A session id given with `--session`. One the store would keep under the
+/// name `_` is refused: an empty one, which is what
+/// `--session "$CLAUDE_CODE_SESSION_ID"` gives where the variable is not set,
+/// one of blanks or of dots alone, and `_` itself. No client reports such a
+/// session, so a pin on it would never be looked at.
+fn session_id(text: &str) -> std::result::Result<String, String> {
+    if crate::store::safe_name(text.trim()) == "_" {
+        return Err("not a usable session id; an empty one usually means \
+                    the variable that should hold it is not set"
+            .into());
+    }
+    Ok(text.to_string())
 }
 
 /// What clap's verdict on a command line becomes: help and version go to

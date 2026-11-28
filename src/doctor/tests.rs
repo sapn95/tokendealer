@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use super::accounts::dir_check;
+use super::accounts::{dir_check, expects_on};
 use super::hooks::hook_check;
 use super::*;
 use crate::clients::FilePlan;
@@ -493,7 +493,10 @@ fn an_account_variable_that_is_set_to_nothing_is_no_finding() {
 #[test]
 fn a_pot_expects_a_variable_that_its_env_pass_covers() {
     let verdict = |lines: &str| account_check_with(lines).verdict;
-    assert_eq!(verdict("env_pass = [\"EXAMPLE_KIRO_*\"]"), Verdict::Passed);
+    assert_eq!(verdict("env_pass = [\"EXAMPLE_KIRO_A*\"]"), Verdict::Passed);
+    // This prefix would spare the session variable too, which a task never
+    // has, so a task keeps none of it.
+    assert_eq!(verdict("env_pass = [\"EXAMPLE_KIRO_*\"]"), Verdict::Failed);
     assert_eq!(
         verdict("env_pass = [\"EXAMPLE_KIRO_ACCOUNT\"]"),
         Verdict::Passed
@@ -514,6 +517,34 @@ fn a_pot_expects_a_variable_that_its_when_env_gives_a_value() {
 fn a_pot_that_wants_a_variable_unset_does_not_expect_it() {
     let check = account_check_with("when_env = { EXAMPLE_KIRO_ACCOUNT = \"\" }");
     assert_eq!(check.verdict, Verdict::Failed);
+}
+
+#[test]
+fn an_env_pass_entry_that_a_task_would_not_keep_does_not_excuse_a_variable() {
+    // The pot wants the variable unset, so a task never keeps an `env_pass`
+    // entry for it, and a prefix that also covers it is left out whole.
+    for pass in ["EXAMPLE_KIRO_ACCOUNT", "EXAMPLE_KIRO_*"] {
+        let lines =
+            format!("when_env = {{ EXAMPLE_KIRO_ACCOUNT = \"\" }}\nenv_pass = [\"{pass}\"]");
+        assert_eq!(
+            account_check_with(&lines).verdict,
+            Verdict::Failed,
+            "{pass}"
+        );
+    }
+}
+
+#[test]
+fn a_when_env_name_is_compared_without_regard_to_case_on_windows_only() {
+    let machine = machine_with_pot("when_env = { example_kiro_account = \"work\" }");
+    let expects = |windows| {
+        machine.with(|world| {
+            let pot = &world.config.pots[0];
+            expects_on(world, pot, KIRO_ACCOUNT_ENV, windows)
+        })
+    };
+    assert!(expects(true));
+    assert!(!expects(false));
 }
 
 #[test]

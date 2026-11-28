@@ -3,6 +3,7 @@
 use crate::clients::ClientKind;
 use crate::config::Pot;
 use crate::dealer::World;
+use crate::exec;
 use crate::process;
 
 use super::Check;
@@ -47,7 +48,7 @@ fn stray_check(world: &World, kind: ClientKind, pots: &[&Pot]) -> Option<Check> 
         .copied()
         .filter(|name| Some(*name) != dir_env)
         .filter(|name| is_set(world, name))
-        .filter(|name| !pots.iter().any(|pot| expects(pot, name)))
+        .filter(|name| !pots.iter().any(|pot| expects(world, pot, name)))
         .collect();
     (!stray.is_empty()).then(|| {
         Check::failed(format!(
@@ -114,16 +115,30 @@ fn is_set(world: &World, name: &str) -> bool {
 }
 
 /// Whether a pot expects the variable `name` to be set: `when_env` gives it
-/// a value, or an `env_pass` entry covers it. A `when_env` entry with an
-/// empty value expects the opposite.
-fn expects(pot: &Pot, name: &str) -> bool {
+/// a value, or an `env_pass` entry covers it and a task of the pot keeps that
+/// entry ([`crate::exec::passed`]). A `when_env` entry with an empty value
+/// expects the opposite, and so an `env_pass` entry that would spare such a
+/// variable does not count.
+fn expects(world: &World, pot: &Pot, name: &str) -> bool {
+    expects_on(world, pot, name, cfg!(windows))
+}
+
+/// [`expects`] with the platform passed in, so that a test on any system can
+/// check both: names are compared without regard to ASCII case on Windows.
+pub(super) fn expects_on(world: &World, pot: &Pot, name: &str, windows: bool) -> bool {
+    let same = |other: &str| {
+        if windows {
+            other.eq_ignore_ascii_case(name)
+        } else {
+            other == name
+        }
+    };
     let selected = pot
         .when_env
-        .get(name)
-        .is_some_and(|value| !value.is_empty());
+        .iter()
+        .any(|(other, value)| same(other) && !value.is_empty());
     selected
-        || pot
-            .env_pass
+        || exec::passed(world, pot)
             .iter()
             .any(|entry| process::covers(entry, name))
 }

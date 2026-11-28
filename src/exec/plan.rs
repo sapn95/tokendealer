@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::clients::{self, ClientKind, ExecPlan};
+use crate::clients::{self, ClientKind, ExecPlan, RunMode};
 use crate::config::{self, Pot};
 use crate::dealer::{self, DEPTH_ENV, World};
 use crate::paths;
@@ -83,19 +83,8 @@ pub(super) fn with_environment(
 ) -> ExecPlan {
     let home = &world.dirs.home;
     let unset = unset_by_pot(pot);
-    // The pot is defined by these variables being absent, so no `env_pass`
-    // entry may let one of them through. Nor may it let through what lifts
-    // a mode or names the calling session, which no task may have.
-    let always = clients::always_absent(world.clients);
-    let absent: Vec<&str> = command
-        .env_remove
-        .iter()
-        .map(String::as_str)
-        .chain(unset.iter().map(String::as_str))
-        .chain(always)
-        .collect();
     let mut env_keep = command.env_keep;
-    for entry in kept(pot, &absent, covers) {
+    for entry in kept(pot, &absent(world, &command.env_remove, &unset), covers) {
         push_once(&mut env_keep, entry);
     }
     let mut env_remove = command.env_remove;
@@ -103,17 +92,60 @@ pub(super) fn with_environment(
         push_once(&mut env_remove, entry);
     }
     let set = pot.when_env.iter().filter(|(_, value)| !value.is_empty());
-    let mut env: BTreeMap<String, String> = set
-        .map(|(name, value)| (name.clone(), paths::home_text(value, home)))
-        .collect();
-    env.extend(command.env);
-    env.extend(clients::pot_env(pot, home));
-    env.insert(DEPTH_ENV.to_string(), "1".to_string());
+    let mut env = BTreeMap::new();
+    let layers = [
+        set.map(|(name, value)| (name.clone(), paths::home_text(value, home)))
+            .collect(),
+        command.env,
+        clients::pot_env(pot, home),
+        BTreeMap::from([(DEPTH_ENV.to_string(), "1".to_string())]),
+    ];
+    for layer in layers {
+        merge_env(&mut env, layer, cfg!(windows));
+    }
     ExecPlan {
         env,
         env_remove,
         env_keep,
         ..command
+    }
+}
+
+/// The variables that no `env_pass` entry may let through: what `removed`
+/// says the adapter's plan removes, and what the pot wants `unset`. The pot is
+/// defined by these being absent. So are the variables that lift a mode or
+/// name the calling session, which no task may have.
+fn absent<'a>(world: &World, removed: &'a [String], unset: &'a [String]) -> Vec<&'a str> {
+    let always = clients::always_absent(world.clients);
+    let named = removed.iter().chain(unset).map(String::as_str);
+    named.chain(always).collect()
+}
+
+/// The `env_pass` entries of `pot` that a handed-over task of it keeps: the
+/// ones [`plan`] puts into `env_keep`. `doctor` asks here whether a variable
+/// that is set is let through on purpose.
+pub(crate) fn passed(world: &World, pot: &Pot) -> Vec<String> {
+    let adapter = (world.clients)(pot.client);
+    let command = adapter.exec_plan(pot, RunMode::Read, "", &world.dirs.home);
+    let unset = unset_by_pot(pot);
+    let absent = absent(world, &command.env_remove, &unset);
+    kept(pot, &absent, process::covers)
+}
+
+/// Lay `layer` over `env`. Where `windows` is set, a name replaces one that
+/// differs from it in ASCII case only: Windows reads both as one variable and
+/// would take whichever it meets last, which is the lower layer's when that
+/// sorts after.
+pub(super) fn merge_env(
+    env: &mut BTreeMap<String, String>,
+    layer: BTreeMap<String, String>,
+    windows: bool,
+) {
+    for (name, value) in layer {
+        if windows {
+            env.retain(|other, _| !other.eq_ignore_ascii_case(&name));
+        }
+        env.insert(name, value);
     }
 }
 

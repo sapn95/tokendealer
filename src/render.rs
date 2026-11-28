@@ -357,13 +357,21 @@ fn compose(
     ranked: &[Ranked],
 ) -> String {
     let profile = profile.map_or("?", |resolved| resolved.profile.as_str());
-    let parts = [
-        Some(first_part(profile, own, mismatch)),
-        own.and_then(|pot| window_list(&pot.id, shares)),
-        next_part(own, ranked),
-    ];
-    let parts: Vec<String> = parts.into_iter().flatten().collect();
-    one_line(&parts.join(" | "))
+    let line = |shown: usize| {
+        let parts = [
+            Some(first_part(profile, own, mismatch)),
+            own.and_then(|pot| window_list(&pot.id, shares)),
+            next_part(own, ranked, shown),
+        ];
+        let parts: Vec<String> = parts.into_iter().flatten().collect();
+        parts.join(" | ")
+    };
+    // The second pot of the last part goes before anything is cut.
+    let full = line(NEXT_SHOWN);
+    if printable(&full).chars().count() <= STATUSLINE_WIDTH {
+        return one_line(&full);
+    }
+    one_line(&line(1))
 }
 
 /// The first part of the status line: the profile, or with a mismatch the
@@ -391,19 +399,36 @@ fn window_list(pot_id: &str, shares: &[Share]) -> Option<String> {
     Some(format!("{pot_id} {} left", windows.join(" ")))
 }
 
-/// The last part of the status line: the pot to turn to next, by the rule
-/// of `tokendealer next`: [`rank::best`], the first usable pot in ranked
-/// order. `None` when no pot is usable, and when the best one is the
-/// session's own, because then there is nowhere better to go. Where `run`
-/// would send a task is another question; see
-/// [`crate::exec::handover_pot`].
-fn next_part(own: Option<&Pot>, ranked: &[Ranked]) -> Option<String> {
+/// The last part of the status line: the pots to turn to next, as
+/// `next kiro-work 98%, copilot-work`. The first is the one of
+/// `tokendealer next`, [`rank::best`], the first usable pot in ranked order;
+/// up to `shown` usable pots follow it in that order, the session's own pot
+/// left out. A pot without a known share is named alone.
+///
+/// `None` when no pot is usable, and when the best one is the session's own,
+/// because then there is nowhere better to go. Where `run` would send a task
+/// is another question; see [`crate::exec::handover_pot`].
+fn next_part(own: Option<&Pot>, ranked: &[Ranked], shown: usize) -> Option<String> {
     let best = rank::best(ranked).filter(|best| !is_own(best, own))?;
-    Some(match best.left {
-        Some(left) => format!("next {} {}", best.pot.id, percent(left)),
-        None => format!("next {}", best.pot.id),
-    })
+    let shown: Vec<String> = ranked
+        .iter()
+        .filter(|entry| entry.state.usable() && !is_own(entry, own))
+        .take(shown)
+        .map(|entry| match entry.left {
+            Some(left) => format!("{} {}", entry.pot.id, percent(left)),
+            None => entry.pot.id.clone(),
+        })
+        .collect();
+    debug_assert!(
+        shown
+            .first()
+            .is_some_and(|first| first.starts_with(&best.pot.id))
+    );
+    Some(format!("next {}", shown.join(", ")))
 }
+
+/// How many pots the last part of the status line names at most.
+const NEXT_SHOWN: usize = 2;
 
 /// Make text fit a status line: [`printable`], and cut to
 /// [`STATUSLINE_WIDTH`] characters with a `…` in the last place when it is
@@ -1311,6 +1336,41 @@ no pots to show
         let ranked = [ready(&kiro, 0.98, DAY, "")];
         let line = statusline(Some(&work()), None, true, &ranked, &none(), NOW);
         assert_eq!(line, "!! work on an unknown account | next kiro-work 98%");
+    }
+
+    #[test]
+    fn the_status_line_names_the_second_usable_pot_too_and_no_third() {
+        let claude = private_pot("claude-private", ClientKind::ClaudeCode);
+        let kiro = pot("kiro-work", ClientKind::Kiro);
+        let copilot = pot("copilot-work", ClientKind::Copilot);
+        let bedrock = metered("claude-bedrock", ClientKind::ClaudeCode);
+        let mut unknown = ready(&copilot, 0.5, DAY, "");
+        unknown.left = None;
+        let ranked = [
+            ready(&kiro, 0.98, DAY, ""),
+            ready(&claude, 0.66, DAY, ""),
+            unknown,
+            ready(&bedrock, 0.9, DAY, ""),
+        ];
+        let line = compose(Some(&work()), Some(&claude), &[], true, &ranked);
+        assert_eq!(
+            line,
+            "!! work on claude-private | next kiro-work 98%, copilot-work"
+        );
+    }
+
+    #[test]
+    fn the_second_pot_goes_before_the_line_is_cut() {
+        let claude = private_pot("claude-private", ClientKind::ClaudeCode);
+        let kiro = pot("kiro-work", ClientKind::Kiro);
+        let copilot = pot("copilot-work-long", ClientKind::Copilot);
+        let shares = [("5h", 0.66)];
+        let ranked = [ready(&kiro, 0.98, DAY, ""), ready(&copilot, 0.5, DAY, "")];
+        let line = compose(Some(&work()), Some(&claude), &shares, true, &ranked);
+        assert_eq!(
+            line,
+            "!! work on claude-private | claude-private 5h 66% left | next kiro-work 98%"
+        );
     }
 
     #[test]

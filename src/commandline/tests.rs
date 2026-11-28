@@ -151,6 +151,10 @@ const REFUSED: &[(&str, Refusal)] = &[
     ("tokendealer --%", Refusal::Character),
     ("tokendealer run --% %PATH%", Refusal::Character),
     ("--% tokendealer", Refusal::Character),
+    // The same token in single quotes, which PowerShell acts on as well.
+    ("tokendealer '--%'", Refusal::StopParsing),
+    ("tokendealer run '--%' %PATH%", Refusal::StopParsing),
+    ("tokendealer run -- '--%'", Refusal::StopParsing),
     // Typographic quotes, in a quoted word and outside.
     ("tokendealer run -- 'a\u{2019}; whoami; #'", Refusal::Quote),
     ("tokendealer run -- 'a\u{2018}; whoami; #'", Refusal::Quote),
@@ -230,6 +234,14 @@ fn every_ascii_character_outside_the_plain_set_is_refused_in_an_unquoted_word() 
 }
 
 #[test]
+fn a_quoted_word_that_only_contains_part_of_the_token_is_a_plain_word() {
+    for word in ["--%x", "x--%", "-- %", "--"] {
+        let command = format!("tokendealer run -- '{word}'");
+        assert_eq!(plain_words(&command).map(|w| w.len()), Ok(4), "{word}");
+    }
+}
+
+#[test]
 fn every_unquoted_plain_character_is_accepted_in_any_word() {
     for word in ["a", "-", "--", "-x", "a=b", "a+b", "a:b", "./x", "_", "9"] {
         let command = format!("tokendealer {word}");
@@ -258,6 +270,7 @@ fn every_reason_has_words_that_quote_nothing() {
         Refusal::Glued,
         Refusal::Unterminated,
         Refusal::QuotedProgram,
+        Refusal::StopParsing,
     ];
     for reason in reasons {
         let text = reason.to_string();

@@ -63,6 +63,9 @@
 //! that touches another quote or a character, as in `'a''b'`, `'a'b` or
 //! `a'b'`, joins words differently in the two shells and is refused.
 //!
+//! A quoted word whose whole content is `--%` is refused too: PowerShell acts
+//! on that token even when it is quoted.
+//!
 //! **The first word** is the program, and it may not be quoted. In PowerShell
 //! a quoted first word is a string, not a command. The callers compare it
 //! with the names of this program, so a first word that holds a character
@@ -91,6 +94,8 @@ pub enum Refusal {
     Unterminated,
     /// A quoted first word.
     QuotedProgram,
+    /// A quoted word that is `--%`, which PowerShell acts on even in quotes.
+    StopParsing,
 }
 
 impl fmt::Display for Refusal {
@@ -104,6 +109,7 @@ impl fmt::Display for Refusal {
             Self::Glued => "a quoted word that touches another quote or a character",
             Self::Unterminated => "an unclosed quote",
             Self::QuotedProgram => "a quoted program name",
+            Self::StopParsing => "the stop-parsing token --% in quotes",
         })
     }
 }
@@ -113,6 +119,10 @@ const PLAIN_PUNCTUATION: [char; 7] = ['_', '.', '/', ':', '=', '+', '-'];
 
 /// The typographic single quotes, which PowerShell reads as `'`.
 const CURLY_SINGLE: [char; 4] = ['\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}'];
+
+/// The stop-parsing token of PowerShell. It is refused unquoted, where it
+/// holds a `%`, and quoted, where PowerShell acts on it all the same.
+const STOP_PARSING: &str = "--%";
 
 /// A space or a tab, the only separators.
 fn is_blank(c: char) -> bool {
@@ -162,9 +172,9 @@ fn quoted_word(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Result<S
         }
     }
     match chars.peek() {
-        None => Ok(word),
-        Some(&c) if is_blank(c) => Ok(word),
-        Some(_) => Err(Refusal::Glued),
+        Some(&c) if !is_blank(c) => Err(Refusal::Glued),
+        _ if word == STOP_PARSING => Err(Refusal::StopParsing),
+        _ => Ok(word),
     }
 }
 

@@ -27,18 +27,50 @@ fn a_brief_capture_ends_a_program_that_takes_longer_than_its_part_of_a_second() 
     assert!(!shell_kill("-0", stage.pid("pid")));
 }
 
-/// Wait until no process `pid` is left, and say whether that happened
+/// Whether the process `pid` is still running. One that has ended and is
+/// not yet reaped is a zombie: `kill -0` still finds it, but nothing of it
+/// runs, and no signal removes it. An orphan stays one for as long as its
+/// new parent does not reap it, as in a container whose first process does
+/// not. Where `ps` is missing, a zombie counts as running.
+fn running(pid: u32) -> bool {
+    if !shell_kill("-0", pid) {
+        return false;
+    }
+    let ps = Command::new("/bin/ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output();
+    let zombie = ps.is_ok_and(|ps| String::from_utf8_lossy(&ps.stdout).trim().starts_with('Z'));
+    !zombie
+}
+
+/// Wait until no process `pid` is running, and say whether that happened
 /// within [`SOON`]. A process that was killed is gone only once its
-/// parent has reaped it, which for an orphan takes a moment.
+/// parent has reaped it, which for an orphan takes a moment; one that
+/// nobody reaps counts as gone from the moment it ended.
 fn gone_soon(pid: u32) -> bool {
     let waiting = Instant::now();
-    while shell_kill("-0", pid) {
+    while running(pid) {
         if waiting.elapsed() > SOON {
             return false;
         }
         thread::sleep(POLL);
     }
     true
+}
+
+#[test]
+fn an_ended_process_that_nobody_has_reaped_is_gone() {
+    if group_of(std::process::id()).is_none() {
+        eprintln!("skipped: /bin/ps is not on this machine");
+        return;
+    }
+    let mut child = Command::new("/bin/sleep").arg("20").spawn().unwrap();
+    assert!(running(child.id()));
+    child.kill().unwrap();
+    // Not waited for: the child stays a zombie until `wait` below, which
+    // `kill -0` still finds.
+    assert!(gone_soon(child.id()));
+    child.wait().unwrap();
 }
 
 /// A script that starts a sleep of its own in the background, notes its

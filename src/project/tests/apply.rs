@@ -62,7 +62,7 @@ fn an_empty_file_applies_and_sets_nothing() {
 #[test]
 fn every_setting_the_file_writes_is_taken_and_every_other_stays() {
     let text = "[settings]\non_mismatch = \"handover\"\nunknown_profile = \"block\"\n\
-                brief = false\nwarn_at = [90, 50, 90]\nhandover_tools = [\"Read\"]\n\
+                brief = false\nwarn_at = [90, 50, 90]\nhandover_tools = [\"TodoWrite\"]\n\
                 max_mode = \"read\"\n";
     let global = config_with("max_mode = \"write\"\nrun_metered = true");
     let (_, file, found, adjusted) = applied(&global, text);
@@ -71,7 +71,7 @@ fn every_setting_the_file_writes_is_taken_and_every_other_stays() {
         "unknown_profile = block",
         "brief = false",
         "warn_at = [50, 90]",
-        "handover_tools = Read",
+        "handover_tools = TodoWrite",
         "max_mode = read",
     ]
     .map(str::to_string)
@@ -82,7 +82,7 @@ fn every_setting_the_file_writes_is_taken_and_every_other_stays() {
     assert_eq!(settings.unknown_profile, UnknownProfile::Block);
     assert!(!settings.brief);
     assert_eq!(settings.warn_at, [50, 90]);
-    assert_eq!(settings.handover_tools, ["Read"]);
+    assert_eq!(settings.handover_tools, ["TodoWrite"]);
     assert_eq!(settings.max_mode, RunMode::Read);
     // What the file does not write is the configuration's own.
     assert!(settings.run_metered);
@@ -210,11 +210,13 @@ fn values_that_the_settings_check_refuses_are_refused_in_a_project_file_too() {
     for (line, expected) in [
         ("warn_at = [0]", "settings.warn_at holds 0"),
         ("warn_at = [100]", "settings.warn_at holds 100"),
+        // Refused either as a malformed name or as a tool the configuration
+        // does not allow; both name the key.
         (
             "handover_tools = [\"two words\"]",
-            "settings.handover_tools has",
+            "settings.handover_tools",
         ),
-        ("handover_tools = [\"\"]", "settings.handover_tools has"),
+        ("handover_tools = [\"\"]", "settings.handover_tools"),
     ] {
         let message = refusal(&format!("[settings]\n{line}\n"));
         assert!(message.contains(expected), "{line}: {message}");
@@ -285,5 +287,59 @@ fn found_file(found: &Found) -> PathBuf {
     match found {
         Found::Applied { file, .. } => file.clone(),
         other => panic!("expected an applied file, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_project_file_may_not_loosen_a_guard() {
+    for (global, line, expected) in [
+        (
+            "on_mismatch = \"warn\"",
+            "on_mismatch = \"ignore\"",
+            "settings.on_mismatch is ignore, which is weaker than the warn",
+        ),
+        (
+            "on_mismatch = \"block\"",
+            "on_mismatch = \"handover\"",
+            "settings.on_mismatch is handover, which is weaker than the block",
+        ),
+        (
+            "unknown_profile = \"ask\"",
+            "unknown_profile = \"ignore\"",
+            "settings.unknown_profile is ignore, which is weaker than the ask",
+        ),
+        (
+            "unknown_profile = \"block\"",
+            "unknown_profile = \"ask\"",
+            "settings.unknown_profile is ask, which is weaker than the block",
+        ),
+        (
+            "",
+            "handover_tools = [\"Bash\"]",
+            "settings.handover_tools names \"Bash\", which the configuration does not allow",
+        ),
+    ] {
+        let tree = Tree::new();
+        let dir = tree.dir("home/repo");
+        tree.project(&dir, &format!("[settings]\n{line}\n"));
+        let Found::Broken { message, .. } = tree.found(&config_with(global), &dir) else {
+            panic!("{line}: expected a refusal");
+        };
+        assert!(message.contains(expected), "{line}: {message}");
+    }
+}
+
+#[test]
+fn a_project_file_may_tighten_a_guard() {
+    for (global, line) in [
+        ("on_mismatch = \"ignore\"", "on_mismatch = \"warn\""),
+        ("on_mismatch = \"warn\"", "on_mismatch = \"handover\""),
+        ("on_mismatch = \"handover\"", "on_mismatch = \"block\""),
+        ("unknown_profile = \"ignore\"", "unknown_profile = \"ask\""),
+        ("unknown_profile = \"ask\"", "unknown_profile = \"block\""),
+        ("", "handover_tools = []"),
+    ] {
+        let (_, _, found, _) = applied(&config_with(global), &format!("[settings]\n{line}\n"));
+        assert!(matches!(found, Found::Applied { .. }), "{line}: {found:?}");
     }
 }

@@ -18,12 +18,16 @@
 # profile = "work"
 
 [settings]
-# What a hook does when a session runs on a pot its profile may not use:
-# "warn", "block", "ignore" or "handover".
+# A project file may only make a guard stricter than your configuration, never
+# weaker: anything else is refused, so a cloned repository cannot switch the
+# hooks off for itself.
+
+# What a hook does when a session runs on a pot its profile may not use, from
+# weakest to strictest: "ignore", "warn", "handover", "block".
 # on_mismatch = "handover"
 
-# What a hook does when no rule and no pin names a profile: "ask", "block"
-# or "ignore".
+# What a hook does when no rule and no pin names a profile, from weakest to
+# strictest: "ignore", "ask", "block".
 # unknown_profile = "ask"
 
 # Whether a session opens with an overview of the pots.
@@ -34,7 +38,8 @@
 
 # The tools a session on the wrong pot may still use when on_mismatch is
 # "handover". The names are the ones the client gives its tools. Shell calls
-# that do nothing but run tokendealer are allowed whatever this says.
+# that do nothing but run tokendealer are allowed whatever this says. A project
+# may only leave tools out of the configuration's list.
 # handover_tools = ["AskUserQuestion", "TodoWrite"]
 
 # The most a handed-over task may do: "read", "write" or "full". A project may

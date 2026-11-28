@@ -110,8 +110,13 @@ read. These are the only keys:
 | Key | Meaning |
 | --- | --- |
 | `profile` | The tree belongs to this profile. It acts like a pin on the directory of the file, and a rule of the global configuration still beats it ([profiles.md](profiles.md)). The profile must exist in the global configuration. |
-| `[settings]` `on_mismatch`, `unknown_profile`, `brief`, `warn_at`, `handover_tools` | Replace the global value for this tree. |
-| `[settings]` `max_mode` | Only equal to or lower than the global value. A project may tighten and never widen. |
+| `[settings]` `brief`, `warn_at` | Replace the global value for this tree. |
+| `[settings]` `on_mismatch` | Only as strict as the global value or stricter, in the order `ignore`, `warn`, `handover`, `block`. |
+| `[settings]` `unknown_profile` | Only as strict as the global value or stricter, in the order `ignore`, `ask`, `block`. |
+| `[settings]` `handover_tools` | Only tools the global list names; a project may leave tools out. |
+| `[settings]` `max_mode` | Only equal to or lower than the global value. |
+
+A project may tighten a guard and never loosen one.
 
 Anything else is an error that names the file and the line: pots, profiles,
 rules, homes, `args`, `env`, `require`, `texts` and the rest of the settings.

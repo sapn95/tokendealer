@@ -78,13 +78,14 @@ turn into the global one, which is the wider setting.
 
 ## What it costs
 
-A project can still switch a guard off for its own tree. `on_mismatch =
-"ignore"` and `unknown_profile = "ignore"` are allowed, because tightening is
-not the only thing a person wants from the file, and so a clone can silence
-hooks for itself. What it cannot do is move a directory out of a profile a
-rule gives it, widen a hand-over or say anything to the assistant in its own
-words. A person who does not want this checks the file after a `git clone`,
-as they would a `Makefile`.
+A project cannot switch a guard off for its own tree. `on_mismatch` may only
+move up the order `ignore`, `warn`, `handover`, `block`, `unknown_profile` up
+`ignore`, `ask`, `block`, and `handover_tools` may only leave tools out, so a
+clone cannot silence the hooks or let a session on the wrong pot use more
+tools. Nor can it move a directory out of a profile a rule gives it, widen a
+hand-over or say anything to the assistant in its own words. A person who
+wants a guard off for a tree sets that in the global configuration, which no
+clone can write.
 
 The check on the owner uses the owner of the home directory, as the
 repository check does, and not the user id of the process. Where the home

@@ -1,0 +1,138 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: format
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Nothing here pushes, and `pull_request` runs code from strangers.
+          persist-credentials: false
+      - name: toolchain
+        # rust-toolchain.toml names the release; this installs it.
+        run: rustup toolchain install
+      - name: cargo fmt
+        run: cargo fmt --check
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: rustup toolchain install
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: clippy, as Windows sees the code
+        # Checking needs no linker, and the crate has no C dependencies, so
+        # the code behind `cfg(windows)` is linted here as well.
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+      - name: leak lint
+        run: ./scripts/leak-lint.sh
+
+  workflows:
+    name: lint workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: actionlint
+        uses: raven-actions/actionlint@v2.2.0
+        env:
+          # shellcheck's info and style notes are advisory here; a warning or
+          # worse blocks.
+          SHELLCHECK_OPTS: --severity=warning
+      - name: yamllint
+        run: pipx run yamllint .
+      - name: markdownlint
+        uses: DavidAnson/markdownlint-cli2-action@v25
+
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # On a pull request gitleaks-action lists the PR's commits through the API.
+    # A public repository answers that with contents: read; a private one
+    # answers "Resource not accessible by integration" without this.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # gitleaks reads the history, not just the tip.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  dependencies:
+    name: dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: cargo deny
+        # Known holes, licences and sources of every crate in Cargo.lock,
+        # against deny.toml.
+        uses: EmbarkStudios/cargo-deny-action@v2.1.5
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # One runner per operating system, each on its common architecture.
+        # The other architecture of each system is compiled, not run: that
+        # catches what `cfg` gets wrong without a second set of runners.
+        include:
+          - os: ubuntu-latest
+            other: aarch64-unknown-linux-gnu
+          - os: macos-latest
+            other: x86_64-apple-darwin
+          - os: windows-latest
+            other: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: rustup toolchain install
+      - name: cargo test
+        # Without --no-fail-fast the first test file that fails stops the
+        # run, and what the files after it would have said stays unknown.
+        run: cargo test --locked --no-fail-fast
+      - name: the other architecture compiles
+        run: |
+          rustup target add ${{ matrix.other }}
+          cargo check --locked --target ${{ matrix.other }}

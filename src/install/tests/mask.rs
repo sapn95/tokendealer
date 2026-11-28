@@ -132,6 +132,20 @@ fn a_kept_line_that_the_new_text_hides_is_shown_hidden() {
 }
 
 #[test]
+fn a_kept_line_that_both_texts_hide_differently_is_not_shown() {
+    let edits = [(Mark::Keep, "a=1 b=2\n")];
+    let shown = shown_edits(&edits, &["a=* b=2\n"], &["a=1 b=*\n"]);
+    assert_eq!(shown, [(Mark::Keep, HIDDEN_LINE)]);
+}
+
+#[test]
+fn a_kept_line_that_both_texts_hide_alike_is_shown_hidden() {
+    let edits = [(Mark::Keep, "a=1\n")];
+    let shown = shown_edits(&edits, &["a=*\n"], &["a=*\n"]);
+    assert_eq!(shown, [(Mark::Keep, "a=*\n")]);
+}
+
+#[test]
 fn a_line_without_a_masked_form_is_never_shown_as_the_file_has_it() {
     let edits = [(Mark::Remove, "Zebrafinch\n"), (Mark::Add, "Zebrafinch\n")];
     let shown = shown_edits(&edits, &[], &[]);

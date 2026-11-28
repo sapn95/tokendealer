@@ -123,11 +123,18 @@ pub(super) fn quote_arg(text: &str, shell: Shell) -> Result<String> {
 /// expands `%NAME%`. PowerShell also reads the typographic double quotes
 /// U+201C to U+201E as quotes. No quoting is safe in all three, so a word
 /// that holds `$`, a backtick, `%` or any character outside ASCII is shown
-/// as `PLACEHOLDER`, and the person fills in the path. `cmd.exe` cannot carry `"` or a line break inside quotes
+/// as `PLACEHOLDER`, and the person fills in the path. So is a word that ends
+/// in a backslash, which a program reads as an escape of the closing quote.
+/// `cmd.exe` cannot carry `"` or a line break inside quotes
 /// either; such text is put in double quotes all the same, because no path
 /// on Windows holds one.
 pub fn shown_word(text: &str, windows: bool) -> String {
     if windows && (text.contains(['$', '`', '%']) || !text.is_ascii()) {
+        return PLACEHOLDER.to_string();
+    }
+    // A program reads a backslash before the closing quote as an escaped
+    // quote, so no quoting keeps such a path whole.
+    if windows && text.ends_with('\\') {
         return PLACEHOLDER.to_string();
     }
     let shell = if windows { Shell::Cmd } else { Shell::Posix };

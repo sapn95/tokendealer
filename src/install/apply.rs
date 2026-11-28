@@ -161,11 +161,12 @@ fn new_backup(path: &Path, now: Unix) -> Result<(PathBuf, fs::File)> {
     Err(Error::io(path, source))
 }
 
-/// Create a file for a backup. It must not exist yet: a backup made earlier
-/// in the same second holds older content, and writing over it would lose
-/// exactly that; [`new_backup`] then tries the next name. On Unix only its owner may read it, whatever the original
-/// allowed, because a settings file can hold a token. Windows has no such
-/// mode; there the file gets the access rules of its directory.
+/// Create a file for a backup or for a replacement. It must not exist yet: a
+/// backup made earlier in the same second holds older content, and writing
+/// over it would lose exactly that; [`new_backup`] then tries the next name.
+/// On Unix only its owner may read it, whatever the original allowed, because
+/// a settings file can hold a token. Windows has no such mode; there the file
+/// gets the access rules of its directory.
 fn create_private(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -195,16 +196,14 @@ fn replace(path: &Path, content: &str) -> Result<()> {
     done
 }
 
-/// Create the temporary file with `content`, flushed to disk. It takes the
-/// permissions of the file it is about to replace before anything is written,
-/// so a settings file that only its owner may read stays that way.
-fn write_new(temporary: &Path, content: &str, replaces: &Path) -> Result<()> {
+/// Create the temporary file with `content`, flushed to disk. It is created
+/// for its owner alone, so that no one else can open it while it is still
+/// empty and keep the descriptor until the content arrives. Before anything
+/// is written it takes the permissions of the file it is about to replace, so
+/// a settings file that only its owner may read stays that way.
+pub(super) fn write_new(temporary: &Path, content: &str, replaces: &Path) -> Result<()> {
     let failed = |source| Error::io(temporary, source);
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(temporary)
-        .map_err(failed)?;
+    let mut file = create_private(temporary).map_err(failed)?;
     if let Ok(existing) = fs::metadata(replaces) {
         file.set_permissions(existing.permissions())
             .map_err(failed)?;

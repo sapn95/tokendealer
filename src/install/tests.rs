@@ -14,7 +14,7 @@ use crate::quota::Reading;
 use crate::store::Store;
 use crate::time::Unix;
 
-use super::apply::MAX_BACKUPS_PER_SECOND;
+use super::apply::{MAX_BACKUPS_PER_SECOND, write_new};
 use super::diff::{MAX_DIFF_CELLS, Mark};
 use super::files::MAX_TEXT_BYTES;
 use super::mask::masked;

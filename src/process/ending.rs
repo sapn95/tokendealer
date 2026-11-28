@@ -20,6 +20,11 @@ pub(super) const POLL: Duration = Duration::from_millis(20);
 /// `kill` from somewhere else must not be handed the id of a process.
 pub(super) const KILL_PROGRAMS: [&str; 2] = ["/bin/kill", "/usr/bin/kill"];
 
+/// Where the shell is that stands in when neither of [`KILL_PROGRAMS`] is
+/// there: a system without procps still has the `kill` its shell is built
+/// with. Named by its path like the others.
+pub(super) const KILL_SHELL: &str = "/bin/sh";
+
 /// How long a program may run, and how long it then gets to end by itself.
 /// The grace period is a field so that a test does not wait
 /// [`KILL_GRACE_SECS`] to see a kill.
@@ -175,8 +180,10 @@ pub(super) fn ask(request: Option<EndRequest>, grace: Duration) -> bool {
 /// On Unix the helper is the first of [`KILL_PROGRAMS`] that `runnable`
 /// accepts, and with [`Reach::Group`] it is sent to the group whose id is
 /// `pid`: `kill -TERM -- -<pid>`. A system without procps has neither, and
-/// the answer is `None`: the caller then kills at once instead of starting a
-/// file that is not there. `None` on Windows while `SystemRoot` does not
+/// the helper is then [`KILL_SHELL`] running its own `kill`. Only without
+/// that file as well the answer is `None`: the caller then kills at once
+/// instead of starting a file that is not there. `None` on Windows while
+/// `SystemRoot` does not
 /// hold an absolute path. The platform and the look at the file system are
 /// passed in so that a test on any system can check every case.
 pub(super) fn end_request(
@@ -200,7 +207,7 @@ pub(super) fn end_request(
 /// The helper that kills the process group whose id is `pid`, `kill -KILL
 /// -- -<pid>`, for a program that leads a group of its own. `None` for one
 /// that does not, on Windows, where `taskkill /T` has ended the tree, and on
-/// a system without one of [`KILL_PROGRAMS`].
+/// a system with neither one of [`KILL_PROGRAMS`] nor [`KILL_SHELL`].
 pub(super) fn group_kill(
     pid: u32,
     reach: Reach,
@@ -215,21 +222,34 @@ pub(super) fn group_kill(
 
 /// `kill <signal> <pid>` with the first of [`KILL_PROGRAMS`] that `runnable`
 /// accepts, or `kill <signal> -- -<pid>` for the group of that id. The `--`
-/// keeps the negative id from being read as an option.
+/// keeps the negative id from being read as an option. Without any of them
+/// the same is asked of the `kill` that [`KILL_SHELL`] has built in, in the
+/// form POSIX gives it: `kill -s <signal without dash> ...`.
 pub(super) fn unix_signal(
     signal: &str,
     pid: u32,
     reach: Reach,
     runnable: &dyn Fn(&Path) -> bool,
 ) -> Option<EndRequest> {
-    let mut programs = KILL_PROGRAMS.into_iter();
-    let program = programs.find(|program| runnable(Path::new(program)))?;
     let target = match reach {
         Reach::Program => vec![pid.to_string()],
         Reach::Group => vec!["--".to_string(), format!("-{pid}")],
     };
-    let args = std::iter::once(signal.to_string()).chain(target).collect();
-    Some((program.to_string(), args))
+    let mut programs = KILL_PROGRAMS.into_iter();
+    if let Some(program) = programs.find(|program| runnable(Path::new(program))) {
+        let args = std::iter::once(signal.to_string()).chain(target).collect();
+        return Some((program.to_string(), args));
+    }
+    if !runnable(Path::new(KILL_SHELL)) {
+        return None;
+    }
+    let name = signal.trim_start_matches('-');
+    let args = ["-c", "kill \"$@\"", "sh", "-s", name]
+        .map(str::to_string)
+        .into_iter()
+        .chain(target)
+        .collect();
+    Some((KILL_SHELL.to_string(), args))
 }
 
 /// The exit code to report for a program that ended with `code`, or was

@@ -89,6 +89,46 @@ fn on_unix_without_a_kill_program_nobody_is_asked() {
     assert_eq!(unix_end_request(&["/usr/local/bin/kill"]), None);
 }
 
+/// The request of a machine that has the shell and no `kill` program.
+fn shell_only(signal: &str, reach: Reach) -> Option<EndRequest> {
+    unix_signal(signal, 4242, reach, &only(&[KILL_SHELL]))
+}
+
+#[test]
+fn on_unix_without_a_kill_program_the_shell_kills_in_its_place() {
+    assert_eq!(
+        shell_only("-TERM", Reach::Program),
+        helper(
+            "/bin/sh",
+            &["-c", "kill \"$@\"", "sh", "-s", "TERM", "4242"]
+        )
+    );
+    let group = ["-c", "kill \"$@\"", "sh", "-s", "KILL", "--", "-4242"];
+    assert_eq!(shell_only("-KILL", Reach::Group), helper("/bin/sh", &group));
+}
+
+#[test]
+fn on_unix_a_kill_program_is_preferred_to_the_shell() {
+    let both = unix_signal("-TERM", 4242, Reach::Program, &anything);
+    assert_eq!(both, term_with("/bin/kill"));
+}
+
+#[test]
+fn a_group_is_killed_on_a_machine_with_the_shell_and_no_kill_program() {
+    let kill = group_kill(4242, Reach::Group, false, &only(&[KILL_SHELL]));
+    assert_eq!(kill, shell_only("-KILL", Reach::Group));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_shells_kill_ends_a_process() {
+    let mut child = Command::new("/bin/sleep").arg("20").spawn().unwrap();
+    let request = unix_signal("-TERM", child.id(), Reach::Program, &only(&[KILL_SHELL]));
+    assert!(ask(request, Duration::from_secs(30)));
+    let status = child.wait().unwrap();
+    assert_eq!(signal_of(status), Some(15));
+}
+
 #[test]
 fn on_windows_a_program_is_asked_to_end_with_taskkill_below_the_system_root() {
     let env = env_of(&[("SystemRoot", r"C:\Windows")]);

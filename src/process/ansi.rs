@@ -11,23 +11,32 @@ const BEL: char = '\u{7}';
 enum Ansi {
     /// In ordinary text.
     Text,
-    /// After `ESC`, or after `ESC` and intermediate characters.
+    /// Right after `ESC`.
     Escape,
+    /// After `ESC` and one or more intermediate characters, before the final
+    /// character.
+    Intermediate,
     /// In a CSI sequence, `ESC [`, before its final character.
     Csi,
     /// In an OSC sequence, `ESC ]`, before its end.
     Osc,
+    /// In a device control (`ESC P`), start-of-string (`ESC X`), privacy
+    /// message (`ESC ^`) or application command (`ESC _`) string, before its
+    /// end. Only `ESC \` ends one; its text is never output.
+    Control,
 }
 
 /// Remove ANSI escape sequences (colours, cursor movement) and carriage
 /// returns from terminal output.
 ///
 /// Removed are CSI sequences (`ESC [` up to the final character), OSC
-/// sequences (`ESC ]` up to `BEL` or `ESC \`) and the short escapes: `ESC`,
-/// any intermediate characters and one final character, which covers the
+/// sequences (`ESC ]` up to `BEL` or `ESC \`), the device control, start of
+/// string, privacy message and application command strings (`ESC P`, `ESC X`,
+/// `ESC ^`, `ESC _`, up to `ESC \`) and the short escapes: `ESC`, any
+/// intermediate characters and one final character, which covers the
 /// two-character ones and `ESC ( B`. Everything else stays, text that is not
 /// ASCII included. A sequence that breaks off is dropped as far as it went,
-/// and the text after it stays; only an OSC sequence without an end takes
+/// and the text after it stays; only a string sequence without an end takes
 /// the rest of the text with it.
 pub fn strip_ansi(text: &str) -> String {
     let mut clean = String::with_capacity(text.len());
@@ -47,10 +56,15 @@ fn step(state: Ansi, c: char, clean: &mut String) -> Ansi {
         // one; the escape rules below handle both.
         (Ansi::Osc, ESC) => Ansi::Escape,
         (Ansi::Osc, _) => Ansi::Osc,
+        // The text of these strings is data for the terminal, not for a
+        // reader; only the `ESC \` that ends them lets it through.
+        (Ansi::Control, ESC) => Ansi::Escape,
+        (Ansi::Control, _) => Ansi::Control,
         (Ansi::Escape, '[') => Ansi::Csi,
         (Ansi::Escape, ']') => Ansi::Osc,
-        (Ansi::Escape, ' '..='/') => Ansi::Escape,
-        (Ansi::Escape, '0'..='~') => Ansi::Text,
+        (Ansi::Escape, 'P' | 'X' | '^' | '_') => Ansi::Control,
+        (Ansi::Escape | Ansi::Intermediate, ' '..='/') => Ansi::Intermediate,
+        (Ansi::Escape | Ansi::Intermediate, '0'..='~') => Ansi::Text,
         (Ansi::Csi, ' '..='?') => Ansi::Csi,
         (Ansi::Csi, '@'..='~') => Ansi::Text,
         // From here on the character is ordinary, also when it breaks a

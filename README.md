@@ -164,7 +164,9 @@ than 200 characters is dropped and matches no rule.
 `paths` are globs on the directory a session runs in or on any directory
 above it. A rule written through a symbolic link matches the directory behind
 it, and `config check` says what it is matched as. `*` is any text, slashes
-included, and `?` is one character.
+included, and `?` is one character. On Unix a backslash in a configured path,
+or in the directory of a session, is part of a name: the directory
+`~/work\evil` does not lie below `~/work`.
 
 Some repositories are not asked at all, because another user of the machine
 could have put them there. For a directory inside your home directory, a
@@ -454,6 +456,16 @@ nor `/usr/bin/kill` exists it is killed at once. On Windows
 `taskkill /T /F` ends it. `run` then exits with 124. Otherwise it exits with
 the client's own code.
 
+On Unix the time limit ends the client that `run` started and nothing else.
+Processes the client started itself may keep running. The client stays in
+the terminal's process group, so that Ctrl-C reaches it. The same holds for
+the usage command of `refresh` and the model list of `models`. Only the
+chained status line command runs in a process group of its own. When it runs
+out of time the whole group is ended, first with `kill -TERM` and then with
+`kill -KILL`, except what moved to another group itself. A chained command
+that touches the terminal, such as `stty`, is stopped by the system as a
+background job would be, and shows nothing until its time is up.
+
 `run` refuses whenever it is not certain, with exit code 3 and a sentence on
 what to do about it: no profile applies, the task's directory belongs to
 another profile than the session that asks, the pot is not for the profile or
@@ -607,8 +619,9 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   with `$`, a backtick or `%` in it is written as `<path>` in a command that a
   hook shows, because no quoting is safe in `cmd.exe`, PowerShell and Git
   Bash at once.
-- **A timed-out task may leave something behind.** What the client itself
-  started can outlive it where the system offers no way to end a whole tree.
+- **A timed-out task may leave something behind.** On Unix the time limit of
+  `run` ends the client it started. Processes the client started itself may
+  keep running.
 
 ## Taking it out again
 
@@ -676,6 +689,14 @@ exception: without a usable configuration it says so in its report and exits
 with 1. Otherwise 1 means a file could not be read or written, 2 the command
 line cannot be used as given, 3 a rule refused the request, 4 the
 configuration is missing or invalid, 5 a client is missing or failed.
+
+`run` passes the client's exit code through, so 1 to 5 and 124 can come from
+the client as well as from tokendealer. Only a line on standard error that
+starts with `tokendealer:` marks tokendealer's own refusal or failure. A
+client ended by a signal gives 128 plus the signal's number. On Windows an
+exit code above 255 becomes 1, so that it cannot read as success.
+`run --dry-run --pot <pot>` fails with 5 like the real run when the pot's
+client is not on `PATH`.
 
 ## Development
 

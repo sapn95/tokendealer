@@ -22,11 +22,20 @@ files, answers and exits. Nothing keeps running between two of them.
 State is small JSON files in one directory, written whole. Every write goes to
 a temporary file in the same directory and is renamed into place. A change to
 the pins or to a session record reads the file, alters it and writes it back
-under the one lock of the store, waited for at most 250 ms. Readings and scan
-caches are written without the lock. A reading is replaced whole by a newer
-one. A scan cache is read, extended and written back, and when two hooks do
-that at the same moment the later one stands. It only remembers how far the
-logs were read and what was found, so what was lost is read again.
+under the one lock of the store. A hook and the status line wait for it at
+most 250 ms, a command a person started five seconds. Scan caches are written
+without the lock. A scan cache is read, extended and written back, and when
+two hooks do that at the same moment the later one stands. It only remembers
+how far the logs were read and what was found, so what was lost is read
+again. A reading that tokendealer works out from a pot's logs, or that
+`refresh` takes from the client, is written without the lock as well and
+replaces the stored one whole.
+
+A reading from Claude Code's status line is merged with the stored one under
+the lock. Each session of a pot draws its own status line, and one that has
+been idle shows what its last answer said. For a window with the same reset,
+the larger share stays. A window with a later reset is taken as it is, and
+one with an earlier reset leaves the stored window in place.
 
 Opening the state directory touches nothing, and the first write creates it.
 `status` and `next` create it only to keep a reading or a scan cache. A
@@ -91,7 +100,9 @@ with `as of 3d 2h ago`.
 
 Nothing tidies up in the background, because nothing runs there. A session
 record that nobody touched for seven days is removed by the next session start
-of the same client, and the pin of that session goes with it. A writer that is
+of the same client, and the pin of that session goes with it. A prompt renews
+its record under the lock, so the sweep removes a record under the lock as
+well, and only after it has looked at the record's age again there. A writer that is
 killed between writing and renaming leaves a `.tmp` file behind, which nothing
 reads. In the directory of a client's session records such a file is removed
 by the same session start once it is an hour old. Next to a reading, a scan
@@ -100,5 +111,8 @@ session-start hook
 ([ADR 0003](0003-hooks-fail-open-the-hand-over-fails-closed.md)), so nothing
 removes its session records.
 
-An update that cannot get the lock within 250 ms fails. In a hook that never
-changes the decision; a notice may then be given a second time.
+An update that cannot get the lock in time fails. In a hook, after 250 ms,
+that never changes the decision; a notice may then be given a second time.
+`profile set`, `run` and the other commands a person starts wait five
+seconds, so that a pin does not fail because a hook was writing in that
+moment.

@@ -86,6 +86,7 @@ fn a_metered_pot_gets_no_task_that_does_not_name_it() {
 #[test]
 fn a_metered_pot_takes_a_task_that_names_it() {
     let bench = Bench::new("", METERED_POT);
+    bench.installed("claude");
     let ran = run_task(&bench, &["--dry-run", "--pot", "claude-work"]);
     assert_eq!(ran.code, 0, "{ran:?}");
     assert_eq!(
@@ -116,6 +117,7 @@ fn a_task_for_a_pot_of_another_profile_is_refused() {
 #[test]
 fn a_dry_run_prints_no_part_of_the_task() {
     let bench = Bench::new("", WORK_POT);
+    bench.installed("kiro-cli");
     let task = format!("{MARKER} Example-task-word");
     let call = bench.call(&["run", "--dry-run", "--pot", "kiro-work", "--", &task]);
     let ran = call.dir(&bench.dir("work/example")).run();
@@ -135,6 +137,7 @@ fn a_dry_run_prints_no_part_of_the_task() {
 #[test]
 fn a_dry_run_names_the_variable_that_env_pass_keeps() {
     let bench = Bench::new("", WORK_POT);
+    bench.installed("kiro-cli");
     let ran = run_task(&bench, &["--dry-run", "--pot", "kiro-work"]);
     assert_eq!(common::lines(&ran.out).last(), Some(&"keeps: AWS_PROFILE"));
 }
@@ -327,6 +330,19 @@ fn a_client_that_runs_out_of_time_is_ended_and_the_exit_code_is_124() {
     let ran = run_task(&bench, &["--timeout", "1"]);
     assert_eq!(ran.code, tokendealer::process::TIMEOUT_EXIT, "{ran:?}");
     assert!(started.elapsed() < std::time::Duration::from_secs(15));
+}
+
+#[test]
+fn a_dry_run_for_a_named_pot_whose_client_is_not_installed_fails_like_the_run() {
+    let bench = Bench::new("", WORK_POT);
+    for args in [
+        &["--dry-run", "--pot", "kiro-work"][..],
+        &["--pot", "kiro-work"],
+    ] {
+        let ran = run_task(&bench, args);
+        assert_eq!((ran.code, ran.out.as_str()), (5, ""), "{ran:?}");
+        assert_eq!(ran.err, "tokendealer: client: kiro-cli is not on PATH\n");
+    }
 }
 
 #[test]

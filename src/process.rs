@@ -267,6 +267,23 @@ impl Limits {
 /// A helper program that asks another one to end, with its arguments.
 type EndRequest = (String, Vec<String>);
 
+/// Whom the end of a program that ran out of time reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// The program alone. It stays in this process's group, so that an
+    /// interrupt from the terminal reaches it, and what it started itself
+    /// may outlive it.
+    Program,
+    /// The program and everything it started that stayed in its process
+    /// group: on Unix the program is put into a group of its own, which is
+    /// then ended as a whole, and what moved to another group with `setsid`
+    /// or `setpgid` is not reached. On Windows `taskkill /T` ends the tree
+    /// either way. A program in a group of its own does not get an
+    /// interrupt from the terminal, and the system stops it when it reads
+    /// from the terminal or changes the terminal's settings.
+    Group,
+}
+
 /// Run `plan` to its end in `cwd` and return its exit code, or
 /// [`TIMEOUT_EXIT`] when it ran out of time. A program ended by a signal
 /// gives 128 plus the signal number, and an exit code outside 0 to 255 gives
@@ -286,16 +303,20 @@ type EndRequest = (String, Vec<String>);
 /// the `kill` of `/bin` or else of `/usr/bin`; on Windows
 /// `%SystemRoot%\\System32\\taskkill.exe /T /F /PID <pid>`) and killed after
 /// [`KILL_GRACE_SECS`], or at once when there is no such helper, or it
-/// cannot be started or fails. What the program itself started may outlive it where the
-/// system offers no way to end a whole tree.
+/// cannot be started or fails. On Unix that ends the program that was
+/// started and nothing else: what it started itself may keep running. Only a
+/// group of its own would let all of it be ended, and the terminal sends an
+/// interrupt to its own group only. On Windows `taskkill /T` ends the tree.
 pub fn run_to_end(plan: &ExecPlan, cwd: &Path, timeout_secs: u64, env: Env) -> Result<i32> {
     run_within(plan, cwd, Limits::for_secs(timeout_secs), env)
 }
 
 /// [`run_to_end`] with both limits given.
 fn run_within(plan: &ExecPlan, cwd: &Path, limits: Limits, env: Env) -> Result<i32> {
-    let mut child = start(plan, None, cwd, env, Stdio::inherit(), Stdio::inherit())?;
-    let status = wait_limited(&mut child, limits, env).map_err(|error| lost(plan, &error))?;
+    let outputs = (Stdio::inherit(), Stdio::inherit());
+    let mut child = start(plan, None, cwd, env, outputs, Reach::Program)?;
+    let status = wait_limited(&mut child, limits, Reach::Program, env)
+        .map_err(|error| lost(plan, &error))?;
     Ok(status.map_or(TIMEOUT_EXIT, |status| {
         exit_code(status.code(), signal_of(status))
     }))
@@ -309,8 +330,14 @@ fn run_within(plan: &ExecPlan, cwd: &Path, limits: Limits, env: Env) -> Result<i
 /// [`crate::Error::Client`], and the error never quotes the output. So is
 /// output that is still open [`KILL_GRACE_SECS`] after the program ended,
 /// because something it started holds on to it.
+///
+/// Like [`run_to_end`], the program stays in this process's group: `refresh`
+/// and `models` run it while a person waits at the terminal, and an
+/// interrupt from there has to reach it as well. A program that runs out of
+/// time is ended, and what it started itself may keep running.
 pub fn capture(plan: &ExecPlan, cwd: &Path, timeout_secs: u64, env: Env) -> Result<String> {
-    capture_within(plan, None, Limits::for_secs(timeout_secs), cwd, env)
+    let limits = Limits::for_secs(timeout_secs);
+    begin(plan, None, cwd, env, Reach::Program)?.finish(limits, env)
 }
 
 /// How long a program that [`capture_briefly`] ran out of time gets to end by
@@ -360,78 +387,151 @@ fn shell_line(command: &str, input: &str, windows: bool) -> ShellLine {
     }
 }
 
-/// What a command line of the user's own prints when it is run through the
-/// shell of the platform ([`shell_line`]) in `cwd`, with `input` on its
-/// standard input, within `limit`; see [`capture_briefly`]. The chained
-/// status line command is started through this.
-pub(crate) fn capture_shell_briefly(
+/// Start a command line of the user's own through the shell of the platform
+/// ([`shell_line`]) in `cwd`, with `input` on its standard input, and return
+/// it running; [`Briefly::finish`] then waits for what it prints. The
+/// chained status line command is started through this, before our own
+/// segment is made, so that the time our segment takes does not come off
+/// the time the command has.
+pub(crate) fn start_shell_briefly(
     command: &str,
     input: &str,
     cwd: &Path,
-    limit: Duration,
     env: Env,
-) -> Result<String> {
+) -> Result<Briefly> {
     let line = shell_line(command, input, cfg!(windows));
-    capture_briefly(&line, cwd, limit, env)
+    start_briefly(&line, cwd, env)
 }
 
-/// [`capture`] for a helper that has a part of a second and not minutes: the
-/// time limit is given as it is, and a program that runs out of it gets
-/// 100 ms to end by itself instead of [`KILL_GRACE_SECS`]. A chained status
-/// line command runs inside the deadline of a hook, where five seconds of
-/// grace would be longer than everything around it may take.
+/// Start a [`ShellLine`] for [`Briefly::finish`]. The shell leads a process
+/// group of its own on Unix, so that a command that runs out of its part of
+/// a second can be ended with everything that stayed in its group. A status
+/// line is drawn while nobody types at the terminal, so no interrupt is
+/// missed there. A command that touches the terminal, such as `stty`, is
+/// stopped by the system as a background job would be, and is ended when
+/// its time is up.
+fn start_briefly(line: &ShellLine, cwd: &Path, env: Env) -> Result<Briefly> {
+    let started = begin(&line.plan, line.raw_tail.as_deref(), cwd, env, Reach::Group)?;
+    Ok(Briefly(started))
+}
+
+/// A command line of the user's own that runs, from [`start_shell_briefly`].
+pub(crate) struct Briefly(Started);
+
+impl Briefly {
+    /// What the command prints, within `limit` from its start; see
+    /// [`capture`] for what is an error. A command that runs out of its
+    /// time gets 100 ms to end by itself instead of [`KILL_GRACE_SECS`]: it
+    /// runs inside the deadline of a hook, where five seconds of grace would
+    /// be longer than everything around it may take.
+    pub(crate) fn finish(self, limit: Duration, env: Env) -> Result<String> {
+        let limits = Limits {
+            time: limit,
+            grace: BRIEF_GRACE,
+        };
+        self.0.finish(limits, env)
+    }
+}
+
+/// [`start_briefly`] and [`Briefly::finish`] in one.
+#[cfg(test)]
 fn capture_briefly(line: &ShellLine, cwd: &Path, limit: Duration, env: Env) -> Result<String> {
-    let limits = Limits {
-        time: limit,
-        grace: BRIEF_GRACE,
-    };
-    capture_within(&line.plan, line.raw_tail.as_deref(), limits, cwd, env)
+    start_briefly(line, cwd, env)?.finish(limit, env)
 }
 
-/// [`capture`] with both limits given, and with the text that is put behind
-/// the plan's arguments as it is, if there is any.
-fn capture_within(
+/// A program that was started for its output, with the reader of that
+/// output already at work.
+struct Started {
+    /// The program.
+    child: Child,
+    /// What it writes to standard output, once that is closed.
+    output: Receiver<io::Result<(Vec<u8>, bool)>>,
+    /// The name it was started by, for messages.
+    program: String,
+    /// Whom the end of the program reaches.
+    reach: Reach,
+    /// When it was started; its time limit counts from here.
+    started: Instant,
+}
+
+/// Start the plan's program for its output, in `cwd`, with standard error
+/// discarded and the text `raw_tail` behind its arguments, if there is any.
+fn begin(
     plan: &ExecPlan,
     raw_tail: Option<&str>,
-    limits: Limits,
     cwd: &Path,
     env: Env,
-) -> Result<String> {
-    let mut child = start(plan, raw_tail, cwd, env, Stdio::piped(), Stdio::null())?;
+    reach: Reach,
+) -> Result<Started> {
+    let outputs = (Stdio::piped(), Stdio::null());
+    let started = Instant::now();
+    let mut child = start(plan, raw_tail, cwd, env, outputs, reach)?;
     let output = collect(&mut child, MAX_CAPTURE_BYTES);
-    let status = wait_limited(&mut child, limits, env).map_err(|error| lost(plan, &error))?;
-    let failed = |what: &str| Error::Client(format!("{} {what}", plan.program));
-    let status = status.ok_or_else(|| failed("ran out of time"))?;
-    if !status.success() {
-        let code = exit_code(status.code(), signal_of(status));
-        return Err(failed(&format!("ended with exit code {code}")));
-    }
-    // The program has ended, so the reader is at the end too, unless
-    // something the program started still holds the pipe open.
-    let (bytes, cut) = output
-        .recv_timeout(limits.grace)
-        .ok()
-        .and_then(|read| read.ok())
-        .ok_or_else(|| failed("left its output open or unreadable"))?;
-    text_of(bytes, cut).ok_or_else(|| failed("printed text that is not UTF-8"))
+    Ok(Started {
+        child,
+        output,
+        program: plan.program.clone(),
+        reach,
+        started,
+    })
 }
 
-/// Start the plan's program in `cwd` and begin feeding it its input.
-/// `raw_tail` is put behind the plan's arguments as it is; see
-/// [`ShellLine`].
+impl Started {
+    /// Wait for the program within `limits`, the time counted from its
+    /// start, and return what it printed; see [`capture`]. When the program
+    /// ended and something in its group still holds its output open, the
+    /// group is killed before the error is returned.
+    fn finish(mut self, limits: Limits, env: Env) -> Result<String> {
+        let left = Limits {
+            time: limits.time.saturating_sub(self.started.elapsed()),
+            ..limits
+        };
+        let failed = |what: &str| Error::Client(format!("{} {what}", self.program));
+        let lost = |error: io::Error| {
+            let kind = error.kind();
+            Error::Client(format!("{} could not be waited for: {kind}", self.program))
+        };
+        let status = wait_limited(&mut self.child, left, self.reach, env).map_err(lost)?;
+        let status = status.ok_or_else(|| failed("ran out of time"))?;
+        if !status.success() {
+            let code = exit_code(status.code(), signal_of(status));
+            return Err(failed(&format!("ended with exit code {code}")));
+        }
+        // The program has ended, so the reader is at the end too, unless
+        // something the program started still holds the pipe open.
+        let read = self.output.recv_timeout(limits.grace).ok();
+        let Some((bytes, cut)) = read.and_then(|read| read.ok()) else {
+            // What holds the pipe is still in the group, so the group's id
+            // is still taken and the kill reaches it and nothing else.
+            let kill = group_kill(self.child.id(), self.reach, cfg!(windows), &is_runnable);
+            ask(kill, limits.grace.max(BRIEF_GRACE));
+            return Err(failed("left its output open or unreadable"));
+        };
+        text_of(bytes, cut).ok_or_else(|| failed("printed text that is not UTF-8"))
+    }
+}
+
+/// Start the plan's program in `cwd` with `outputs` as its standard output
+/// and error, and begin feeding it its input. `raw_tail` is put behind the
+/// plan's arguments as it is; see [`ShellLine`]. With [`Reach::Group`] the
+/// program leads a process group of its own on Unix.
 fn start(
     plan: &ExecPlan,
     raw_tail: Option<&str>,
     cwd: &Path,
     env: Env,
-    stdout: Stdio,
-    stderr: Stdio,
+    outputs: (Stdio, Stdio),
+    reach: Reach,
 ) -> Result<Child> {
+    let (stdout, stderr) = outputs;
     let program = find_program(&plan.program, env)
         .ok_or_else(|| Error::Client(format!("{} is not on PATH", plan.program)))?;
     let mut command = command(plan, &program, cwd);
     if let Some(tail) = raw_tail {
         append_verbatim(&mut command, tail);
+    }
+    if reach == Reach::Group {
+        own_group(&mut command);
     }
     let mut child = command
         .stdout(stdout)
@@ -466,6 +566,17 @@ fn command(plan: &ExecPlan, program: &Path, cwd: &Path) -> Command {
     });
     command
 }
+
+/// Let the command's program lead a new process group, whose id is its
+/// process id, so that the group can be ended as a whole.
+#[cfg(unix)]
+fn own_group(command: &mut Command) {
+    std::os::unix::process::CommandExt::process_group(command, 0);
+}
+
+/// Windows has no process groups to end; `taskkill /T` ends the tree.
+#[cfg(not(unix))]
+fn own_group(_command: &mut Command) {}
 
 /// Put `text` behind the arguments of a command exactly as it is. Windows
 /// hands a program one command line and leaves the splitting to the program,
@@ -544,12 +655,21 @@ fn lost(plan: &ExecPlan, error: &io::Error) -> Error {
 }
 
 /// Wait for the program within its time limit. `None` means it ran out of
-/// time; it has then been ended and reaped, so nothing is left behind.
-fn wait_limited(child: &mut Child, limits: Limits, env: Env) -> io::Result<Option<ExitStatus>> {
+/// time; it has then been ended and reaped, and with [`Reach::Group`] so has
+/// everything that stayed in its group. What left the group with `setsid` or
+/// `setpgid` is beyond its reach.
+fn wait_limited(
+    child: &mut Child,
+    limits: Limits,
+    reach: Reach,
+    env: Env,
+) -> io::Result<Option<ExitStatus>> {
     let status = wait_until(child, limits.time)?;
     if status.is_none() {
-        let request = end_request(child.id(), env, cfg!(windows), &is_runnable);
-        end(child, request, limits.grace)?;
+        let windows = cfg!(windows);
+        let request = end_request(child.id(), reach, env, windows, &is_runnable);
+        let kill = group_kill(child.id(), reach, windows, &is_runnable);
+        end(child, request, kill, limits.grace)?;
     }
     Ok(status)
 }
@@ -573,13 +693,38 @@ fn wait_until(child: &mut Child, limit: Duration) -> io::Result<Option<ExitStatu
 /// End a program that ran out of time: ask it through `request`, give it the
 /// grace period, then kill it. Without a helper that did its job there is
 /// nothing to wait for, and the kill comes at once.
-fn end(child: &mut Child, request: Option<EndRequest>, grace: Duration) -> io::Result<()> {
+///
+/// `kill` is the helper that kills the program's group, when it has one of
+/// its own. It runs as soon as the program has ended or the grace period is
+/// over, whichever comes first, and in both cases: what the program started
+/// may ignore the request to end, and may outlive it. It is waited for with
+/// what is left of the grace period, and at least 100 ms. The group's id is
+/// still the group's then. Before the program is reaped its id stays taken,
+/// and afterwards a system does not hand out the id of a group that still
+/// has a member, so the kill reaches what is left of the group. An empty
+/// group's id could only be taken again by a new process that also leads a
+/// group, within the moment between the two, and the system would have to
+/// run through every process id there is for that.
+fn end(
+    child: &mut Child,
+    request: Option<EndRequest>,
+    kill: Option<EndRequest>,
+    grace: Duration,
+) -> io::Result<()> {
     let asked = Instant::now();
+    let mut ended = false;
     if ask(request, grace) {
         let left = grace.saturating_sub(asked.elapsed());
-        if wait_until(child, left)?.is_some() {
-            return Ok(());
-        }
+        ended = wait_until(child, left)?.is_some();
+    }
+    if kill.is_some() {
+        // What is left of the grace period, but never so little that the
+        // helper has no time to start.
+        let left = grace.saturating_sub(asked.elapsed()).max(BRIEF_GRACE);
+        ask(kill, left);
+    }
+    if ended {
+        return Ok(());
     }
     // An error means the program ended in this very moment.
     let _ = child.kill();
@@ -621,27 +766,63 @@ fn ask(request: Option<EndRequest>, grace: Duration) -> bool {
 /// the real program behind.
 ///
 /// On Unix the helper is the first of [`KILL_PROGRAMS`] that `runnable`
-/// accepts. A system without procps has neither, and the answer is `None`:
-/// the caller then kills at once instead of starting a file that is not
-/// there. `None` on Windows while `SystemRoot` does not hold an absolute
-/// path. The platform and the look at the file system are passed in so that
-/// a test on any system can check every case.
+/// accepts, and with [`Reach::Group`] it is sent to the group whose id is
+/// `pid`: `kill -TERM -- -<pid>`. A system without procps has neither, and
+/// the answer is `None`: the caller then kills at once instead of starting a
+/// file that is not there. `None` on Windows while `SystemRoot` does not
+/// hold an absolute path. The platform and the look at the file system are
+/// passed in so that a test on any system can check every case.
 fn end_request(
     pid: u32,
+    reach: Reach,
     env: Env,
     windows: bool,
     runnable: &dyn Fn(&Path) -> bool,
 ) -> Option<EndRequest> {
-    let pid = pid.to_string();
     if !windows {
-        let mut programs = KILL_PROGRAMS.into_iter();
-        let program = programs.find(|program| runnable(Path::new(program)))?;
-        return Some((program.to_string(), vec!["-TERM".to_string(), pid]));
+        return unix_signal("-TERM", pid, reach, runnable);
     }
     let root = env("SystemRoot").filter(|root| is_absolute(root, true))?;
     let program = join(&join(&root, "System32", true), "taskkill.exe", true);
-    let args = ["/T", "/F", "/PID", &pid].map(str::to_string).to_vec();
+    let args = ["/T", "/F", "/PID", &pid.to_string()]
+        .map(str::to_string)
+        .to_vec();
     Some((program, args))
+}
+
+/// The helper that kills the process group whose id is `pid`, `kill -KILL
+/// -- -<pid>`, for a program that leads a group of its own. `None` for one
+/// that does not, on Windows, where `taskkill /T` has ended the tree, and on
+/// a system without one of [`KILL_PROGRAMS`].
+fn group_kill(
+    pid: u32,
+    reach: Reach,
+    windows: bool,
+    runnable: &dyn Fn(&Path) -> bool,
+) -> Option<EndRequest> {
+    if windows || reach != Reach::Group {
+        return None;
+    }
+    unix_signal("-KILL", pid, reach, runnable)
+}
+
+/// `kill <signal> <pid>` with the first of [`KILL_PROGRAMS`] that `runnable`
+/// accepts, or `kill <signal> -- -<pid>` for the group of that id. The `--`
+/// keeps the negative id from being read as an option.
+fn unix_signal(
+    signal: &str,
+    pid: u32,
+    reach: Reach,
+    runnable: &dyn Fn(&Path) -> bool,
+) -> Option<EndRequest> {
+    let mut programs = KILL_PROGRAMS.into_iter();
+    let program = programs.find(|program| runnable(Path::new(program)))?;
+    let target = match reach {
+        Reach::Program => vec![pid.to_string()],
+        Reach::Group => vec!["--".to_string(), format!("-{pid}")],
+    };
+    let args = std::iter::once(signal.to_string()).chain(target).collect();
+    Some((program.to_string(), args))
 }
 
 /// The exit code to report for a program that ended with `code`, or was
@@ -1276,7 +1457,36 @@ mod tests {
     /// The request to end the process 4242 on a Unix machine on which
     /// exactly `files` can be run.
     fn unix_end_request(files: &[&str]) -> Option<EndRequest> {
-        end_request(4242, &env_of(&[]), false, &only(files))
+        end_request(4242, Reach::Program, &env_of(&[]), false, &only(files))
+    }
+
+    /// `program` with these arguments, as a request.
+    fn helper(program: &str, args: &[&str]) -> Option<EndRequest> {
+        let args = args.iter().map(ToString::to_string).collect();
+        Some((program.to_string(), args))
+    }
+
+    #[test]
+    fn on_unix_a_program_in_a_group_of_its_own_is_asked_to_end_with_its_group() {
+        let request = end_request(4242, Reach::Group, &env_of(&[]), false, &anything);
+        assert_eq!(request, helper("/bin/kill", &["-TERM", "--", "-4242"]));
+    }
+
+    #[test]
+    fn on_unix_the_group_of_a_program_is_killed_and_a_program_alone_has_none() {
+        let kill = group_kill(4242, Reach::Group, false, &anything);
+        assert_eq!(kill, helper("/bin/kill", &["-KILL", "--", "-4242"]));
+        assert_eq!(group_kill(4242, Reach::Program, false, &anything), None);
+        assert_eq!(group_kill(4242, Reach::Group, false, &only(&[])), None);
+    }
+
+    #[test]
+    fn on_windows_no_group_is_killed_because_taskkill_ends_the_tree() {
+        assert_eq!(group_kill(4242, Reach::Group, true, &anything), None);
+        let env = env_of(&[("SystemRoot", r"C:\Windows")]);
+        let request = end_request(4242, Reach::Group, &env, true, &anything);
+        let args = ["/T", "/F", "/PID", "4242"];
+        assert_eq!(request, helper(r"C:\Windows\System32\taskkill.exe", &args));
     }
 
     /// The request that `program` sends the process 4242 the signal to end.
@@ -1336,16 +1546,23 @@ mod tests {
         let env = env_of(&[("SystemRoot", r"C:\Windows")]);
         let args = ["/T", "/F", "/PID", "4242"].map(str::to_string).to_vec();
         assert_eq!(
-            end_request(4242, &env, true, &anything),
+            end_request(4242, Reach::Program, &env, true, &anything),
             Some((r"C:\Windows\System32\taskkill.exe".to_string(), args))
         );
     }
 
     #[test]
     fn on_windows_there_is_no_helper_without_an_absolute_system_root() {
-        assert_eq!(end_request(4242, &env_of(&[]), true, &anything), None);
+        let none = env_of(&[]);
+        assert_eq!(
+            end_request(4242, Reach::Program, &none, true, &anything),
+            None
+        );
         let relative = env_of(&[("SystemRoot", "Windows")]);
-        assert_eq!(end_request(4242, &relative, true, &anything), None);
+        assert_eq!(
+            end_request(4242, Reach::Program, &relative, true, &anything),
+            None
+        );
     }
 
     #[test]
@@ -1539,7 +1756,15 @@ mod tests {
 
         /// Capture what the script prints within `limits`.
         fn capture(&self, limits: Limits) -> Result<String> {
-            capture_within(&self.plan, None, limits, self.dir.path(), &self.env())
+            let env = self.env();
+            begin(&self.plan, None, self.dir.path(), &env, Reach::Program)?.finish(limits, &env)
+        }
+
+        /// Capture what the script prints within `limits`, with the script
+        /// in a process group of its own, as a chained status line runs.
+        fn capture_in_group(&self, limits: Limits) -> Result<String> {
+            let env = self.env();
+            begin(&self.plan, None, self.dir.path(), &env, Reach::Group)?.finish(limits, &env)
         }
 
         /// Capture what the script prints within `limit`, the way a helper
@@ -1750,11 +1975,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_program_that_runs_out_of_time_is_ended_and_reported_as_a_timeout() {
+        // Three seconds leave a busy machine time to start the script and
+        // let it write its process id before the limit.
         let stage = Stage::new("echo $$ > pid\nexec sleep 20");
         let started = Instant::now();
-        let code = run_to_end(&stage.plan, stage.dir.path(), 1, &stage.env()).unwrap();
+        let code = run_to_end(&stage.plan, stage.dir.path(), 3, &stage.env()).unwrap();
         assert_eq!(code, TIMEOUT_EXIT);
-        assert!(started.elapsed() >= Duration::from_secs(1));
+        assert!(started.elapsed() >= Duration::from_secs(3));
         assert!(started.elapsed() < SOON);
         assert!(!shell_kill("-0", stage.pid("pid")));
     }
@@ -1770,15 +1997,90 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_brief_capture_ends_a_program_that_takes_longer_than_its_part_of_a_second() {
-        let stage = Stage::new("echo $$ > pid\nexec sleep 20");
-        let limit = Duration::from_millis(300);
+        // The script ignores the request to end, so only the kill after the
+        // brief grace can end it. Two seconds leave a busy machine time to
+        // write the process id before the limit; the bound below still tells
+        // a brief grace from the five seconds a task gets.
+        let stage = Stage::new("trap '' TERM\necho $$ > pid\nexec sleep 20");
+        let limit = Duration::from_secs(2);
         let started = Instant::now();
         let result = stage.capture_briefly(limit);
+        let took = started.elapsed();
         assert_eq!(client_error(result), "example-tool ran out of time");
-        assert!(started.elapsed() >= limit);
-        // Far less than the five seconds of grace a task would get.
-        assert!(started.elapsed() < Duration::from_secs(KILL_GRACE_SECS));
+        assert!(took >= limit);
+        assert!(
+            took < limit + Duration::from_secs(KILL_GRACE_SECS),
+            "{took:?}"
+        );
         assert!(!shell_kill("-0", stage.pid("pid")));
+    }
+
+    /// Wait until no process `pid` is left, and say whether that happened
+    /// within [`SOON`]. A process that was killed is gone only once its
+    /// parent has reaped it, which for an orphan takes a moment.
+    #[cfg(unix)]
+    fn gone_soon(pid: u32) -> bool {
+        let waiting = Instant::now();
+        while shell_kill("-0", pid) {
+            if waiting.elapsed() > SOON {
+                return false;
+            }
+            thread::sleep(POLL);
+        }
+        true
+    }
+
+    /// A script that starts a sleep of its own in the background, notes its
+    /// process id in `holder`, and then waits for twenty seconds. With
+    /// `ignore` both ignore the request to end.
+    #[cfg(unix)]
+    fn with_a_background_sleep(ignore: bool) -> Stage {
+        let trap = if ignore { "trap '' TERM\n" } else { "" };
+        Stage::new(&format!(
+            "{trap}sleep 20 &\necho $! > holder\necho ready > ready\nexec sleep 20"
+        ))
+    }
+
+    /// Capture `stage` in a group of its own until it runs out of a time
+    /// long enough for it to write `ready`, assert that it did, and return
+    /// the id of the sleep it started in the background.
+    #[cfg(unix)]
+    fn captured_until_out_of_time(stage: &Stage, grace: Duration) -> u32 {
+        let limits = Limits {
+            time: Duration::from_secs(3),
+            grace,
+        };
+        let message = client_error(stage.capture_in_group(limits));
+        assert_eq!(message, "example-tool ran out of time");
+        assert_eq!(stage.note("ready"), Some("ready".to_string()));
+        stage.pid("holder")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_capture_in_a_group_that_runs_out_of_time_ends_what_the_program_started() {
+        if !can_ask_to_end() {
+            return;
+        }
+        let stage = with_a_background_sleep(false);
+        let holder = captured_until_out_of_time(&stage, ROOMY.grace);
+        let gone = gone_soon(holder);
+        // The sleep is this test's own, and is not left to run out.
+        shell_kill("-KILL", holder);
+        assert!(gone, "the background sleep outlived the capture");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_capture_in_a_group_that_runs_out_of_time_kills_what_ignores_the_request_to_end() {
+        if !can_ask_to_end() {
+            return;
+        }
+        let stage = with_a_background_sleep(true);
+        let holder = captured_until_out_of_time(&stage, Duration::from_millis(300));
+        let gone = gone_soon(holder);
+        shell_kill("-KILL", holder);
+        assert!(gone, "the background sleep outlived the capture");
     }
 
     /// Whether this machine has a program that asks a process to end. A
@@ -1786,7 +2088,8 @@ mod tests {
     /// instead of failing: a system without procps is no fault of the code.
     #[cfg(unix)]
     fn can_ask_to_end() -> bool {
-        let found = end_request(4242, &env_of(&[]), false, &is_runnable).is_some();
+        let found = end_request(4242, Reach::Program, &env_of(&[]), false, &is_runnable);
+        let found = found.is_some();
         if !found {
             eprintln!("skipped: none of {KILL_PROGRAMS:?} is on this machine");
         }
@@ -1809,7 +2112,13 @@ mod tests {
         }
         let stage = obliging();
         let mut child = stage.spawn_ready();
-        let status = wait_limited(&mut child, out_of_time(ROOMY.grace), &env_of(&[])).unwrap();
+        let status = wait_limited(
+            &mut child,
+            out_of_time(ROOMY.grace),
+            Reach::Program,
+            &env_of(&[]),
+        )
+        .unwrap();
         assert!(status.is_none());
         assert_eq!(stage.note("asked"), Some("asked".to_string()));
     }
@@ -1823,7 +2132,13 @@ mod tests {
         let stage = obliging();
         let mut child = stage.spawn_ready();
         let started = Instant::now();
-        wait_limited(&mut child, out_of_time(ROOMY.grace), &env_of(&[])).unwrap();
+        wait_limited(
+            &mut child,
+            out_of_time(ROOMY.grace),
+            Reach::Program,
+            &env_of(&[]),
+        )
+        .unwrap();
         assert!(started.elapsed() < SOON);
     }
 
@@ -1836,9 +2151,10 @@ mod tests {
         let stage = Stage::new(&format!("trap '' TERM\necho ready > ready\n{WAIT_20S}"));
         let mut child = stage.spawn_ready();
         let pid = child.id();
-        let grace = Duration::from_secs(1);
+        // Long enough that a busy machine starts the helper within it.
+        let grace = Duration::from_secs(3);
         let started = Instant::now();
-        wait_limited(&mut child, out_of_time(grace), &env_of(&[])).unwrap();
+        wait_limited(&mut child, out_of_time(grace), Reach::Program, &env_of(&[])).unwrap();
         // It outlived the request, so only the kill can have ended it.
         assert!(started.elapsed() >= grace);
         assert!(started.elapsed() < SOON);
@@ -1852,7 +2168,7 @@ mod tests {
         let mut child = stage.spawn_ready();
         let pid = child.id();
         let started = Instant::now();
-        end(&mut child, None, ROOMY.grace).unwrap();
+        end(&mut child, None, None, ROOMY.grace).unwrap();
         assert!(started.elapsed() < SOON);
         assert!(!shell_kill("-0", pid));
     }
@@ -1934,6 +2250,79 @@ mod tests {
         assert!(took < SOON);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_capture_in_a_group_kills_what_holds_its_output_open() {
+        if !can_ask_to_end() {
+            return;
+        }
+        let stage = Stage::new("sleep 20 &\necho $! > holder\necho Example-output");
+        let limits = Limits {
+            time: ROOMY.time,
+            grace: Duration::from_millis(300),
+        };
+        let result = stage.capture_in_group(limits);
+        let holder = stage.pid("holder");
+        let gone = gone_soon(holder);
+        shell_kill("-KILL", holder);
+        assert_eq!(
+            client_error(result),
+            "example-tool left its output open or unreadable"
+        );
+        assert!(gone, "the sleep that held the output outlived the capture");
+    }
+
+    /// The process group of the process `pid`, as `ps` reports it; `None`
+    /// on a machine without `/bin/ps`.
+    #[cfg(unix)]
+    fn group_of(pid: u32) -> Option<String> {
+        let ps = Command::new("/bin/ps")
+            .args(["-o", "pgid=", "-p", &pid.to_string()])
+            .output()
+            .ok()?;
+        Some(String::from_utf8_lossy(&ps.stdout).trim().to_string())
+    }
+
+    /// A script that notes its process group in the file `pgid`.
+    #[cfg(unix)]
+    const NOTE_GROUP: &str = "/bin/ps -o pgid= -p $$ > pgid";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_task_stays_in_the_process_group_of_its_caller() {
+        let Some(ours) = group_of(std::process::id()) else {
+            eprintln!("skipped: /bin/ps is not on this machine");
+            return;
+        };
+        let stage = Stage::new(NOTE_GROUP);
+        assert_eq!(stage.run(ROOMY).unwrap(), 0);
+        assert_eq!(stage.note("pgid"), Some(ours));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_capture_stays_in_the_process_group_of_its_caller() {
+        let Some(ours) = group_of(std::process::id()) else {
+            eprintln!("skipped: /bin/ps is not on this machine");
+            return;
+        };
+        let stage = Stage::new(NOTE_GROUP);
+        stage.capture(ROOMY).unwrap();
+        assert_eq!(stage.note("pgid"), Some(ours));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_brief_capture_leads_a_process_group_of_its_own() {
+        if group_of(std::process::id()).is_none() {
+            eprintln!("skipped: /bin/ps is not on this machine");
+            return;
+        }
+        let stage = Stage::new(&format!("echo $$ > pid\n{NOTE_GROUP}"));
+        stage.capture_briefly(ROOMY.time).unwrap();
+        assert_eq!(stage.note("pgid"), Some(stage.pid("pid").to_string()));
+    }
+
     /// A tempdir with one `.cmd` file in it, and the plan that starts it by
     /// its name without the extension.
     #[cfg(windows)]
@@ -1974,7 +2363,8 @@ mod tests {
         let path = format!("{system}\\System32");
         let env = env_of(&[("PATH", path.as_str())]);
         let limit = Duration::from_secs(30);
-        let printed = capture_shell_briefly(&command, "", dir.path(), limit, &env).unwrap();
+        let running = start_shell_briefly(&command, "", dir.path(), &env).unwrap();
+        let printed = running.finish(limit, &env).unwrap();
         assert_eq!(printed.trim_end(), "Example Model");
     }
 

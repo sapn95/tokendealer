@@ -709,6 +709,24 @@ fn names(names: &[&str]) -> String {
     }
 }
 
+/// Whether the client of the chosen pot can be started: its program is on
+/// `PATH`. A pot named with `--pot` is taken without this look, and [`run`]
+/// then fails as it starts the program, with this very error, so a dry run
+/// asks here and fails the same way instead of describing a start that
+/// cannot happen. A [`crate::Error::Client`], exit code 5, when it is not.
+pub fn check_installed(world: &World, chosen: &Chosen) -> Result<()> {
+    check_installed_with(world, chosen, process::find_program)
+}
+
+/// [`check_installed`] with the lookup of programs handed in.
+fn check_installed_with(world: &World, chosen: &Chosen, find: ProgramFinder) -> Result<()> {
+    let program = (world.clients)(chosen.pot.client).program();
+    match find(program, world.env) {
+        Some(_) => Ok(()),
+        None => Err(Error::Client(format!("{program} is not on PATH"))),
+    }
+}
+
 /// Hand over a task and wait for it: [`choose`], [`plan`], then
 /// [`crate::process::run_to_end`] in the directory of the request after
 /// [`crate::paths::resolve_dir`]. Returns the client's exit code. The time
@@ -1222,6 +1240,30 @@ when_env = { EXAMPLE_BACKEND = "" }
         let repo = machine.dir("work/repo");
         let decision = chosen_with(&machine, &request(&repo), kiro_missing).unwrap();
         assert_eq!(decision, goes_to("claude-work", "work"));
+    }
+
+    #[test]
+    fn a_named_pot_whose_program_is_not_on_path_cannot_be_started() {
+        let machine = machine();
+        let repo = machine.dir("work/repo");
+        let named = RunRequest {
+            pot: Some("kiro-work".to_string()),
+            ..request(&repo)
+        };
+        let checked = |find: ProgramFinder| {
+            machine.with(|world| {
+                let chosen = choose_with(world, &named, find)?;
+                check_installed_with(world, &chosen, find)
+            })
+        };
+        assert!(checked(all_installed).is_ok());
+        match checked(kiro_missing) {
+            Err(error @ Error::Client(_)) => {
+                assert_eq!(error.to_string(), "client: example-kiro is not on PATH");
+                assert_eq!(error.exit_code(), 5);
+            }
+            other => panic!("expected a client error, got {other:?}"),
+        }
     }
 
     #[test]

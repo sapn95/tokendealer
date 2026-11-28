@@ -154,6 +154,44 @@ impl Reading {
     pub fn next_reset(&self, now: Unix) -> Option<Unix> {
         self.binding(now)?.resets_at.filter(|&reset| reset > now)
     }
+
+    /// This reading with each window weighed against the window of the same
+    /// name in `stored`, an earlier reading of the same pot. Meant for
+    /// readings that several sessions report on their own, where one that
+    /// has been idle keeps showing what its last answer said:
+    ///
+    /// - with the same reset, the window that has used more is kept, because
+    ///   a count only grows within its window;
+    /// - with a later reset, the new window is taken as it is: the old one
+    ///   has started afresh since;
+    /// - with an earlier reset, the stored window stays: the new one comes
+    ///   from a window that has ended.
+    ///
+    /// A window without a reset on either side, or without a stored
+    /// counterpart, is taken as it is. Everything else is this reading's.
+    #[must_use]
+    pub fn kept_against(mut self, stored: Option<&Reading>) -> Reading {
+        let Some(stored) = stored else {
+            return self;
+        };
+        for window in &mut self.windows {
+            let earlier = stored.windows.iter().find(|old| old.name == window.name);
+            if let Some(kept) = earlier.filter(|old| outweighs(old, window)) {
+                *window = kept.clone();
+            }
+        }
+        self
+    }
+}
+
+/// Whether the stored window `old` says more than the new window `new` of
+/// the same name; see [`Reading::kept_against`].
+fn outweighs(old: &Window, new: &Window) -> bool {
+    match (old.resets_at, new.resets_at) {
+        (Some(old_reset), Some(new_reset)) if old_reset == new_reset => old.used > new.used,
+        (Some(old_reset), Some(new_reset)) => old_reset > new_reset,
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -503,5 +541,57 @@ mod tests {
             window("month", 0.9),
         ]);
         assert_eq!(both.next_reset(NOW), None);
+    }
+
+    /// A reading of `example` whose one window `5h` has used `used` and
+    /// resets `resets_in` seconds after [`NOW`].
+    fn five_hours(used: f64, resets_in: i64) -> Reading {
+        reading(vec![timed("5h", used, resets_in, FIVE_HOURS)])
+    }
+
+    #[test]
+    fn a_window_with_the_same_reset_keeps_the_larger_share() {
+        let stored = five_hours(0.6, 3_600);
+        let idle = five_hours(0.4, 3_600);
+        assert_eq!(idle.kept_against(Some(&stored)), stored);
+        let busy = five_hours(0.7, 3_600);
+        assert_eq!(busy.clone().kept_against(Some(&stored)), busy);
+    }
+
+    #[test]
+    fn a_window_with_a_later_reset_is_taken_as_it_is() {
+        let stored = five_hours(0.9, 3_600);
+        let fresh = five_hours(0.1, 3_600 + FIVE_HOURS);
+        assert_eq!(fresh.clone().kept_against(Some(&stored)), fresh);
+    }
+
+    #[test]
+    fn a_window_with_an_earlier_reset_leaves_the_stored_one() {
+        let stored = five_hours(0.1, 3_600 + FIVE_HOURS);
+        let ended = five_hours(0.9, 3_600);
+        let kept = ended.kept_against(Some(&stored));
+        assert_eq!(kept.windows, stored.windows);
+    }
+
+    #[test]
+    fn a_window_without_a_counterpart_or_a_reset_is_taken_as_it_is() {
+        let stored = reading(vec![timed("7d", 0.9, 3_600, WEEK), window("5h", 0.9)]);
+        let fresh = reading(vec![timed("5h", 0.1, 3_600, FIVE_HOURS), window("7d", 0.2)]);
+        assert_eq!(fresh.clone().kept_against(Some(&stored)), fresh);
+        assert_eq!(fresh.clone().kept_against(None), fresh);
+    }
+
+    #[test]
+    fn what_is_not_a_window_comes_from_the_new_reading() {
+        let stored = Reading {
+            note: Some("example note".to_string()),
+            ..five_hours(0.6, 3_600)
+        };
+        let fresh = Reading {
+            observed_at: NOW + 60,
+            ..five_hours(0.4, 3_600)
+        };
+        let kept = fresh.kept_against(Some(&stored));
+        assert_eq!((kept.observed_at, kept.note), (NOW + 60, None));
     }
 }

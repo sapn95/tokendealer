@@ -157,26 +157,49 @@ fn is_separator(c: char) -> bool {
     matches!(c, '\\' | '/')
 }
 
-/// Replace a leading `~` or `~/` with `home`. Any other text is returned as a
-/// path unchanged; `~user` is not expanded.
+/// Replace a leading `~` or `~/`, on Windows also `~\\`, with `home`. Any
+/// other text is returned as a path unchanged; `~user` is not expanded. Off
+/// Windows a backslash is part of a name, so `~\\work` is a directory of
+/// that name and not `work` below the home directory.
 pub fn expand_tilde(text: &str, home: &Path) -> PathBuf {
+    expand_tilde_on(text, home, cfg!(windows))
+}
+
+/// The rule behind [`expand_tilde`], with the platform passed in so that a
+/// test on any system can check both.
+pub(crate) fn expand_tilde_on(text: &str, home: &Path, windows: bool) -> PathBuf {
     if text == "~" {
         return home.to_path_buf();
     }
-    match text.strip_prefix("~/").or_else(|| text.strip_prefix("~\\")) {
+    let separators: &[char] = if windows { &['/', '\\'] } else { &['/'] };
+    let rest = text
+        .strip_prefix('~')
+        .filter(|rest| rest.starts_with(separators));
+    match rest {
         // Joining a path that starts with a separator would replace `home`
         // instead of extending it, so `~//etc` must not keep its second slash.
-        Some(rest) => home.join(rest.trim_start_matches(['/', '\\'])),
+        Some(rest) => home.join(rest.trim_start_matches(separators)),
         None => PathBuf::from(text),
     }
 }
 
-/// `text` with a leading `~` or `~/` replaced by `home`, as text; any other
-/// text as it is. This is how a value of the configuration that may name a
-/// place below the home directory is read: an argument, a variable.
+/// `text` with a leading `~` or `~/`, on Windows also `~\\`, replaced by
+/// `home`, as text; any other text as it is. This is how a value of the
+/// configuration that may name a place below the home directory is read: an
+/// argument, a variable. Off Windows a backslash is part of a name, and an
+/// argument such as `~\\n` is left alone.
 pub fn home_text(text: &str, home: &Path) -> String {
-    if text == "~" || text.starts_with("~/") {
-        expand_tilde(text, home).to_string_lossy().into_owned()
+    home_text_on(text, home, cfg!(windows))
+}
+
+/// The rule behind [`home_text`], with the platform passed in so that a test
+/// on any system can check both.
+fn home_text_on(text: &str, home: &Path, windows: bool) -> String {
+    let below_home = text.starts_with("~/") || (windows && text.starts_with("~\\"));
+    if text == "~" || below_home {
+        expand_tilde_on(text, home, windows)
+            .to_string_lossy()
+            .into_owned()
     } else {
         text.to_string()
     }
@@ -320,8 +343,24 @@ fn step_up(path: &mut PathBuf) {
 /// trailing slash (the root stays `/`), and no `.` components. The path is
 /// not resolved against the file system, so a missing path normalizes too;
 /// `..` and symbolic links are the business of [`resolve_dir`].
+///
+/// A backslash becomes a slash on Windows only, where it separates two
+/// components. Elsewhere it is a character of a name like any other: the
+/// directory `work\evil` is not `work/evil`.
 pub fn normalize(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
+    normalize_on(path, cfg!(windows))
+}
+
+/// The rule behind [`normalize`], with the platform passed in so that a test
+/// on any system can check both, and so that a caller that reads a path of
+/// the platform it was given can say which one that is.
+pub(crate) fn normalize_on(path: &Path, windows: bool) -> String {
+    let text = path.to_string_lossy();
+    let text = if windows {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    };
     let parts: Vec<&str> = text
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
@@ -388,6 +427,25 @@ mod tests {
                 .join(".example")
                 .to_string_lossy()
         );
+    }
+
+    #[test]
+    fn on_windows_a_leading_tilde_and_backslash_in_a_value_is_the_home_directory() {
+        let home = Path::new("/home/example-user");
+        let expanded = home_text_on("~\\.example", home, true);
+        assert_eq!(expanded, home.join(".example").to_string_lossy());
+        assert_eq!(home_text_on("~\\.example", home, false), "~\\.example");
+    }
+
+    #[test]
+    fn a_tilde_and_backslash_is_the_home_directory_on_windows_only() {
+        let home = Path::new("/home/example-user");
+        assert_eq!(expand_tilde_on("~\\work", home, true), home.join("work"));
+        assert_eq!(
+            expand_tilde_on("~\\work", home, false),
+            Path::new("~\\work")
+        );
+        assert_eq!(expand_tilde_on("~/work", home, false), home.join("work"));
     }
 
     #[test]
@@ -885,7 +943,7 @@ mod tests {
     #[test]
     fn a_leading_tilde_and_backslash_is_replaced_by_the_home_directory() {
         let home = Path::new(WINDOWS_HOME);
-        assert_eq!(expand_tilde("~\\work", home), home.join("work"));
+        assert_eq!(expand_tilde_on("~\\work", home, true), home.join("work"));
     }
 
     #[test]
@@ -920,8 +978,13 @@ mod tests {
             home.join("etc/example")
         );
         assert_eq!(
-            expand_tilde("~/\\etc\\example", home),
+            expand_tilde_on("~/\\etc\\example", home, true),
             home.join("etc\\example")
+        );
+        // Off Windows the backslash starts a name below the home directory.
+        assert_eq!(
+            expand_tilde_on("~/\\etc\\example", home, false),
+            Path::new(&format!("{UNIX_HOME}/\\etc\\example"))
         );
     }
 
@@ -1079,18 +1142,30 @@ mod tests {
     }
 
     #[test]
-    fn a_normalized_path_has_forward_slashes_only() {
+    fn on_windows_a_normalized_path_has_forward_slashes_only() {
         assert_eq!(
-            normalize(Path::new("C:\\Users\\example-user\\work")),
+            normalize_on(Path::new("C:\\Users\\example-user\\work"), true),
             "C:/Users/example-user/work"
         );
+    }
+
+    #[test]
+    fn off_windows_a_backslash_is_part_of_a_name() {
+        let dir = Path::new("/home/example-user/work\\evil");
+        assert_eq!(normalize_on(dir, false), "/home/example-user/work\\evil");
+    }
+
+    #[test]
+    fn normalize_applies_the_rule_of_the_system_it_runs_on() {
+        let dir = Path::new("work\\example");
+        assert_eq!(normalize(dir), normalize_on(dir, cfg!(windows)));
     }
 
     #[test]
     fn a_normalized_path_has_no_trailing_slash() {
         assert_eq!(normalize(Path::new("/home/example-user/")), UNIX_HOME);
         assert_eq!(normalize(Path::new("work//")), "work");
-        assert_eq!(normalize(Path::new("C:\\Users\\")), "C:/Users");
+        assert_eq!(normalize_on(Path::new("C:\\Users\\"), true), "C:/Users");
     }
 
     #[test]
@@ -1127,7 +1202,12 @@ mod tests {
             .join("missing")
             .join(".");
         assert!(!missing.exists());
-        let expected = missing.to_string_lossy().replace('\\', "/");
+        let text = missing.to_string_lossy();
+        let expected = if cfg!(windows) {
+            text.replace('\\', "/")
+        } else {
+            text.into_owned()
+        };
         assert_eq!(
             Some(normalize(&missing).as_str()),
             expected.strip_suffix("/.")

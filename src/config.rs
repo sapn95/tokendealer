@@ -804,7 +804,9 @@ impl Pot {
             // A relative path would be read in the directory of the task,
             // which the repository and the assistant control; a settings
             // file can hold hooks that run commands.
-            let anchored = value == "~" || value.starts_with("~/") || value.starts_with("~\\");
+            let anchored = value == "~"
+                || value.starts_with("~/")
+                || (cfg!(windows) && value.starts_with("~\\"));
             if flag == "--settings" && !anchored && !paths::is_absolute(value, cfg!(windows)) {
                 return self.invalid(
                     "args has --settings with a relative path; write it from the root or from ~/"
@@ -822,7 +824,9 @@ impl Pot {
         let Some(home) = &self.home else {
             return Ok(());
         };
-        let below_home = home == "~" || home.starts_with("~/") || home.starts_with("~\\");
+        // `~\` is the home directory on Windows only, as `paths` expands it.
+        let below_home =
+            home == "~" || home.starts_with("~/") || (cfg!(windows) && home.starts_with("~\\"));
         if below_home || paths::is_absolute(home, cfg!(windows)) {
             return Ok(());
         }
@@ -2389,6 +2393,10 @@ profiles = ["private"]
             let text = one_pot("claude-code", &format!("home = \"{home}\""));
             assert!(Config::parse(&text).is_ok(), "{home}");
         }
+        // `~\` names the home directory on Windows only; elsewhere the
+        // backslash is part of a name and the path would be relative.
+        let text = one_pot("claude-code", "home = \"~\\\\.claude-work\"");
+        assert_eq!(Config::parse(&text).is_ok(), cfg!(windows));
     }
 
     #[test]

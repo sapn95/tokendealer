@@ -29,7 +29,9 @@ One rule for both would be wrong for one of them.
   payload above 16 MiB is cut at the bound, what is left is not JSON, and the
   answer is nothing as well.
 - a watchdog ends the process with exit code 0 after 1500 ms, whatever it is
-  doing.
+  doing. An answer that is being written at that moment is let finish, for at
+  most another 500 ms, and once it is out the process exits with the answer's
+  own code.
 - without a configuration file both are silent. With one that cannot be read,
   a session start gets one line of context that says so and names `config
   check`, and the status line shows `tokendealer: config error`.

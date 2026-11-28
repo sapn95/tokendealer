@@ -74,12 +74,12 @@ use serde_json::{Value, json};
 
 use crate::clients::{
     Client, ClientKind, Decision, Event, EventKind, ExecPlan, FilePlan, HookOutput, RunMode,
-    SourceCtx, pot_args, pot_home,
+    SourceCtx, pot_args, pot_home, same_dir,
 };
 use crate::config::{Config, Limit, OnMismatch, Pot, Settings, Unit, UnknownProfile};
 use crate::error::{Error, Result};
 use crate::install::{self, Shell};
-use crate::paths::{self, Env};
+use crate::paths::Env;
 use crate::quota::{Reading, Window};
 use crate::time::{self, Unix};
 
@@ -422,19 +422,6 @@ fn spoken(decision: &Decision) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
-/// Whether two directories are the same one, compared as
-/// [`paths::normalize`]d text. Windows does not tell upper case from lower
-/// case in a path, so the comparison does not either there. The platform is
-/// passed in so that a test on any system can check both rules.
-fn same_dir(one: &Path, other: &Path, windows: bool) -> bool {
-    let (one, other) = (paths::normalize(one), paths::normalize(other));
-    if windows {
-        one.eq_ignore_ascii_case(&other)
-    } else {
-        one == other
-    }
-}
-
 /// The directory a session's client works with: what `variable` names, which
 /// is the client's [`Client::dir_env`], or [`DEFAULT_HOME`] below the home
 /// directory when it is unset or empty.
@@ -608,9 +595,46 @@ struct LogState {
     earlier_credits: f64,
     /// The premium requests it had reached before the month of `at`.
     earlier_requests: f64,
+    /// Whether the log is gone. What the session counted still counts in
+    /// the month it was counted in, and nothing else of the state does:
+    /// should a log of that name turn up again, it is read from its start
+    /// like a new one.
+    #[serde(default)]
+    gone: bool,
 }
 
 impl LogState {
+    /// What is kept of the state of a log that is gone: its counts alone,
+    /// without the offset and what describes the file.
+    fn of_gone_log(&self) -> LogState {
+        LogState {
+            size: 0,
+            modified: 0,
+            offset: 0,
+            in_long_line: false,
+            waiting: false,
+            gone: true,
+            ..*self
+        }
+    }
+
+    /// Whether a live session counts exactly what the gone one `gone` did:
+    /// the same time of its last rise, the same credits and the same premium
+    /// requests. Its log was then moved or renamed, and is read from the
+    /// start under its new name.
+    fn counts_like(&self, gone: &LogState) -> bool {
+        !self.gone
+            && self.at == gone.at
+            && self.credits == gone.credits
+            && self.requests == gone.requests
+    }
+
+    /// Whether the session's count last rose in `month`, the only month in
+    /// which what it counted is still asked for.
+    fn counts_in(&self, month: (i32, u32)) -> bool {
+        self.at.is_some_and(|at| time::year_month(at) == month)
+    }
+
     /// Whether a file of this size and modification time can be the one this
     /// state describes with more appended. A file that shrank, or whose time
     /// went backwards, was replaced, and nothing known about it holds.
@@ -635,8 +659,7 @@ impl LogState {
     /// is the month's: a session of last month that is taken up again does
     /// not bring its whole history along.
     fn added_in(&self, month: (i32, u32)) -> Option<Used> {
-        let rose_in_it = self.at.is_some_and(|at| time::year_month(at) == month);
-        rose_in_it.then_some(Used {
+        self.counts_in(month).then_some(Used {
             credits: self.credits - self.earlier_credits,
             requests: self.requests - self.earlier_requests,
         })
@@ -752,15 +775,19 @@ impl Budget {
 /// whether every log was read to its end; `false` means the budget ran out
 /// first. `None` when there is no such directory.
 ///
-/// Only what the listing shows is kept, so a log that is gone drops out. A
-/// log that could not be read keeps what is known about it and is tried again
-/// next time: one damaged file must not cost the reading of all the others.
-/// A log that is as the last scan left it, with a last line that still waits
-/// for its newline, is not read at all.
+/// A log that is gone keeps what its session counted, without its offset
+/// ([`LogState::of_gone_log`]), for as long as the month of `now` is the one
+/// it counted in; after that nothing asks for it and it drops out. A gone
+/// log whose name turns up again is read from its start, and what was kept
+/// of it gives way to what is read. A log that could not be read keeps what
+/// is known about it and is tried again next time: one damaged file must not
+/// cost the reading of all the others. A log that is as the last scan left
+/// it, with a last line that still waits for its newline, is not read at all.
 fn scan(
     session_state: &Path,
     cached: &Cache,
     budget: &mut Budget,
+    now: Unix,
 ) -> Result<Option<(Cache, bool)>> {
     let Some(sessions) = session_names(session_state)? else {
         return Ok(None);
@@ -776,15 +803,45 @@ fn scan(
         };
         let known = cached.logs.get(&session).copied();
         let mut state = known
-            .filter(|state| state.continues(size, modified))
+            .filter(|state| !state.gone && state.continues(size, modified))
             .unwrap_or_default();
         if !state.still_waits(size, modified) {
+            let changed = (size, modified) != (state.size, state.modified);
+            match follows_on(&log, &state, changed) {
+                Ok(true) => {}
+                Ok(false) => state = LogState::default(),
+                // Tried again next time, from what was known.
+                Err(_) => {
+                    cache.logs.insert(session, state);
+                    continue;
+                }
+            }
             (state.size, state.modified, state.waiting) = (size, modified, false);
             complete &= catch_up(&log, &mut state, budget).unwrap_or(true);
         }
         cache.logs.insert(session, state);
     }
+    let month = time::year_month(now);
+    for (session, state) in &cached.logs {
+        let moved = || cache.logs.values().any(|live| live.counts_like(state));
+        if !cache.logs.contains_key(session) && state.counts_in(month) && !moved() {
+            cache.logs.insert(session.clone(), state.of_gone_log());
+        }
+    }
     Ok(Some((cache, complete)))
+}
+
+/// Whether the state of a log may be taken further on the log at `path`.
+/// A log that `changed` since the state was taken must still have a newline
+/// right before the offset, as the log the state describes has: the offset
+/// always follows a line, except inside a line too long to keep. A log that
+/// was written anew, with a later time and at least the old length, more
+/// often than not has another byte there, and is then read from its start.
+fn follows_on(path: &Path, state: &LogState, changed: bool) -> io::Result<bool> {
+    if !changed || state.offset == 0 || state.in_long_line {
+        return Ok(true);
+    }
+    ends_a_line(path, state.offset)
 }
 
 /// The names of the session directories below `dir`, sorted, so that a scan
@@ -857,6 +914,15 @@ fn catch_up(path: &Path, state: &mut LogState, budget: &mut Budget) -> io::Resul
         state.advance(&piece);
     }
     Ok(true)
+}
+
+/// Whether the byte of the file at `path` right before `offset` is a newline.
+fn ends_a_line(path: &Path, offset: u64) -> io::Result<bool> {
+    let mut file = File::open(path)?;
+    file.seek(SeekFrom::Start(offset.saturating_sub(1)))?;
+    let mut byte = [0_u8; 1];
+    file.read_exact(&mut byte)?;
+    Ok(byte == *b"\n")
 }
 
 /// Read the next piece of a log into `piece` and return its length: all up to
@@ -991,9 +1057,9 @@ impl Client for Copilot {
 
     /// True when `COPILOT_HOME`, or [`DEFAULT_HOME`] below the home directory
     /// without it, is the pot's directory. The two are compared in
-    /// [`paths::normalize`]d form, on Windows without regard to ASCII case.
-    /// The variable is asked of [`Client::dir_env`], so that this rule and
-    /// `doctor` read the same one.
+    /// [`crate::paths::normalize`]d form, on Windows without regard to ASCII
+    /// case. The variable is asked of [`Client::dir_env`], so that this rule
+    /// and `doctor` read the same one.
     fn owns_session(&self, pot: &Pot, env: Env, home: &Path) -> bool {
         let pot_dir = pot_home(pot, DEFAULT_HOME, home);
         let session_dir = session_home(self.dir_env(), env, home);
@@ -1069,8 +1135,10 @@ impl Client for Copilot {
     /// [`scan_key`] keeps size, modification time, the offset read so far and
     /// what the session counts with, and only bytes after the offset are
     /// read. A log that shrank or whose modification time went backwards is
-    /// read from the start, and one that is gone drops out of the cache. A
-    /// last line without a newline is left for a later scan; it is read once
+    /// read from the start, and so is one that changed and has no newline
+    /// right before the offset. One that is gone keeps what its session
+    /// counted, without the offset, for the rest of the month its count last
+    /// rose in. A last line without a newline is left for a later scan; it is read once
     /// and not again while the log keeps its size and its modification time,
     /// so the last line of a session that died while writing costs the byte
     /// limit once. A line is parsed only when it contains
@@ -1125,7 +1193,7 @@ impl Client for Copilot {
         let key = scan_key(&pot.id);
         let cached: Cache = ctx.store.read(&key)?.unwrap_or_default();
         let mut budget = Budget(ctx.max_bytes);
-        let Some((cache, complete)) = scan(&session_state, &cached, &mut budget)? else {
+        let Some((cache, complete)) = scan(&session_state, &cached, &mut budget, ctx.now)? else {
             return Ok(None);
         };
         // A hook runs this on many prompts; most of the time nothing is new.
@@ -2308,15 +2376,107 @@ mod tests {
     }
 
     #[test]
-    fn a_log_that_is_gone_drops_out_of_the_cache() {
+    fn a_log_that_is_gone_keeps_its_count_and_drops_its_offset() {
         let machine = Machine::new();
         machine.write_log(SESSION, &[checkpoint(THIS_MONTH, 3 * CREDIT, 1)]);
         machine.write_log(OTHER_SESSION, &[checkpoint(THIS_MONTH, 4 * CREDIT, 1)]);
         assert_eq!(machine.share(), of_limit(3.0 + 4.0));
         fs::remove_dir_all(machine.sessions().join(SESSION)).unwrap();
-        assert_eq!(machine.share(), of_limit(4.0));
+        assert_eq!(machine.share(), of_limit(3.0 + 4.0));
+        let gone = machine.cache(&credit_pot()).logs[SESSION];
+        assert!(gone.gone);
+        assert_eq!((gone.size, gone.offset, gone.modified), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_log_that_is_gone_drops_out_once_its_month_is_over() {
+        let machine = Machine::new();
+        machine.write_log(SESSION, &[checkpoint(THIS_MONTH, 3 * CREDIT, 1)]);
+        machine.write_log(OTHER_SESSION, &[]);
+        machine.share();
+        fs::remove_dir_all(machine.sessions().join(SESSION)).unwrap();
+        machine.share();
+        let next_month = time::next_month_start(now()) + 86_400;
+        let ctx = SourceCtx {
+            store: &machine.store,
+            home: &machine.home(),
+            now: next_month,
+            max_bytes: None,
+        };
+        Copilot.read_usage(&credit_pot(), &ctx).unwrap();
         let cache = machine.cache(&credit_pot());
         assert_eq!(cache.logs.keys().collect::<Vec<_>>(), [OTHER_SESSION]);
+    }
+
+    #[test]
+    fn a_log_that_was_moved_to_another_name_is_counted_once() {
+        let machine = Machine::new();
+        machine.write_log(SESSION, &[checkpoint(THIS_MONTH, 3 * CREDIT, 1)]);
+        assert_eq!(machine.share(), of_limit(3.0));
+        let to = machine.sessions().join(OTHER_SESSION);
+        fs::rename(machine.sessions().join(SESSION), &to).unwrap();
+        assert_eq!(machine.share(), of_limit(3.0));
+        let cache = machine.cache(&credit_pot());
+        assert_eq!(cache.logs.keys().collect::<Vec<_>>(), [OTHER_SESSION]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_log_whose_replacement_cannot_be_opened_keeps_its_state_until_it_can() {
+        use std::os::unix::fs::PermissionsExt;
+        let machine = Machine::new();
+        let log = machine.write_log(SESSION, &[checkpoint(THIS_MONTH, 5 * CREDIT, 1)]);
+        date(&log, now() - 60);
+        assert_eq!(machine.share(), of_limit(5.0));
+        let before = machine.cache(&credit_pot()).logs[SESSION];
+        let lines = [
+            user_message(THIS_MONTH),
+            checkpoint(THIS_MONTH, 2 * CREDIT, 1),
+        ];
+        fs::write(&log, text(&lines)).unwrap();
+        date(&log, now());
+        fs::set_permissions(&log, fs::Permissions::from_mode(0o000)).unwrap();
+        if File::open(&log).is_ok() {
+            // Whoever runs this may open any file; nothing can be tried.
+            fs::set_permissions(&log, fs::Permissions::from_mode(0o644)).unwrap();
+            eprintln!("skipped: a file without permissions can still be opened here");
+            return;
+        }
+        machine.share();
+        let kept = machine.cache(&credit_pot()).logs[SESSION];
+        fs::set_permissions(&log, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(kept, before);
+        assert_eq!(machine.share(), of_limit(2.0));
+    }
+
+    #[test]
+    fn a_gone_log_that_turns_up_again_is_counted_once() {
+        let machine = Machine::new();
+        let lines = [checkpoint(THIS_MONTH, 3 * CREDIT, 1)];
+        machine.write_log(SESSION, &lines);
+        machine.write_log(OTHER_SESSION, &[]);
+        assert_eq!(machine.share(), of_limit(3.0));
+        fs::remove_dir_all(machine.sessions().join(SESSION)).unwrap();
+        assert_eq!(machine.share(), of_limit(3.0));
+        machine.write_log(SESSION, &lines);
+        assert_eq!(machine.share(), of_limit(3.0));
+    }
+
+    #[test]
+    fn a_log_written_anew_with_a_later_time_and_more_bytes_is_read_from_the_start() {
+        let machine = Machine::new();
+        let log = machine.write_log(SESSION, &[checkpoint(THIS_MONTH, 5 * CREDIT, 1)]);
+        date(&log, now() - 60);
+        assert_eq!(machine.share(), of_limit(5.0));
+        // Another log in its place: a longer first line, so a newline does
+        // not end where the old one ended, and a count below the old one.
+        let lines = [
+            user_message(THIS_MONTH),
+            checkpoint(THIS_MONTH, 2 * CREDIT, 1),
+        ];
+        fs::write(&log, text(&lines)).unwrap();
+        date(&log, now());
+        assert_eq!(machine.share(), of_limit(2.0));
     }
 
     #[test]

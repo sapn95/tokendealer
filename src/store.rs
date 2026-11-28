@@ -79,10 +79,16 @@ const MAX_NAME_CHARS: usize = 80;
 /// The file in the root whose lock guards every read-modify-write.
 const LOCK_FILE: &str = ".lock";
 
-/// How long an update waits for the lock before it gives up. A hook must
-/// answer within milliseconds, so one stuck process may cost every other hook
-/// this much and no more.
+/// How long an update waits for the lock before it gives up, in a hook or
+/// the status line. A hook must answer within milliseconds, so one stuck
+/// process may cost every other hook this much and no more.
 const LOCK_WAIT: Duration = Duration::from_millis(250);
+
+/// How long an update waits for the lock in a command a person started:
+/// `profile set`, `run` and the others. Nobody is held up by a few seconds
+/// there, and a pin that fails because a hook was writing in that moment
+/// would have to be typed again.
+pub const PATIENT_LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// How long an update sleeps between two attempts to take the lock.
 const LOCK_RETRY: Duration = Duration::from_millis(5);
@@ -145,6 +151,8 @@ pub struct Session {
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
+    /// How long an update waits for the lock.
+    lock_wait: Duration,
 }
 
 impl Store {
@@ -156,10 +164,29 @@ impl Store {
     /// This cannot fail. It still returns a `Result` because the tests of
     /// the client adapters, which are not this module's to change, unwrap
     /// what it returns; once they stop, the plain `Store` is the honest type.
+    ///
+    /// An update waits 250 ms for the lock, as a hook must; see
+    /// [`Store::patient`] for a command a person started.
     pub fn open(root: &Path) -> Result<Store> {
         Ok(Store {
             root: root.to_path_buf(),
+            lock_wait: LOCK_WAIT,
         })
+    }
+
+    /// The same store for a command a person started: an update waits
+    /// [`PATIENT_LOCK_WAIT`] for the lock instead of 250 ms.
+    #[must_use]
+    pub fn patient(self) -> Store {
+        Store {
+            lock_wait: PATIENT_LOCK_WAIT,
+            ..self
+        }
+    }
+
+    /// How long an update waits for the lock.
+    pub fn lock_wait(&self) -> Duration {
+        self.lock_wait
     }
 
     /// The directory itself.
@@ -236,8 +263,9 @@ impl Store {
     /// kind `InvalidData`; `change` does not run and the file stays as it
     /// is, for the user to repair or remove.
     ///
-    /// The lock is waited for 250 ms at most; after that the update fails
-    /// with [`Error::Io`] of the kind `TimedOut` and `change` has not run.
+    /// The lock is waited for 250 ms at most, or [`PATIENT_LOCK_WAIT`] in a
+    /// [`Store::patient`] store; after that the update fails with
+    /// [`Error::Io`] of the kind `TimedOut` and `change` has not run.
     /// `change` must not update the store itself: the lock is held while it
     /// runs, and the inner update would only time out. The key is checked
     /// before the lock is taken, so a refused key leaves no lock file behind.
@@ -276,6 +304,23 @@ impl Store {
         self.write(&reading_key(&reading.pot), reading)
     }
 
+    /// Store the reading `merge` makes of the one stored for `pot_id`, which
+    /// is `None` where there is none or it cannot be read, and return it.
+    /// The read and the write happen under the lock, so that two processes
+    /// that merge at the same moment cannot lose each other's reading. The
+    /// lock is waited for as in [`Store::update_strict`].
+    pub fn merge_reading(
+        &self,
+        pot_id: &str,
+        merge: impl FnOnce(Option<Reading>) -> Reading,
+    ) -> Result<Reading> {
+        let path = self.path(&reading_key(pot_id))?;
+        let _lock = self.lock()?;
+        let merged = merge(load(&path).ok().flatten());
+        save(&path, &merged)?;
+        Ok(merged)
+    }
+
     /// The directory pins; none when there is no pins file. A pins file that
     /// is there but cannot be read is an error and never "no pins".
     pub fn pins(&self) -> Result<Pins> {
@@ -309,23 +354,40 @@ impl Store {
     /// lock file next to a record that a sweep could take away. It is released
     /// when the returned handle is dropped.
     fn lock(&self) -> Result<File> {
-        acquire(&self.root.join(LOCK_FILE), LOCK_WAIT)
+        acquire(&self.root.join(LOCK_FILE), self.lock_wait)
     }
 
     /// [`Store::sweep`] with the current time handed in, so that the age of a
     /// temporary file can be tested without waiting for it.
+    ///
+    /// A prompt renews its session record under the lock, so what looks
+    /// expired is removed under the lock as well, and only once its age has
+    /// been looked at again there: a record renewed between the two looks
+    /// stays. A directory with nothing expired in it takes no lock. When the
+    /// lock cannot be had, nothing is removed and the error is that of
+    /// [`Store::update_strict`].
     fn sweep_at(&self, dir_key: &str, older_than: Unix, now: Unix) -> Result<usize> {
         let dir = self.path(dir_key)?;
         let Some(names) = sorted_names(&dir)? else {
             return Ok(0);
         };
         let temp_older_than = now.saturating_sub(TEMP_MAX_AGE_SECS);
-        let mut deleted = 0;
+        let bound = |is_temp: bool| if is_temp { temp_older_than } else { older_than };
+        let mut expiring = Vec::new();
         for name in names {
             let path = dir.join(name);
             let is_temp = has_extension(&path, TEMP_EXTENSION);
-            let bound = if is_temp { temp_older_than } else { older_than };
-            if expired(&path, bound)? && remove(&path)? && !is_temp {
+            if expired(&path, bound(is_temp))? {
+                expiring.push((path, is_temp));
+            }
+        }
+        if expiring.is_empty() {
+            return Ok(0);
+        }
+        let _lock = self.lock()?;
+        let mut deleted = 0;
+        for (path, is_temp) in expiring {
+            if expired(&path, bound(is_temp))? && remove(&path)? && !is_temp {
                 deleted += 1;
             }
         }
@@ -799,6 +861,24 @@ mod tests {
             .unwrap();
         file.lock().unwrap();
         file
+    }
+
+    /// Run `attempt` while somebody else holds the lock of the store for
+    /// `held_for` and then lets it go. Returns what it returned and how long
+    /// it took.
+    fn while_held_for<R: Send>(
+        store: &Store,
+        held_for: Duration,
+        attempt: impl FnOnce() -> R + Send,
+    ) -> (R, Duration) {
+        let held = hold(store);
+        let started = Instant::now();
+        thread::scope(|scope| {
+            let attempt = scope.spawn(move || (attempt(), started.elapsed()));
+            thread::sleep(held_for);
+            drop(held);
+            attempt.join().unwrap()
+        })
     }
 
     /// Run `attempt` while somebody else holds the lock of the store. Returns
@@ -1590,6 +1670,63 @@ mod tests {
         date(&folder.join("new.json"), THEN + 10);
         assert_eq!(store.sweep(&dir, THEN).unwrap(), 2);
         assert_eq!(names(&folder), ["new.json"]);
+    }
+
+    #[test]
+    fn sweeping_waits_for_the_lock_and_keeps_a_record_renewed_meanwhile() {
+        let (_dir, store) = store();
+        let store = store.patient();
+        let key = session_key(ClientKind::Kiro, SESSION_ID);
+        store.write(&key, &Session::default()).unwrap();
+        let record = store
+            .root()
+            .join("sessions")
+            .join("kiro")
+            .join(format!("{SESSION_ID}.json"));
+        date(&record, THEN - 10);
+        let held = hold(&store);
+        let (send, receive) = mpsc::channel();
+        let deleted = thread::scope(|scope| {
+            let sweeper = scope.spawn(|| {
+                send.send(()).unwrap();
+                store.sweep_at(&sessions_dir(ClientKind::Kiro), THEN, THEN)
+            });
+            receive.recv().unwrap();
+            // A prompt renews the record while it holds the lock.
+            thread::sleep(Duration::from_millis(100));
+            date(&record, THEN + 10);
+            drop(held);
+            sweeper.join().unwrap()
+        });
+        assert_eq!(deleted.unwrap(), 0);
+        assert!(record.is_file());
+    }
+
+    #[test]
+    fn sweeping_removes_nothing_while_it_cannot_get_the_lock() {
+        let (_dir, store) = store();
+        store
+            .write("sessions/kiro/old.json", &Session::default())
+            .unwrap();
+        let record = store.root().join("sessions").join("kiro").join("old.json");
+        date(&record, THEN - 10);
+        let (result, _) = while_held(&store, || store.sweep_at("sessions/kiro", THEN, THEN));
+        assert_eq!(io_fault(result).0, io::ErrorKind::TimedOut);
+        assert!(record.is_file());
+    }
+
+    #[test]
+    fn a_patient_store_waits_seconds_for_the_lock() {
+        let (_dir, store) = store();
+        assert_eq!(store.lock_wait(), Duration::from_millis(250));
+        let store = store.patient();
+        assert_eq!(store.lock_wait(), PATIENT_LOCK_WAIT);
+        assert!(PATIENT_LOCK_WAIT >= Duration::from_secs(2));
+        let (result, took) = while_held_for(&store, Duration::from_millis(600), || {
+            store.update_strict("count.json", |n: &mut u64| *n += 1)
+        });
+        assert!(result.is_ok(), "{result:?}");
+        assert!(took >= Duration::from_millis(600), "{took:?}");
     }
 
     #[test]

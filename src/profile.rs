@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::{Config, Profile};
 use crate::glob;
-use crate::paths::{expand_tilde, is_absolute, normalize, same_dir};
+use crate::paths::{expand_tilde_on, is_absolute, normalize, normalize_on, same_dir};
 use crate::store::{Pins, Session};
 
 /// Why a profile was chosen.
@@ -171,11 +171,11 @@ fn path_rule(
     resolve: &dyn Fn(&Path) -> PathBuf,
     ignores_case: &dyn Fn(&Path) -> bool,
 ) -> PathRule {
-    let written = normalize(&expand_tilde(pattern, home));
+    let written = normalize_on(&expand_tilde_on(pattern, home, windows), windows);
     let (literal, rest) = split_literal(&written);
     let resolved = is_absolute(literal, windows).then(|| resolve(Path::new(literal)));
     let matched = match &resolved {
-        Some(dir) => join_pattern(&normalize(dir), rest),
+        Some(dir) => join_pattern(&normalize_on(dir, windows), rest),
         None => written.clone(),
     };
     PathRule {
@@ -867,9 +867,24 @@ paths = ["~/src/*"]
     #[test]
     fn a_path_rule_written_with_backslashes_matches_a_windows_directory() {
         let home = Path::new("C:\\Users\\example-user");
-        let cwd = normalize(Path::new("C:\\Users\\example-user\\work\\repo"));
+        let cwd = normalize_on(Path::new("C:\\Users\\example-user\\work\\repo"), true);
         let rule = path_rule("~\\work\\*", home, true, &Path::to_path_buf, &case_counts);
         assert!(path_matches(&rule, &cwd, true));
+    }
+
+    #[test]
+    fn off_windows_a_backslash_in_a_directory_name_does_not_reach_below_a_rule() {
+        let rule = path_rule(
+            "~/work/*",
+            Path::new(HOME),
+            false,
+            &Path::to_path_buf,
+            &case_counts,
+        );
+        let cwd = normalize_on(Path::new("/home/example-user/work\\evil"), false);
+        assert!(!path_matches(&rule, &cwd, false));
+        let below = normalize_on(Path::new("/home/example-user/work/repo"), false);
+        assert!(path_matches(&rule, &below, false));
     }
 
     /// A resolver for a machine on which `/home` is a link to `/var/home`.
@@ -1009,7 +1024,7 @@ paths = ["~/src/*"]
 
     #[test]
     fn the_ancestors_of_a_windows_directory_end_at_the_drive() {
-        let dir = normalize(Path::new("C:\\Users\\example-user"));
+        let dir = normalize_on(Path::new("C:\\Users\\example-user"), true);
         let all: Vec<&str> = ancestors(&dir).collect();
         assert_eq!(all, ["C:/Users/example-user", "C:/Users", "C:"]);
     }

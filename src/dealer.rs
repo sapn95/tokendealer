@@ -163,8 +163,10 @@ fn env_holds(expected: &str, actual: &str, home: &Path, windows: bool) -> bool {
     // Only the expected value is expanded: it stands in our file, where `~`
     // means the home directory. A client would take a `~` in its own
     // variable for a directory of that name.
-    let expected = paths::normalize(&paths::expand_tilde(expected, home));
-    paths::same_dir(&expected, &paths::normalize(Path::new(actual)), windows)
+    let expected = paths::expand_tilde_on(expected, home, windows);
+    let expected = paths::normalize_on(&expected, windows);
+    let actual = paths::normalize_on(Path::new(actual), windows);
+    paths::same_dir(&expected, &actual, windows)
 }
 
 /// Whether a `when_env` value names a directory: it starts with `~` or is an
@@ -373,6 +375,30 @@ pub(crate) fn keep_reading(world: &World, pot: &Pot, reading: Reading) -> Readin
     };
     let _ = world.store.put_reading(&reading);
     reading
+}
+
+/// Store what a session's status line said about `pot` and return what the
+/// store then holds for it. Every session of a pot draws its own status
+/// line, and one that has been idle for a while keeps showing what its last
+/// answer said. So the reading is weighed against the stored one under the
+/// lock of the store ([`Reading::kept_against`]): a window with the same
+/// reset keeps the larger share, and a window is taken outright only when
+/// its reset is later. Where the lock cannot be had, nothing is stored and
+/// the reading is returned as it came: the next status line tries again.
+///
+/// Readings that tokendealer works out from all of a pot's logs, and the
+/// count a client gives for `refresh`, replace the stored one as
+/// [`keep_reading`] does: they see every session, and the client's own count
+/// may well be lower than an estimate.
+pub(crate) fn keep_status_reading(world: &World, pot: &Pot, reading: Reading) -> Reading {
+    let reading = Reading {
+        pot: pot.id.clone(),
+        ..reading
+    };
+    let merged = world.store.merge_reading(&pot.id, |stored| {
+        reading.clone().kept_against(stored.as_ref())
+    });
+    merged.unwrap_or(reading)
 }
 
 /// A hook event that gets an answer, reduced to what the answer depends on.
@@ -2207,6 +2233,35 @@ when_env = { EXAMPLE_BACKEND = "1" }
         machine.client_says("kiro-work", &fresh);
         read(&machine, &["kiro-work"], PROMPT_MAX_AGE_SECS);
         assert_eq!(machine.store.reading("kiro-work").unwrap(), Some(fresh));
+    }
+
+    /// A status line reading of `claude-work` whose five-hour window has
+    /// used `used` and resets `resets_in` seconds after [`NOW`].
+    fn status_reading(used: f64, resets_in: i64) -> Reading {
+        reading("claude-work", 0, vec![window("5h", used, resets_in)])
+    }
+
+    #[test]
+    fn an_idle_sessions_status_line_does_not_overwrite_a_newer_count() {
+        let machine = machine();
+        let pot = |world: &World| world.config.pot("claude-work").unwrap().clone();
+        let busy = status_reading(0.6, 3_600);
+        machine.with(|world| keep_status_reading(world, &pot(world), busy.clone()));
+        let idle = status_reading(0.4, 3_600);
+        let kept = machine.with(|world| keep_status_reading(world, &pot(world), idle));
+        assert_eq!(kept, busy);
+        assert_eq!(machine.store.reading("claude-work").unwrap(), Some(busy));
+    }
+
+    #[test]
+    fn a_status_line_of_the_next_window_replaces_the_stored_one() {
+        let machine = machine();
+        let pot = |world: &World| world.config.pot("claude-work").unwrap().clone();
+        let ended = status_reading(0.9, 3_600);
+        machine.with(|world| keep_status_reading(world, &pot(world), ended));
+        let next = status_reading(0.1, 3_600 + 5 * 3_600);
+        machine.with(|world| keep_status_reading(world, &pot(world), next.clone()));
+        assert_eq!(machine.store.reading("claude-work").unwrap(), Some(next));
     }
 
     #[test]

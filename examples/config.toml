@@ -1,0 +1,186 @@
+# tokendealer configuration.
+#
+# This is the file `tokendealer config init` writes, to
+# ~/.config/tokendealer/config.toml (Windows:
+# %APPDATA%\tokendealer\config.toml). `tokendealer config path` prints the
+# place on this machine.
+#
+# Edit it: the profiles, the pots and every name in them are examples. Then
+# run `tokendealer config check`, which reads the file back and says what it
+# understood. A key it does not know is an error, so a misspelt rule cannot go
+# unnoticed.
+#
+# Every key there is stands in this file. One that is commented out is shown
+# with its default.
+version = 1
+
+[settings]
+# What a hook does when no rule and no pin names a profile:
+#   "ask"     the assistant is told to ask you and to record the answer
+#   "block"   the prompt is refused until you pin a profile; where a client
+#             cannot refuse a prompt, every tool call is refused instead
+#   "ignore"  nothing
+unknown_profile = "ask"
+# Or name a profile to assume in that case. It wins over unknown_profile.
+# default_profile = "private"
+# What a hook does when a session runs on a pot its profile may not use:
+# "warn", "block" or "ignore".
+on_mismatch = "warn"
+# Open each session with a short overview of the pots.
+brief = true
+# Say so once when the session's own pot has used this many percent of a
+# window. Each value is 1 to 99.
+warn_at = [80, 95]
+# Seconds a handed-over task may run. At least 1.
+run_timeout_secs = 900
+# The most a handed-over task may do: "read" (look, change nothing), "write"
+# (also create and edit files, still no commands) or "full" (commands
+# included). `tokendealer run` refuses a higher --mode. Each client holds a
+# task to its mode with its own permissions, and on Kiro the permission that
+# allows writing also allows deleting files. A writing task is told not to
+# delete; see access_write below.
+max_mode = "read"
+# Whether a pot that is paid per use may get a task without being named.
+run_metered = false
+# Variables taken away from every handed-over task, on top of the clients' own
+# account variables: names, or beginnings of names followed by *. A pot gets
+# one back with its env_pass, or sets one with its env. The default takes what
+# selects an account on the backends a client can be switched to (Amazon
+# Bedrock, Google Vertex, Microsoft Foundry) and the sign-in of the GitHub
+# command line, which Copilot falls back to:
+# env_clear = ["AWS_*", "ANTHROPIC_*", "CLAUDE_CODE_USE_*", "GOOGLE_*", "GCLOUD_PROJECT", "CLOUDSDK_*", "AZURE_*", "GH_*", "GITHUB_ENTERPRISE_TOKEN"]
+# The wrapper around a handed-over task. It must contain {task}. {cwd} is the
+# directory the task runs in, and {access} is one of the three access texts
+# below. The default:
+# template = """
+# You are carrying out a task handed over by another coding-assistant session. \
+# Nobody will answer questions, so make reasonable assumptions and state them.
+#
+# Working directory: {cwd}
+# Access: {access}
+#
+# Task:
+# {task}
+#
+# When you are done, reply with the result first, then the files you read or \
+# changed, then anything left open. Keep it short."""
+
+# The sentences tokendealer says can be reworded. Each has placeholders of its
+# own, and one it does not have is an error; `tokendealer config check` names
+# it. The defaults, each below a line on when it is said:
+# [settings.texts]
+# To the assistant, when no profile is set and unknown_profile is "ask".
+# ask = "No profile is set for this session. Before anything else, ask the user which one applies: {profiles}. Then record the answer by running: {command}"
+# As the reason, when a prompt or a tool call is refused for want of a profile.
+# block = "no profile is set for {cwd}, so this is refused. Choose one of {profiles} in a terminal: {command}"
+# On a prompt, when unknown_profile is "block" and the client cannot refuse a
+# prompt. The prompt goes through, and this says what happens next.
+# block_notice = "No profile is set for {cwd}. Every tool call is refused until the user runs this in a terminal: {command} (the profiles are {profiles}). Tell the user so and stop."
+# When a session draws from a pot its profile may not use.
+# mismatch = "This session draws from {pot}, which the profile {profile} ({because}) may not use. Pots for {profile}: {allowed}. Tell the user before you go on, and do not continue this work in this session."
+# When no configured pot fits a session.
+# unknown_pot = "No configured pot matches this {client} session, so it cannot be checked against the profile {profile} ({because}). Pots for {profile}: {allowed}. Tell the user before you go on."
+# Once, when the session's own pot crosses a warn_at value.
+# threshold = "Pot {pot} has used {percent}% of its {window} window, which resets in {reset}. Next best: {next}."
+# As the last line of the overview, when another pot is the better choice.
+# handover = "A self-contained task can go to {next} instead: pipe its text into `{program} run`."
+# What a task is told about its access. The three texts fill {access} in the
+# template and have no placeholders. This one is for the mode "read".
+# access_read = "read-only. Do not change files and do not run commands."
+# For the mode "write". No client lets such a task run a command. Deleting is
+# named because on Kiro only this text keeps a writing task from it.
+# access_write = "you may create and edit files here. Do not delete files and do not run commands."
+# For the mode "full".
+# access_full = "full. You may change files and run commands."
+
+# A profile is a context that must not mix with the others. Profiles are tried
+# in the order written and the first one with a matching rule wins, so put the
+# stricter profile first. A rule also wins over a pin: `tokendealer profile set`
+# only answers where no rule does.
+[[profile]]
+# The name used in pots, pins and on the command line: a-z, 0-9 and -, at most
+# 32 characters.
+name = "work"
+# Globs on host/path of the repository's remotes, whatever the case.
+# * is any text, slashes included, and ? is one character.
+remotes = ["git.example.com/*"]
+# Globs on the directory a session runs in or on any directory above it;
+# ~ is your home directory. "~/work/*" is everything below ~/work, and
+# "~/work" would cover ~/work itself as well.
+paths = ["~/work/*"]
+
+[[profile]]
+name = "private"
+remotes = ["code.example.com/example-user/*"]
+paths = ["~/src/*"]
+
+# A pot is one quota: a subscription, a seat, a budget. Among equal pots the
+# one written first is used first.
+[[pot]]
+# The name used on the command line and in the state files: a-z, 0-9 and -,
+# at most 32 characters.
+id = "kiro-work"
+# The client that draws from the pot: "claude-code", "kiro" or "copilot".
+client = "kiro"
+# The profiles that may use this pot. At least one.
+profiles = ["work"]
+# A longer name. It appears in `tokendealer status --json` and in
+# `tokendealer config check`.
+label = "Kiro (Example team)"
+# A pot with a higher number goes first, before cost and what is left are
+# looked at. 0 unless set.
+priority = 0
+# The size of a monthly quota, for a client that does not report it: an amount
+# and a unit, "credits" (the default) or "requests". Kiro counts credits, and
+# a claude-code pot has no limit, because Claude Code reports its own. Only
+# needed until `tokendealer refresh` has read the real limit from the client.
+limit = { amount = 1000, unit = "credits" }
+# Whether tasks may be handed to this pot. With false it only serves sessions
+# you start yourself. true unless set.
+executor = true
+
+[[pot]]
+id = "claude-private"
+client = "claude-code"
+profiles = ["private"]
+# Percent of each window that is never dealt out. At most 90.
+reserve_percent = 10
+# A session belongs to this pot when every variable here has the value given;
+# "" means unset or empty. Two pots of one client need something that tells
+# them apart: this, or a home.
+when_env = { CLAUDE_CODE_USE_BEDROCK = "" }
+
+[[pot]]
+id = "claude-work"
+client = "claude-code"
+profiles = ["work"]
+# "flat" (the default) is paid for whether it is used or not. "metered" is
+# paid per use, so it comes after every flat-rate pot.
+cost = "metered"
+when_env = { CLAUDE_CODE_USE_BEDROCK = "1" }
+# Variables set for a handed-over task; a leading ~/ in a value is your home
+# directory. A variable that when_env wants unset cannot be set here.
+env = { AWS_PROFILE = "example-work" }
+# Variables a handed-over task keeps from the environment it is started in,
+# although env_clear or a client's own list would take them away: names, or
+# beginnings of names followed by *.
+env_pass = ["AWS_REGION"]
+# Extra arguments for a handed-over task.
+args = ["--settings", "~/.claude/settings.work.json"]
+
+[[pot]]
+id = "copilot-work"
+client = "copilot"
+profiles = ["work"]
+# The client's own directory, when it is not the default one. For Claude Code
+# this is CLAUDE_CONFIG_DIR, for Copilot COPILOT_HOME. Kiro has one sign-in
+# and cannot be pointed at a directory: one kiro-cli sign-in is one pot, and a
+# second Kiro pot only makes sense behind a when_env variable that really
+# selects another account.
+home = "~/.copilot-work"
+limit = { amount = 300, unit = "requests" }
+# Hand over nothing unless this file exists and, with `contains`, holds this
+# text: here the name of the expected account. With more than one profile a
+# Copilot pot must have such an entry: a Copilot directory without a sign-in
+# of its own uses another one found on the machine.
+require = [{ file = "~/.copilot-work/config.json", contains = "example-work-login" }]

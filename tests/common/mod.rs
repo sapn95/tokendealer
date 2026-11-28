@@ -238,6 +238,10 @@ impl Call<'_> {
             .current_dir(&self.dir)
             .env_clear()
             .envs(self.bench.base_env())
+            // A coverage run tells the binary where to write its profile. Left
+            // out, the profile lands in the bench's home and the tests that
+            // count the files there see one too many.
+            .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|file| ("LLVM_PROFILE_FILE", file)))
             .envs(self.env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

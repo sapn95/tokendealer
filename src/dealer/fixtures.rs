@@ -347,11 +347,18 @@ impl Machine {
             config_file: tempdir.path().join("config.toml"),
             state_dir: tempdir.path().join("state"),
         };
+        let mut env = BTreeMap::new();
+        // The word `tokendealer` leads to the program under test, as it does
+        // on a machine that has installed it.
+        let own = tempdir.path().join("own-bin");
+        fs::create_dir_all(&own).unwrap();
+        link_to_this_program(&own.join(PROGRAM_FILE));
+        env.insert("PATH".to_string(), own.to_string_lossy().into_owned());
         Self {
             config: Config::parse(&text).unwrap(),
             store: Store::open(&dirs.state_dir).unwrap(),
             dirs,
-            env: BTreeMap::new(),
+            env,
             max_bytes: None,
             now: NOW,
             _tempdir: tempdir,
@@ -375,7 +382,9 @@ impl Machine {
             fs::write(&file, "").unwrap();
             make_runnable(&file);
         }
-        self.set("PATH", &bin.to_string_lossy());
+        let own = self.env.get("PATH").cloned().unwrap_or_default();
+        let both = std::env::join_paths([bin.as_path(), Path::new(&own)]).unwrap();
+        self.set("PATH", &both.to_string_lossy());
     }
 
     /// A directory below the home directory, created if need be.
@@ -429,6 +438,22 @@ impl Machine {
         let dir = self.dir(USAGE_DIR);
         fs::write(dir.join(format!("{pot_id}.json")), text).unwrap();
     }
+}
+
+/// The file name a lookup of the bare word `tokendealer` finds.
+const PROGRAM_FILE: &str = if cfg!(windows) {
+    "tokendealer.exe"
+} else {
+    "tokendealer"
+};
+
+/// Make `link` lead to the executable this test process runs from.
+pub(crate) fn link_to_this_program(link: &Path) {
+    let exe = std::env::current_exe().unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&exe, link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(&exe, link).unwrap();
 }
 
 /// Give a file the execute bits a lookup on `PATH` asks for.

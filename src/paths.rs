@@ -401,3 +401,10 @@ pub(crate) fn normalize_on(path: &Path, windows: bool) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether two paths lead to the same file once every symbolic link is
+/// followed. A path that cannot be followed is the same as nothing.
+pub(crate) fn same_file(one: &Path, other: &Path) -> bool {
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    real(one).zip(real(other)).is_some_and(|(a, b)| a == b)
+}

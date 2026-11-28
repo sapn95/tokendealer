@@ -1,7 +1,7 @@
 //! `on_mismatch = "handover"`: told on every prompt, tool calls refused unless
 //! they hand the task over.
 
-use super::super::fixtures::fakes_that_cannot_refuse_tools;
+use super::super::fixtures::{fakes_that_cannot_refuse_tools, link_to_this_program};
 use super::super::handover::{command_word, runs_allowed_command};
 use super::*;
 use crate::commandline;
@@ -381,11 +381,13 @@ fn runs_with_program(machine: &Machine, program: &'static str, command: &str) ->
 #[test]
 fn a_plain_word_the_hooks_name_the_program_by_is_this_program_too() {
     let machine = machine_with(SETTINGS);
-    let by_path = "/opt/example/tokendealer";
+    let link = machine.dir("spelled-out").join("tokendealer");
+    link_to_this_program(&link);
+    let by_path: &'static str = Box::leak(link.to_string_lossy().into_owned().into_boxed_str());
     assert!(runs_with_program(
         &machine,
         by_path,
-        "/opt/example/tokendealer run -- go"
+        &format!("{by_path} run -- go")
     ));
     assert!(runs_with_program(&machine, by_path, "tokendealer run"));
     assert!(!runs_with_program(
@@ -393,6 +395,61 @@ fn a_plain_word_the_hooks_name_the_program_by_is_this_program_too() {
         by_path,
         "/opt/other/tokendealer run"
     ));
+}
+
+#[test]
+fn a_path_word_that_leads_to_another_file_adds_no_name() {
+    let machine = machine_with(SETTINGS);
+    let other = machine.dir("other-build").join("tokendealer");
+    std::fs::write(&other, "").unwrap();
+    let word: &'static str = Box::leak(other.to_string_lossy().into_owned().into_boxed_str());
+    assert!(!runs_with_program(&machine, word, &format!("{word} run")));
+    assert!(runs_with_program(&machine, word, "tokendealer run"));
+}
+
+#[test]
+fn the_bare_word_counts_only_when_path_leads_to_this_program() {
+    let mut machine = machine_with(SETTINGS);
+    assert!(runs_with_program(
+        &machine,
+        "tokendealer",
+        "tokendealer run"
+    ));
+    // Nothing of that name on `PATH`.
+    machine.set("PATH", "");
+    assert!(!runs_with_program(
+        &machine,
+        "tokendealer",
+        "tokendealer run"
+    ));
+    // Another file of that name, which is another build.
+    let other = machine.dir("other-bin");
+    std::fs::write(other.join("tokendealer"), "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(
+            other.join("tokendealer"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
+    machine.set("PATH", &other.to_string_lossy());
+    assert!(!runs_with_program(
+        &machine,
+        "tokendealer",
+        "tokendealer run"
+    ));
+    // The spelled-out path of this process still works.
+    let exe = std::env::current_exe().unwrap();
+    let exe = exe.to_string_lossy();
+    if commandline::plain_words(&exe).is_ok() {
+        assert!(runs_with_program(
+            &machine,
+            "tokendealer",
+            &format!("{exe} run")
+        ));
+    }
 }
 
 #[test]

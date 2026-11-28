@@ -190,6 +190,19 @@ fn a_profile_the_configuration_does_not_have_is_refused() {
 }
 
 #[test]
+fn a_refusal_for_a_name_the_configuration_lacks_never_repeats_the_name() {
+    // The file may come from anybody, so what it says is not echoed into a
+    // message that a hook or `doctor` prints.
+    let marker = "Zebrafinch";
+    let profile = refusal(&format!("profile = \"{marker}\"\n"));
+    let tool = refusal(&format!("[settings]\nhandover_tools = [\"{marker}\"]\n"));
+    for message in [profile, tool] {
+        assert!(!message.contains(marker), "{message}");
+        assert!(message.contains(FILE_NAME), "{message}");
+    }
+}
+
+#[test]
 fn a_refusal_names_the_file_and_never_repeats_a_value() {
     let tree = Tree::new();
     let dir = tree.dir("home/repo");
@@ -316,7 +329,7 @@ fn a_project_file_may_not_loosen_a_guard() {
         (
             "",
             "handover_tools = [\"Bash\"]",
-            "settings.handover_tools names \"Bash\", which the configuration does not allow",
+            "settings.handover_tools names a tool the configuration does not allow",
         ),
     ] {
         let tree = Tree::new();

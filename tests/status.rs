@@ -188,7 +188,8 @@ fn chain(command: &str) -> [String; 2] {
     ]
 }
 
-/// Draw the status line of a session of `private` with a chained command.
+/// Draw the status line of a session of `private` with a chained command,
+/// within the deadline a status line has.
 #[cfg(unix)]
 fn chained_status_line(bench: &Bench, command: &str) -> Ran {
     let chain = chain(command);
@@ -196,11 +197,30 @@ fn chained_status_line(bench: &Bench, command: &str) -> Ran {
     status_line(bench, &bench.dir("src/example"), &args)
 }
 
+/// A deadline long enough for a test that is not about time: a busy machine
+/// can take longer than the second a chained command gets to start a shell.
+#[cfg(unix)]
+const ROOMY_DEADLINE_MS: &str = "30000";
+
+/// [`chained_status_line`] for a test that is not about time, with a
+/// deadline a busy machine cannot miss.
+#[cfg(unix)]
+fn roomy_chained_status_line(bench: &Bench, command: &str) -> Ran {
+    let chain = chain(command);
+    let cwd = bench.dir("src/example");
+    bench
+        .call(&["statusline", &chain[0], &chain[1]])
+        .env(tokendealer::cli::TEST_DEADLINE_ENV, ROOMY_DEADLINE_MS)
+        .input(status_json(&cwd, two_windows()))
+        .dir(&cwd)
+        .run()
+}
+
 #[cfg(unix)]
 #[test]
 fn the_output_of_a_chained_command_comes_first() {
     let bench = Bench::standard();
-    let ran = chained_status_line(&bench, "printf 'Example Model in example'");
+    let ran = roomy_chained_status_line(&bench, "printf 'Example Model in example'");
     let expected = format!("Example Model in example | {}\n", private_segment());
     assert_eq!(ran.out, expected);
 }
@@ -209,7 +229,7 @@ fn the_output_of_a_chained_command_comes_first() {
 #[test]
 fn only_the_last_line_of_a_chained_command_is_joined_with_ours() {
     let bench = Bench::standard();
-    let ran = chained_status_line(&bench, "printf 'first line\\nsecond line\\n'");
+    let ran = roomy_chained_status_line(&bench, "printf 'first line\\nsecond line\\n'");
     let expected = format!("first line\nsecond line | {}\n", private_segment());
     assert_eq!(ran.out, expected);
 }
@@ -223,6 +243,7 @@ fn a_chained_command_gets_the_input_of_the_status_line() {
     let chain = chain(&format!("cat > '{}'", copy.display()));
     let input = status_json(&cwd, two_windows());
     let call = bench.call(&["statusline", &chain[0], &chain[1]]);
+    let call = call.env(tokendealer::cli::TEST_DEADLINE_ENV, ROOMY_DEADLINE_MS);
     call.input(&input).dir(&cwd).run();
     assert_eq!(fs::read_to_string(copy).unwrap(), input);
 }
@@ -253,6 +274,7 @@ fn a_chained_command_still_shows_while_the_configuration_is_missing() {
     let bench = Bench::bare();
     let chain = chain("printf 'Example Model'");
     let call = bench.call(&["statusline", &chain[0], &chain[1]]);
+    let call = call.env(tokendealer::cli::TEST_DEADLINE_ENV, ROOMY_DEADLINE_MS);
     assert_eq!(call.input("{}").run().out, "Example Model\n");
 }
 

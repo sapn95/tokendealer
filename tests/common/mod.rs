@@ -429,6 +429,15 @@ impl Bench {
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    /// Put a client on `PATH` that ends at once, on every system: what a
+    /// test needs that only asks whether the client is installed.
+    pub fn installed(&self, name: &str) {
+        #[cfg(unix)]
+        self.stand_in(name, "exit 0");
+        #[cfg(windows)]
+        fs::write(self.bin().join(format!("{name}.cmd")), "@exit /b 0\r\n").unwrap();
+    }
+
     /// Put a stand-in on `PATH` that writes down its arguments, the names of
     /// its variables and its standard input, prints `answer` and ends with
     /// `exit`.

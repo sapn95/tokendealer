@@ -377,17 +377,21 @@ pub fn always_absent(lookup: fn(ClientKind) -> &'static dyn Client) -> Vec<&'sta
         .collect()
 }
 
-/// A pot's extra arguments with a leading `~/` replaced by the home directory.
+/// A pot's extra arguments with a leading `~/`, on Windows also `~\\`,
+/// replaced by the home directory.
 pub fn pot_args(pot: &Pot, home: &Path) -> Vec<String> {
-    pot.args.iter().map(|arg| home_text(arg, home)).collect()
+    pot.args
+        .iter()
+        .map(|arg| crate::paths::home_text(arg, home))
+        .collect()
 }
 
-/// A pot's variables with a leading `~/` in each value replaced by the home
-/// directory.
+/// A pot's variables with a leading `~/` in each value, on Windows also
+/// `~\\`, replaced by the home directory.
 pub fn pot_env(pot: &Pot, home: &Path) -> BTreeMap<String, String> {
     pot.env
         .iter()
-        .map(|(name, value)| (name.clone(), home_text(value, home)))
+        .map(|(name, value)| (name.clone(), crate::paths::home_text(value, home)))
         .collect()
 }
 
@@ -400,15 +404,14 @@ pub fn pot_home(pot: &Pot, default: &str, home: &Path) -> PathBuf {
     }
 }
 
-/// `text` with a leading `~` or `~/` expanded, as text.
-fn home_text(text: &str, home: &Path) -> String {
-    if text == "~" || text.starts_with("~/") {
-        crate::paths::expand_tilde(text, home)
-            .to_string_lossy()
-            .into_owned()
-    } else {
-        text.to_string()
-    }
+/// Whether two directories are the same one, compared as
+/// [`crate::paths::normalize`]d text for the platform `windows` names.
+/// Windows does not tell upper case from lower case in a path, so the
+/// comparison does not either there. The platform is passed in so that a
+/// test on any system can check both rules.
+pub(crate) fn same_dir(one: &Path, other: &Path, windows: bool) -> bool {
+    let normalized = |dir: &Path| crate::paths::normalize_on(dir, windows);
+    crate::paths::same_dir(&normalized(one), &normalized(other), windows)
 }
 
 /// The adapter for a client.

@@ -37,12 +37,12 @@ use serde_json::{Map, Value, json};
 
 use crate::clients::{
     Client, ClientKind, Decision, Event, EventKind, ExecPlan, FilePlan, HookOutput, RunMode,
-    SourceCtx, pot_args, pot_home,
+    SourceCtx, pot_args, pot_home, same_dir,
 };
 use crate::config::{Config, Pot};
 use crate::error::{Error, Result};
 use crate::install::{self, Shell};
-use crate::paths::{Env, normalize};
+use crate::paths::Env;
 use crate::quota::{Reading, Window};
 use crate::render::percent;
 use crate::time::Unix;
@@ -384,19 +384,6 @@ fn event_kind(name: &str) -> EventKind {
         "Stop" => EventKind::Stop,
         "SessionEnd" => EventKind::SessionEnd,
         _ => EventKind::Other,
-    }
-}
-
-/// Whether two paths name the same directory as far as their text tells:
-/// compared in [`normalize`]d form, and on Windows without regard to ASCII
-/// case, because the file system there has none. The platform is passed in
-/// so that a test on any system can check both rules.
-fn same_dir(a: &Path, b: &Path, windows: bool) -> bool {
-    let (a, b) = (normalize(a), normalize(b));
-    if windows {
-        a.eq_ignore_ascii_case(&b)
-    } else {
-        a == b
     }
 }
 
@@ -937,8 +924,8 @@ impl Client for Claude {
 
     /// True when `CLAUDE_CONFIG_DIR`, or [`DEFAULT_HOME`] below the home
     /// directory without it, is the pot's directory. The two are compared in
-    /// [`normalize`]d form, on Windows without regard to ASCII case. An empty
-    /// variable counts as unset. The variable is asked of
+    /// [`crate::paths::normalize`]d form, on Windows without regard to ASCII
+    /// case. An empty variable counts as unset. The variable is asked of
     /// [`Client::dir_env`], so that this rule and `doctor` read the same one.
     fn owns_session(&self, pot: &Pot, env: Env, home: &Path) -> bool {
         let pot_dir = pot_home(pot, DEFAULT_HOME, home);

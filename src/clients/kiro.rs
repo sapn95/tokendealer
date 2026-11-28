@@ -39,7 +39,7 @@
 //! v2 engine waits for the MCP servers that run as local programs; v3 did not
 //! when started this way on 3.6.2, so a task there saw none of their tools.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -211,8 +211,9 @@ struct TurnSummary {
 /// The credits one line of a session log adds, with the time it was written:
 /// the sum of `usage` over the `promptTurnSummaries` whose `unit` is `credit`
 /// of a `usage_summary` payload, which is zero for a failed turn. A negative
-/// `usage` is not counted. Any other line, a line that is not JSON, and a line
-/// without a readable timestamp are `None`.
+/// `usage`, and one that is not a finite number, is not counted. Any other
+/// line, a line that is not JSON, and a line without a readable timestamp are
+/// `None`.
 pub fn usage_of_line(line: &str) -> Option<(Unix, f64)> {
     // Most lines are other payloads and can be megabytes long; without this
     // text a line cannot be a usage summary and is not worth parsing.
@@ -233,9 +234,10 @@ pub fn usage_of_line(line: &str) -> Option<(Unix, f64)> {
 }
 
 /// Whether a summary adds to the credit count. A negative amount would let a
-/// log line take usage away again, so it is left out.
+/// log line take usage away again, and an infinite one would make every sum
+/// it enters infinite, so both are left out.
 fn is_credit(summary: &TurnSummary) -> bool {
-    summary.unit == CREDIT_UNIT && summary.usage >= 0.0
+    summary.unit == CREDIT_UNIT && summary.usage.is_finite() && summary.usage >= 0.0
 }
 
 /// The store key of a pot's calibration.
@@ -409,12 +411,15 @@ fn hook_file(command: &str, tool_hook: bool) -> String {
 
 /// The directories of the configured Kiro pots, each once and in the order of
 /// the configuration, or the default directory when no pot is a Kiro pot.
-fn client_dirs(config: &Config, home: &Path) -> Vec<PathBuf> {
+/// Two spellings of one directory, as [`clients::same_dir`] sees it on the
+/// platform `windows` names, are one.
+fn client_dirs(config: &Config, home: &Path, windows: bool) -> Vec<PathBuf> {
     let is_kiro = |pot: &&Pot| pot.client == ClientKind::Kiro;
     let mut dirs: Vec<PathBuf> = Vec::new();
     for pot in config.pots.iter().filter(is_kiro) {
         let dir = clients::pot_home(pot, DEFAULT_HOME, home);
-        if !dirs.contains(&dir) {
+        let known = |known: &PathBuf| clients::same_dir(known, &dir, windows);
+        if !dirs.iter().any(known) {
             dirs.push(dir);
         }
     }
@@ -456,9 +461,23 @@ struct FileScan {
     /// The usage found in the bytes before `offset`.
     #[serde(default)]
     entries: Vec<Entry>,
+    /// Whether the log is gone. Its usage still counts until it is too old
+    /// to matter, and nothing else of the record does: should a log of that
+    /// name turn up again, it is read from its start like a new one.
+    #[serde(default)]
+    gone: bool,
 }
 
 impl FileScan {
+    /// What is kept of the record of a log that is gone: its usage alone.
+    fn of_gone_log(&self) -> FileScan {
+        FileScan {
+            entries: self.entries.clone(),
+            gone: true,
+            ..FileScan::default()
+        }
+    }
+
     /// Whether the log is exactly as the last scan left it, and that scan
     /// found nothing behind the offset but a last line without its newline.
     /// There is nothing new to read then. Without this a log whose writer
@@ -502,27 +521,66 @@ struct ScanCache {
 
 impl ScanCache {
     /// The records of the logs that still exist, and an empty record for
-    /// each log that is new. A log that is gone drops out here.
+    /// each log that is new. A log that is gone keeps the usage it was found
+    /// to hold, and only that ([`FileScan::of_gone_log`]): a session whose
+    /// directory was deleted still used what it used. A record of a gone log
+    /// whose name turns up again starts afresh, because the log is then read
+    /// from its start and would count what it holds twice.
     fn carried_over(&self, logs: &[(String, PathBuf)]) -> ScanCache {
-        let record = |name: &String| self.files.get(name).cloned().unwrap_or_default();
-        let files = logs.iter().map(|(name, _)| (name.clone(), record(name)));
-        ScanCache {
-            files: files.collect(),
+        let record = |name: &String| match self.files.get(name) {
+            Some(known) if !known.gone => known.clone(),
+            _ => FileScan::default(),
+        };
+        let mut files: BTreeMap<String, FileScan> = logs
+            .iter()
+            .map(|(name, _)| (name.clone(), record(name)))
+            .collect();
+        for (name, known) in &self.files {
+            if !files.contains_key(name) && !known.entries.is_empty() {
+                files.insert(name.clone(), known.of_gone_log());
+            }
         }
+        ScanCache { files }
     }
 
-    /// Drop the entries written before `horizon`, so that the cache holds two
-    /// months at most however long the logs are kept.
+    /// Drop the entries written before `horizon`, so that the cache holds
+    /// what the current period and the month before need however long the
+    /// logs are kept, and the record of a gone log once it holds nothing.
     fn forget_before(&mut self, horizon: Unix) {
         for record in self.files.values_mut() {
             record.entries.retain(|entry| entry.at >= horizon);
         }
+        self.files
+            .retain(|_, record| !record.gone || !record.entries.is_empty());
     }
 
     /// The credits of all entries written at `from` or later.
+    ///
+    /// An entry of a gone log that a log still there holds as well, the
+    /// same time and the same credits, is counted once: the log was moved
+    /// or renamed, and its new name is read from the start.
     fn credits_since(&self, from: Unix) -> f64 {
-        let entries = self.files.values().flat_map(|record| &record.entries);
-        entries
+        let live: Vec<&Entry> = self
+            .files
+            .values()
+            .filter(|record| !record.gone)
+            .flat_map(|record| &record.entries)
+            .collect();
+        let key = |entry: &Entry| (entry.at, entry.credits.to_bits());
+        let held: HashSet<(Unix, u64)> = if self.files.values().any(|record| record.gone) {
+            live.iter().map(|entry| key(entry)).collect()
+        } else {
+            HashSet::new()
+        };
+        let moved = |entry: &Entry| held.contains(&key(entry));
+        let gone = self
+            .files
+            .values()
+            .filter(|record| record.gone)
+            .flat_map(|record| record.entries.iter().filter(|entry| !moved(entry)));
+        live.iter()
+            .copied()
+            .chain(gone)
             .filter(|entry| entry.at >= from)
             .map(|entry| entry.credits)
             .sum()
@@ -555,18 +613,19 @@ enum Scan {
 }
 
 /// Bring the scan cache at `key` up to date with the logs below `sessions`,
-/// reading at most `ctx.max_bytes` new bytes, and store it if it changed.
-/// Only a `sessions` directory that cannot be listed, or a store that cannot
-/// be written, is an error: a single log that cannot be read is skipped, as
-/// [`scan_logs`] says.
-fn scan(sessions: &Path, key: &str, ctx: &SourceCtx) -> Result<Scan> {
+/// reading at most `ctx.max_bytes` new bytes, forget the entries written
+/// before `horizon`, and store the cache if it changed. Only a `sessions`
+/// directory that cannot be listed, or a store that cannot be written, is an
+/// error: a single log that cannot be read is skipped, as [`scan_logs`]
+/// says.
+fn scan(sessions: &Path, key: &str, ctx: &SourceCtx, horizon: Unix) -> Result<Scan> {
     let Some(logs) = log_files(sessions)? else {
         return Ok(Scan::NoLogs);
     };
     let stored: ScanCache = ctx.store.read(key)?.unwrap_or_default();
     let mut cache = stored.carried_over(&logs);
     let finished = scan_logs(&logs, &mut cache, &mut Budget(ctx.max_bytes));
-    cache.forget_before(previous_month_start(ctx.now));
+    cache.forget_before(horizon);
     if cache != stored {
         ctx.store.write(key, &cache)?;
     }
@@ -688,7 +747,12 @@ fn scan_file(path: &Path, record: &mut FileScan, budget: &mut Budget) -> Result<
     if record.still_waits(size, modified) {
         return Ok(true);
     }
-    if size < record.size || size < record.offset || modified < record.modified {
+    let changed = (size, modified) != (record.size, record.modified);
+    if size < record.size
+        || size < record.offset
+        || modified < record.modified
+        || (changed && !ends_a_line(&mut file, record).map_err(failed)?)
+    {
         *record = FileScan::default();
     }
     (record.size, record.modified, record.waiting) = (size, modified, false);
@@ -710,11 +774,31 @@ fn scan_file(path: &Path, record: &mut FileScan, budget: &mut Budget) -> Result<
     Ok(true)
 }
 
+/// Whether the byte before the record's offset in `file` is a newline, as it
+/// is in the log the record describes: the offset always follows a line,
+/// except inside a line too long to keep. A log that was written anew, with
+/// a later time and at least the old length, has other bytes there more
+/// often than not, and is then read from its start. An offset at the start,
+/// or inside a long line, has nothing to check.
+fn ends_a_line(file: &mut File, record: &FileScan) -> io::Result<bool> {
+    let Some(before) = record.offset.checked_sub(1) else {
+        return Ok(true);
+    };
+    if record.in_long_line {
+        return Ok(true);
+    }
+    file.seek(SeekFrom::Start(before))?;
+    let mut byte = [0_u8; 1];
+    file.read_exact(&mut byte)?;
+    Ok(byte == *b"\n")
+}
+
 /// The usage entry a log line holds, if it adds credits. A turn that cost
-/// nothing would only take up room in the cache.
+/// nothing would only take up room in the cache, and a line whose amounts add
+/// up to more than a number can hold says nothing that can be counted.
 fn entry_of_line(line: &[u8]) -> Option<Entry> {
     let (at, credits) = usage_of_line(std::str::from_utf8(line).ok()?)?;
-    (credits > 0.0).then_some(Entry { at, credits })
+    (credits.is_finite() && credits > 0.0).then_some(Entry { at, credits })
 }
 
 /// How far [`read_line`] came.
@@ -769,6 +853,14 @@ fn read_line(
         complete,
         too_long: !fits,
     })
+}
+
+/// From when on the scan cache keeps entries: the start of the month before
+/// the one that holds `now`, or the start of `period` where that lies
+/// further back. A period that follows a reset late in a month can begin in
+/// the month before that, and its entries must stay as long as it lasts.
+fn forget_horizon(period: &Period, now: Unix) -> Unix {
+    period.start.min(previous_month_start(now))
 }
 
 /// Midnight UTC on the first day of the month before the one that holds `t`.
@@ -992,9 +1084,12 @@ impl Client for Kiro {
     /// incremental: per log the cache at [`scan_key`] keeps size,
     /// modification time, the offset read so far and the usage entries found,
     /// and only bytes after the offset are read. A file that shrank or whose
-    /// modification time went backwards is read from the start, a file that
-    /// is gone drops out, and entries older than the start of the month
-    /// before the current one are forgotten. A line is parsed only if it
+    /// modification time went backwards is read from the start, and so is
+    /// one that changed and has no newline right before the offset. A file
+    /// that is gone keeps its usage entries and loses its offset. Entries
+    /// older than the start of the month before the current one, or than the
+    /// start of the current period where that lies further back, are
+    /// forgotten. A line is parsed only if it
     /// contains `usage_summary`, and a line longer than 1 MiB is skipped to
     /// its newline without being held in memory.
     ///
@@ -1046,15 +1141,16 @@ impl Client for Kiro {
     /// what the calibration says.
     fn read_usage(&self, pot: &Pot, ctx: &SourceCtx) -> Result<Option<Reading>> {
         let calibration = stored_calibration(pot, ctx)?;
+        let limit = pot.limit.map(|limit| limit.amount);
+        let period = period(calibration.as_ref(), limit, ctx.now);
         let sessions = clients::pot_home(pot, DEFAULT_HOME, ctx.home).join(SESSIONS_DIR);
-        let cache = match scan(&sessions, &scan_key(&pot.id), ctx)? {
+        let horizon = forget_horizon(&period, ctx.now);
+        let cache = match scan(&sessions, &scan_key(&pot.id), ctx, horizon)? {
             Scan::Complete(cache) => cache,
             Scan::Stopped => return Ok(None),
             Scan::NoLogs if calibration.is_none() => return Ok(None),
             Scan::NoLogs => ScanCache::default(),
         };
-        let limit = pot.limit.map(|limit| limit.amount);
-        let period = period(calibration.as_ref(), limit, ctx.now);
         let used = period.counted + cache.credits_since(period.add_from);
         Ok(Some(reading(&pot.id, &period, used, ctx.now)))
     }
@@ -1136,7 +1232,7 @@ impl Client for Kiro {
 
     /// See [`Client::client_dirs`].
     fn client_dirs(&self, config: &Config, home: &Path) -> Vec<PathBuf> {
-        client_dirs(config, home)
+        client_dirs(config, home, cfg!(windows))
     }
 
     /// One [`HOOK_FILE`] in `hooks/` of each distinct directory of the
@@ -1166,7 +1262,7 @@ impl Client for Kiro {
             hook_file(&command, can_refuse(&config.settings))
         };
         let mut plans = Vec::new();
-        for dir in client_dirs(config, home) {
+        for dir in client_dirs(config, home, cfg!(windows)) {
             let path = dir.join(HOOKS_DIR).join(HOOK_FILE);
             let before = install::read_text(&path)?;
             if remove && before.is_none() {
@@ -1545,6 +1641,26 @@ mod tests {
     fn a_negative_usage_is_not_counted() {
         let line = usage_json("2026-11-27T22:49:22.345Z", &[-0.25, 0.5]);
         assert_eq!(usage_of_line(&line).unwrap().1, 0.5);
+    }
+
+    #[test]
+    fn a_usage_that_is_not_a_finite_number_is_not_counted() {
+        let infinite = TurnSummary {
+            unit: CREDIT_UNIT.to_string(),
+            usage: f64::INFINITY,
+        };
+        assert!(!is_credit(&infinite));
+        let not_a_number = TurnSummary {
+            usage: f64::NAN,
+            ..infinite
+        };
+        assert!(!is_credit(&not_a_number));
+    }
+
+    #[test]
+    fn a_line_whose_amounts_add_up_past_what_a_number_holds_is_no_entry() {
+        let line = usage_json("2026-11-27T22:49:22.345Z", &[1.7e308, 1.7e308]);
+        assert_eq!(entry_of_line(line.as_bytes()), None);
     }
 
     #[test]
@@ -1960,6 +2076,24 @@ mod tests {
         let expected = [".kiro", ".kiro-other"]
             .map(|dir| home.path().join(dir).join(HOOKS_DIR).join(HOOK_FILE));
         assert_eq!(paths, expected);
+    }
+
+    #[test]
+    fn on_windows_two_spellings_of_one_directory_are_one_directory() {
+        let pots = [
+            pot_text(
+                "kiro-work",
+                "home = \"~/.kiro-work\"\nwhen_env = { EXAMPLE_ACCOUNT = \"work\" }",
+            ),
+            pot_text(
+                "kiro-again",
+                "home = \"~/.Kiro-Work\"\nwhen_env = { EXAMPLE_ACCOUNT = \"\" }",
+            ),
+        ];
+        let config = config("", &pots.concat());
+        let home = Path::new("/home/example-user");
+        assert_eq!(client_dirs(&config, home, true), [home.join(".kiro-work")]);
+        assert_eq!(client_dirs(&config, home, false).len(), 2);
     }
 
     #[test]
@@ -2384,16 +2518,113 @@ mod tests {
     }
 
     #[test]
-    fn a_log_that_is_gone_drops_out_of_the_count_and_of_the_cache() {
+    fn a_log_that_is_gone_keeps_its_usage_and_drops_its_offset() {
+        let machine = Machine::new();
+        let first = usage_line("2026-11-27T10:00:00.000Z", 0.25);
+        let second = usage_line("2026-11-27T11:00:00.000Z", 0.5);
+        machine.write_log("workspace-a", "sess_1", &first);
+        machine.write_log("workspace-a", "sess_2", &second);
+        assert_eq!(machine.used(), (0.25 + 0.5) / POT_LIMIT);
+        fs::remove_dir_all(machine.sessions().join("workspace-a/sess_1")).unwrap();
+        assert_eq!(machine.used(), (0.5 + 0.25) / POT_LIMIT);
+        let gone = &machine.cache().files["workspace-a/sess_1"];
+        assert!(gone.gone);
+        assert_eq!((gone.size, gone.offset, gone.modified), (0, 0, 0));
+        assert_eq!(gone.entries.len(), 1);
+    }
+
+    #[test]
+    fn the_usage_of_a_gone_log_is_forgotten_with_its_month() {
+        let machine = Machine::new();
+        machine.write_log(
+            "workspace-a",
+            "sess_1",
+            &usage_line("2026-11-10T10:00:00.000Z", 1.0),
+        );
+        machine.write_log("workspace-a", "sess_2", "");
+        machine.read_at(&pot(), now(), None);
+        fs::remove_dir_all(machine.sessions().join("workspace-a/sess_1")).unwrap();
+        machine.read_at(&pot(), now(), None);
+        assert!(machine.cache().files.contains_key("workspace-a/sess_1"));
+        // Two months on, November lies before what any period needs.
+        machine.read_at(&pot(), at("2027-01-15T12:00:00Z"), None);
+        let cached: Vec<_> = machine.cache().files.into_keys().collect();
+        assert_eq!(cached, ["workspace-a/sess_2"]);
+    }
+
+    #[test]
+    fn a_log_that_was_moved_to_another_name_is_counted_once() {
         let machine = Machine::new();
         let line = usage_line("2026-11-27T10:00:00.000Z", 0.25);
         machine.write_log("workspace-a", "sess_1", &line);
-        machine.write_log("workspace-a", "sess_2", &line);
-        assert_eq!(machine.used(), (0.25 + 0.25) / POT_LIMIT);
-        fs::remove_dir_all(machine.sessions().join("workspace-a/sess_1")).unwrap();
         assert_eq!(machine.used(), 0.25 / POT_LIMIT);
-        let cached: Vec<_> = machine.cache().files.into_keys().collect();
-        assert_eq!(cached, ["workspace-a/sess_2"]);
+        let (from, to) = (
+            machine.sessions().join("workspace-a/sess_1"),
+            machine.sessions().join("workspace-b/sess_1"),
+        );
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::rename(&from, &to).unwrap();
+        assert_eq!(machine.used(), 0.25 / POT_LIMIT);
+        assert!(machine.cache().files["workspace-a/sess_1"].gone);
+    }
+
+    #[test]
+    fn a_gone_log_that_turns_up_again_is_counted_once() {
+        let machine = Machine::new();
+        let line = usage_line("2026-11-27T10:00:00.000Z", 0.25);
+        machine.write_log("workspace-a", "sess_1", &line);
+        machine.write_log("workspace-a", "sess_2", "");
+        assert_eq!(machine.used(), 0.25 / POT_LIMIT);
+        let dir = machine.sessions().join("workspace-a/sess_1");
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(machine.used(), 0.25 / POT_LIMIT);
+        machine.write_log("workspace-a", "sess_1", &line);
+        assert_eq!(machine.used(), 0.25 / POT_LIMIT);
+    }
+
+    #[test]
+    fn a_log_written_anew_with_a_later_time_and_more_bytes_is_read_from_the_start() {
+        let machine = Machine::new();
+        let first = usage_line("2026-11-27T10:00:00.000Z", 0.25);
+        let path = machine.write_log("workspace-a", "sess_1", &first);
+        assert_eq!(machine.used(), 0.25 / POT_LIMIT);
+        let written = fs::metadata(&path).unwrap().modified().unwrap();
+        // Another log in its place, restored from a backup or rewritten: its
+        // first line is longer, so a newline does not end where the old one
+        // ended.
+        let replaced = format!(
+            "{}{}",
+            usage_line("2026-11-27T11:00:00.000Z", 0.5),
+            usage_line("2026-11-27T12:00:00.000Z", 0.125)
+        );
+        fs::write(&path, replaced).unwrap();
+        set_modified(&path, written + Duration::from_secs(10));
+        assert_eq!(machine.used(), (0.5 + 0.125) / POT_LIMIT);
+    }
+
+    #[test]
+    fn the_entries_of_a_period_that_began_two_months_back_are_kept() {
+        let machine = Machine::new();
+        // A reset on the 31st, which has passed: the periods run from the
+        // 31st of one month to about the 31st of the next, so the period of
+        // the 1st of March began on the 31st of January.
+        machine.calibrate(&Calibration {
+            used: 0.0,
+            limit: 1000.0,
+            resets_at: at("2027-01-31T00:00:00Z"),
+            observed_at: at("2027-01-01T00:00:00Z"),
+        });
+        let log = format!(
+            "{}{}",
+            usage_line("2027-01-31T10:00:00.000Z", 1.0),
+            usage_line("2027-02-15T10:00:00.000Z", 2.0)
+        );
+        machine.write_log("workspace-a", "sess_1", &log);
+        let now = at("2027-03-01T12:00:00Z");
+        let credits = || month(&machine.read_at(&pot(), now, None).unwrap()).used * 1000.0;
+        assert!((credits() - 3.0).abs() < 1e-9, "{}", credits());
+        // A second look reads the cache, which must still hold January.
+        assert!((credits() - 3.0).abs() < 1e-9, "{}", credits());
     }
 
     #[test]

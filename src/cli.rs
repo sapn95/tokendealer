@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -255,6 +255,43 @@ const CHAIN_RESERVE_MS: u64 = 500;
 /// deadline, so no chained command can ever be given more.
 pub const CHAIN_TIMEOUT_MS: u64 = HOOK_DEADLINE_MS - CHAIN_RESERVE_MS;
 
+/// The variable through which a test that is not about time gives `hook` and
+/// `statusline` a longer deadline, in milliseconds, so that a busy machine
+/// does not fail it. Only a debug build reads it, and only a value above
+/// [`HOOK_DEADLINE_MS`] counts: a release build keeps the deadline it
+/// promises whatever the environment holds.
+pub const TEST_DEADLINE_ENV: &str = "TOKENDEALER_TEST_DEADLINE_MS";
+
+/// How long the watchdog waits, after the deadline, for output that is
+/// being written. A write of a few lines takes far less; a reader that
+/// stopped reading must not hold the process up for good.
+const EMIT_PATIENCE: Duration = Duration::from_millis(500);
+
+/// Held while [`emit`] writes, and `true` once it has written. The watchdog
+/// takes it before it ends the process, so that it never cuts an answer in
+/// half and never ends with 0 a process that has written an answer whose
+/// exit code is another.
+static EMITTED: Mutex<bool> = Mutex::new(false);
+
+/// The deadline of `hook` and `statusline`: [`HOOK_DEADLINE_MS`], or in a
+/// debug build what [`TEST_DEADLINE_ENV`] names where that is longer.
+fn deadline_ms() -> u64 {
+    deadline_from(std::env::var(TEST_DEADLINE_ENV).ok().as_deref())
+}
+
+/// The rule behind [`deadline_ms`], with the value of [`TEST_DEADLINE_ENV`]
+/// passed in: a number of milliseconds above [`HOOK_DEADLINE_MS`] counts in a
+/// debug build, and nothing else does.
+fn deadline_from(test_value: Option<&str>) -> u64 {
+    #[cfg(debug_assertions)]
+    if let Some(longer) = test_value.and_then(|text| text.parse::<u64>().ok()) {
+        return longer.max(HOOK_DEADLINE_MS);
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = test_value;
+    HOOK_DEADLINE_MS
+}
+
 /// Run the command line and return the exit code.
 ///
 /// Errors are printed to standard error as `tokendealer: <message>` and exit
@@ -274,7 +311,8 @@ pub const CHAIN_TIMEOUT_MS: u64 = HOOK_DEADLINE_MS - CHAIN_RESERVE_MS;
 ///   has not ended after [`HOOK_STDIN_WAIT_MS`], or standard input is a
 ///   terminal, the answer is nothing;
 /// - a watchdog ends the process with exit code 0 after
-///   [`HOOK_DEADLINE_MS`], whatever it is doing;
+///   [`HOOK_DEADLINE_MS`], whatever it is doing, except that an answer being
+///   written then is let finish and keeps its exit code;
 /// - usage is read with [`crate::dealer::HOOK_MAX_BYTES`];
 /// - without a configuration file both are silent. With one that cannot be
 ///   read, a session-start hook answers with the context line
@@ -382,11 +420,16 @@ impl From<HookOutput> for Output {
 /// Print what a command left behind and return its exit code. A reader that
 /// has gone away is no reason to fail, and `print!` would even panic on it,
 /// so the write is allowed to fail in silence.
+///
+/// The write happens under [`EMITTED`], so that the watchdog of a guarded
+/// command waits for it instead of ending the process in the middle of it.
 fn emit(output: &Output) -> i32 {
+    let mut emitted = EMITTED.lock().unwrap_or_else(PoisonError::into_inner);
     let mut stdout = io::stdout().lock();
     let _ = stdout.write_all(output.stdout.as_bytes());
     let _ = stdout.flush();
     let _ = io::stderr().lock().write_all(output.stderr.as_bytes());
+    *emitted = true;
     output.code
 }
 
@@ -422,13 +465,56 @@ fn guarded(args: &[OsString]) -> Output {
 /// then. A client waits for its hook; a hook that hangs on a lock, a pipe or
 /// a slow disk would hold up the prompt, and letting the prompt through is
 /// always the better answer.
+///
+/// An answer that is being written when the deadline comes is let finish:
+/// the watchdog waits for [`EMITTED`] up to [`EMIT_PATIENCE`], and once the
+/// answer is out it leaves the exit to the process, whose code may be a
+/// decision. Only a write that hangs past that is cut off.
 fn start_watchdog() {
     let watch = || {
-        thread::sleep(Duration::from_millis(HOOK_DEADLINE_MS));
-        std::process::exit(0);
+        thread::sleep(Duration::from_millis(deadline_ms()));
+        match at_deadline(&EMITTED, EMIT_PATIENCE) {
+            // The guard is held to the end, so nothing is written after.
+            AtDeadline::Unwritten(_guard) => std::process::exit(0),
+            AtDeadline::Stuck => std::process::exit(0),
+            AtDeadline::Written => {}
+        }
     };
     // Without the thread there is no deadline, and still a hook that answers.
     let _ = thread::Builder::new().spawn(watch);
+}
+
+/// What the watchdog finds when the deadline has come.
+#[derive(Debug)]
+enum AtDeadline<'a> {
+    /// Nothing has been written, and the guard keeps it that way.
+    Unwritten(MutexGuard<'a, bool>),
+    /// The answer is out; the process ends by itself.
+    Written,
+    /// An answer has been written for longer than the watchdog waits.
+    Stuck,
+}
+
+/// Take `emitted` for the watchdog, trying for at most `patience` while an
+/// answer is being written under it.
+fn at_deadline(emitted: &Mutex<bool>, patience: Duration) -> AtDeadline<'_> {
+    let waiting = Instant::now();
+    loop {
+        let guard = match emitted.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) if waiting.elapsed() < patience => {
+                thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            Err(TryLockError::WouldBlock) => return AtDeadline::Stuck,
+        };
+        return if *guard {
+            AtDeadline::Written
+        } else {
+            AtDeadline::Unwritten(guard)
+        };
+    }
 }
 
 /// Parse a command line that starts a guarded command and answer it. A
@@ -579,14 +665,21 @@ impl Scene<'static> {
 
 impl Scene<'_> {
     /// Run `act` in the world of this scene and `config`. The state
-    /// directory is opened here, once per command.
+    /// directory is opened here, once per command. Usage is read up to
+    /// `max_bytes`, and the lock of the store is waited for as long as
+    /// `caller` can wait.
     fn with_world<R>(
         &self,
         config: &Config,
         max_bytes: Option<u64>,
+        caller: Caller,
         act: impl FnOnce(&World) -> Result<R>,
     ) -> Result<R> {
         let store = Store::open(&self.dirs.state_dir)?;
+        let store = match caller {
+            Caller::Client => store,
+            Caller::Person => store.patient(),
+        };
         let world = World {
             config,
             store: &store,
@@ -601,11 +694,22 @@ impl Scene<'_> {
     }
 
     /// Run `act` in the world a command of the user gets: the configuration
-    /// must be there and readable, and usage is read without a byte limit.
+    /// must be there and readable, usage is read without a byte limit, and
+    /// an update waits seconds for the lock of the store, not 250 ms.
     fn in_world(&self, act: impl FnOnce(&World) -> Result<Output>) -> Result<Output> {
         let config = Config::load(&self.dirs.config_file)?;
-        self.with_world(&config, None, act)
+        self.with_world(&config, None, Caller::Person, act)
     }
+}
+
+/// Who started a command, which decides how long it may wait for the lock
+/// of the store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Caller {
+    /// A client, for a hook or its status line: 250 ms.
+    Client,
+    /// A person, for every other command: [`store::PATIENT_LOCK_WAIT`].
+    Person,
 }
 
 /// What a hook finds where the configuration file should be.
@@ -778,11 +882,16 @@ fn hook(
         Configuration::Missing => return Ok(Output::default()),
         Configuration::Broken => return broken_config_answer(scene, adapter, event_arg, payload),
     };
-    scene.with_world(&config, Some(dealer::HOOK_MAX_BYTES), |world| {
-        let event = adapter.parse_event(event_arg, payload)?;
-        let decision = dealer::handle(world, &event);
-        Ok(adapter.render(&event, &decision).into())
-    })
+    scene.with_world(
+        &config,
+        Some(dealer::HOOK_MAX_BYTES),
+        Caller::Client,
+        |world| {
+            let event = adapter.parse_event(event_arg, payload)?;
+            let decision = dealer::handle(world, &event);
+            Ok(adapter.render(&event, &decision).into())
+        },
+    )
 }
 
 /// What a hook answers while the configuration cannot be read: on session
@@ -812,18 +921,21 @@ fn broken_config_answer(
 }
 
 /// Print the status line: what the chained command printed, then our own
-/// segment. Ours is made first, because it takes milliseconds, and the
-/// chained command then gets what is left of the deadline. A fault in our
-/// segment costs that segment and one line on standard error, never the
-/// user's own status line.
+/// segment. The chained command is started first and runs while our
+/// segment is made, so that the time ours takes, a wait for the lock of the
+/// store included, does not come off what the command gets: what is left of
+/// the deadline when it starts. A fault in our segment costs that segment
+/// and one line on standard error, never the user's own status line.
 fn statusline(scene: &Scene, chain: Option<&str>, payload: &str, started: Instant) -> Output {
+    let running = chain.and_then(install::b64_decode).and_then(|command| {
+        let limit = chain_limit(started.elapsed(), deadline_ms());
+        start_chain(scene, &command, payload, limit)
+    });
     let (ours, fault) = match own_segment(scene, payload) {
         Ok(ours) => (ours, None),
         Err(error) => (None, Some(error)),
     };
-    let chained = chain.and_then(install::b64_decode).and_then(|command| {
-        chained_output(scene, &command, payload, chain_limit(started.elapsed()))
-    });
+    let chained = running.and_then(|(running, limit)| running.finish(limit, scene.env).ok());
     Output {
         stdout: joined(chained.as_deref(), ours.as_deref()),
         stderr: fault.as_ref().map(fault_line).unwrap_or_default(),
@@ -838,19 +950,21 @@ fn own_segment(scene: &Scene, payload: &str) -> Result<Option<String>> {
     match configuration(&scene.dirs.config_file) {
         Configuration::Missing => Ok(None),
         Configuration::Broken => Ok(Some(CONFIG_ERROR.to_string())),
-        Configuration::Loaded(config) => {
-            scene.with_world(&config, Some(dealer::HOOK_MAX_BYTES), |world| {
-                Ok(Some(status_segment(world, &scene.cwd, payload)))
-            })
-        }
+        Configuration::Loaded(config) => scene.with_world(
+            &config,
+            Some(dealer::HOOK_MAX_BYTES),
+            Caller::Client,
+            |world| Ok(Some(status_segment(world, &scene.cwd, payload))),
+        ),
     }
 }
 
 /// Take in what Claude Code's status line JSON says and make our segment
 /// from it.
 ///
-/// The reading is stored for the pot this session draws from, and only when
-/// the JSON shows a window: before the first answer of a session it shows
+/// The reading is stored for the pot this session draws from, merged with
+/// the stored one as [`dealer::keep_status_reading`] says, and only when the
+/// JSON shows a window: before the first answer of a session it shows
 /// none, and the reading the store has must then stay. The profile is that
 /// of the session and the directory the JSON names, `cwd` standing in for a
 /// directory it does not name. While the state cannot be read, the profile
@@ -866,7 +980,7 @@ fn status_segment<'a>(world: &World<'a>, cwd: &Path, payload: &str) -> String {
     if let Some(pot) = session.pot()
         && let Some(reading) = claude::reading(pot, &input, world.now)
     {
-        dealer::keep_reading(world, pot, reading);
+        dealer::keep_status_reading(world, pot, reading);
     }
     let id = input.session_id.as_deref().map(|id| (client, id));
     let dir = input.cwd.as_deref().unwrap_or(cwd);
@@ -932,22 +1046,31 @@ fn overview<'a>(
 }
 
 /// How long a chained command may run when `elapsed` of the deadline is
-/// used up already: what is left of [`CHAIN_TIMEOUT_MS`]. A command that the
-/// watchdog cut off would take our own line with it and stay behind as a
-/// process nobody waits for.
-fn chain_limit(elapsed: Duration) -> Duration {
-    Duration::from_millis(CHAIN_TIMEOUT_MS).saturating_sub(elapsed)
+/// used up already: what is left of `deadline_ms` once the reserve is set
+/// aside, which for [`HOOK_DEADLINE_MS`] is [`CHAIN_TIMEOUT_MS`]. A command
+/// that the watchdog cut off would take our own line with it and stay
+/// behind as a process nobody waits for.
+fn chain_limit(elapsed: Duration, deadline_ms: u64) -> Duration {
+    let usable = deadline_ms.saturating_sub(CHAIN_RESERVE_MS);
+    Duration::from_millis(usable).saturating_sub(elapsed)
 }
 
-/// What the chained status line command prints when it is given `input`
-/// within `limit`, or `None` when it fails, prints nothing readable or runs
+/// Start the chained status line command with `input`, to be given `limit`
+/// from now; `None` when there is no time left or it cannot be started. What
+/// it prints is `None` too when it fails, prints nothing readable or runs
 /// out of time. It is the user's own command, taken from the settings file
 /// that `install` replaced it in.
-fn chained_output(scene: &Scene, command: &str, input: &str, limit: Duration) -> Option<String> {
+fn start_chain(
+    scene: &Scene,
+    command: &str,
+    input: &str,
+    limit: Duration,
+) -> Option<(process::Briefly, Duration)> {
     if limit.is_zero() {
         return None;
     }
-    process::capture_shell_briefly(command, input, &scene.cwd, limit, scene.env).ok()
+    let running = process::start_shell_briefly(command, input, &scene.cwd, scene.env).ok()?;
+    Some((running, limit))
 }
 
 /// The output of the status line: what the chained command printed, with our
@@ -1319,6 +1442,7 @@ fn hand_over(world: &World, request: &RunRequest, dry_run: bool) -> Result<Outpu
     if dry_run {
         let chosen = exec::choose(world, request)?;
         exec::check_model(world, &chosen, request)?;
+        exec::check_installed(world, &chosen)?;
         let plan = exec::plan(world, &chosen, request);
         return Ok(Output::text(format!(
             "{}\n",
@@ -1952,10 +2076,24 @@ profiles = ["private"]
             self.scene(cwd, |scene| {
                 let config = Config::load(&scene.dirs.config_file).unwrap();
                 scene
-                    .with_world(&config, None, |world| Ok(act(world)))
+                    .with_world(&config, None, Caller::Person, |world| Ok(act(world)))
                     .unwrap()
             })
         }
+    }
+
+    /// Put a client named `name` into `dir` that the search on `PATH` finds
+    /// on this system.
+    fn installed(dir: &Path, name: &str) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let file = dir.join(name);
+            fs::write(&file, "#!/bin/sh\nexit 0\n").unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        #[cfg(windows)]
+        fs::write(dir.join(format!("{name}.cmd")), "@exit /b 0\r\n").unwrap();
     }
 
     /// A command line as the operating system hands it over.
@@ -2137,9 +2275,69 @@ profiles = ["private"]
     #[test]
     fn a_chained_command_can_get_all_of_the_time_it_is_said_to_have() {
         assert_eq!(
-            chain_limit(Duration::ZERO),
+            chain_limit(Duration::ZERO, HOOK_DEADLINE_MS),
             Duration::from_millis(CHAIN_TIMEOUT_MS)
         );
+    }
+
+    #[test]
+    fn a_longer_deadline_gives_a_chained_command_longer_and_keeps_the_reserve() {
+        let limit = chain_limit(Duration::ZERO, 10_000);
+        assert_eq!(limit, Duration::from_millis(10_000 - CHAIN_RESERVE_MS));
+    }
+
+    #[test]
+    fn without_the_test_variable_the_deadline_is_the_promised_one() {
+        assert_eq!(deadline_from(None), HOOK_DEADLINE_MS);
+        for no_number in ["", "soon", "-1"] {
+            assert_eq!(deadline_from(Some(no_number)), HOOK_DEADLINE_MS);
+        }
+    }
+
+    #[test]
+    fn the_test_variable_can_only_lengthen_the_deadline_and_only_in_a_debug_build() {
+        assert_eq!(deadline_from(Some("10")), HOOK_DEADLINE_MS);
+        let expected = if cfg!(debug_assertions) {
+            30_000
+        } else {
+            HOOK_DEADLINE_MS
+        };
+        assert_eq!(deadline_from(Some("30000")), expected);
+    }
+
+    #[test]
+    fn at_the_deadline_the_watchdog_waits_for_an_answer_that_is_being_written() {
+        let emitted = Mutex::new(false);
+        let writing = Duration::from_millis(300);
+        let (taken, waited) = (mpsc::channel(), Instant::now());
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut guard = emitted.lock().unwrap();
+                taken.0.send(()).unwrap();
+                thread::sleep(writing);
+                *guard = true;
+            });
+            taken.1.recv().unwrap();
+            let found = at_deadline(&emitted, Duration::from_secs(30));
+            assert!(matches!(found, AtDeadline::Written), "{found:?}");
+        });
+        assert!(waited.elapsed() >= writing);
+    }
+
+    #[test]
+    fn at_the_deadline_the_watchdog_keeps_an_answer_from_being_started() {
+        let emitted = Mutex::new(false);
+        let found = at_deadline(&emitted, Duration::from_secs(30));
+        assert!(matches!(found, AtDeadline::Unwritten(_)), "{found:?}");
+        assert!(emitted.try_lock().is_err());
+    }
+
+    #[test]
+    fn at_the_deadline_the_watchdog_waits_no_longer_than_its_patience() {
+        let emitted = Mutex::new(false);
+        let _writing = emitted.lock().unwrap();
+        let found = at_deadline(&emitted, Duration::from_millis(50));
+        assert!(matches!(found, AtDeadline::Stuck), "{found:?}");
     }
 
     #[test]
@@ -2153,7 +2351,7 @@ profiles = ["private"]
         for elapsed in [0, 1, 250, usable - 1] {
             let expected = usable - elapsed;
             assert_eq!(
-                chain_limit(Duration::from_millis(elapsed)),
+                chain_limit(Duration::from_millis(elapsed), HOOK_DEADLINE_MS),
                 Duration::from_millis(expected),
                 "{elapsed}"
             );
@@ -2164,7 +2362,10 @@ profiles = ["private"]
     fn a_chained_command_gets_no_time_once_the_reserve_is_reached() {
         let usable = HOOK_DEADLINE_MS - CHAIN_RESERVE_MS;
         for elapsed in [usable, usable + 1, HOOK_DEADLINE_MS * 10] {
-            assert_eq!(chain_limit(Duration::from_millis(elapsed)), Duration::ZERO);
+            assert_eq!(
+                chain_limit(Duration::from_millis(elapsed), HOOK_DEADLINE_MS),
+                Duration::ZERO
+            );
         }
     }
 
@@ -2901,8 +3102,39 @@ profiles = ["private"]
     }
 
     #[test]
-    fn a_dry_run_is_returned_as_text_and_not_printed_on_the_way() {
+    fn a_command_a_person_started_waits_seconds_for_the_lock_and_a_hook_does_not() {
         let rig = Rig::configured();
+        let cwd = rig.dir("elsewhere");
+        let waits = |caller: Caller| {
+            rig.scene(&cwd, |scene| {
+                let config = Config::load(&scene.dirs.config_file).unwrap();
+                scene
+                    .with_world(&config, None, caller, |world| Ok(world.store.lock_wait()))
+                    .unwrap()
+            })
+        };
+        assert_eq!(waits(Caller::Person), store::PATIENT_LOCK_WAIT);
+        assert_eq!(waits(Caller::Client), Duration::from_millis(250));
+        let in_world = rig.scene(&cwd, |scene| {
+            let wait = std::cell::Cell::new(Duration::ZERO);
+            scene
+                .in_world(|world| {
+                    wait.set(world.store.lock_wait());
+                    Ok(Output::default())
+                })
+                .unwrap();
+            wait.get()
+        });
+        assert_eq!(in_world, store::PATIENT_LOCK_WAIT);
+    }
+
+    #[test]
+    fn a_dry_run_is_returned_as_text_and_not_printed_on_the_way() {
+        let mut rig = Rig::configured();
+        let bin = rig.dir("bin");
+        installed(&bin, "kiro-cli");
+        rig.env
+            .insert("PATH".to_string(), bin.to_string_lossy().into_owned());
         let cwd = rig.dir("work/example");
         let request = RunRequest {
             profile: None,

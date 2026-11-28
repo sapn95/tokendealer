@@ -8,10 +8,24 @@
 //! Only official surfaces are used: documented hooks, documented command-line
 //! flags, and files the client writes on this machine. No adapter calls a
 //! service, and none touches a credential.
+//!
+//! Each adapter is a module with a directory of its own, split by what it
+//! does: reading hook payloads and answering them, reading usage, planning
+//! `install`, and planning `run`. What the adapters have in common lives
+//! beside them: `pots` (a pot's directories), `payload` and `answer` (hook input
+//! and output), `logs` (the byte budget of a log scan) and `hook_files`
+//! (hook files that are ours alone).
 
+mod answer;
 pub mod claude;
 pub mod copilot;
+mod hook_files;
 pub mod kiro;
+mod logs;
+mod payload;
+mod pots;
+
+pub use pots::{pot_args, pot_env, pot_home};
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -304,8 +318,11 @@ pub trait Client: Sync {
     /// nothing to read or the scan stopped at the limit.
     fn read_usage(&self, pot: &Pot, ctx: &SourceCtx) -> Result<Option<Reading>>;
 
-    /// The official command that prints this pot's usage, if the client has one.
-    fn usage_command(&self, pot: &Pot, home: &Path) -> Option<ExecPlan>;
+    /// The official command that prints this pot's usage, if the client has
+    /// one. Most clients have none, so the default is none.
+    fn usage_command(&self, _pot: &Pot, _home: &Path) -> Option<ExecPlan> {
+        None
+    }
 
     /// The official command that prints the models the client offers, if it
     /// has one that asks no model anything. `tokendealer models` runs it.
@@ -327,8 +344,12 @@ pub trait Client: Sync {
     }
 
     /// Take in what [`Client::usage_command`] printed. Returns the reading that
-    /// follows from it, or `Ok(None)` when the text holds no usage.
-    fn absorb_usage(&self, pot: &Pot, output: &str, ctx: &SourceCtx) -> Result<Option<Reading>>;
+    /// follows from it, or `Ok(None)` when the text holds no usage. A client
+    /// without a usage command has no output to take in, so the default is
+    /// `Ok(None)`.
+    fn absorb_usage(&self, _pot: &Pot, _output: &str, _ctx: &SourceCtx) -> Result<Option<Reading>> {
+        Ok(None)
+    }
 
     /// The command that hands `prompt` to this client without a terminal,
     /// limited to what `mode` allows. Includes the pot's own `args` and the
@@ -375,43 +396,6 @@ pub fn always_absent(lookup: fn(ClientKind) -> &'static dyn Client) -> Vec<&'sta
             mode.chain(adapter.session_env()).chain(extras)
         })
         .collect()
-}
-
-/// A pot's extra arguments with a leading `~/`, on Windows also `~\\`,
-/// replaced by the home directory.
-pub fn pot_args(pot: &Pot, home: &Path) -> Vec<String> {
-    pot.args
-        .iter()
-        .map(|arg| crate::paths::home_text(arg, home))
-        .collect()
-}
-
-/// A pot's variables with a leading `~/` in each value, on Windows also
-/// `~\\`, replaced by the home directory.
-pub fn pot_env(pot: &Pot, home: &Path) -> BTreeMap<String, String> {
-    pot.env
-        .iter()
-        .map(|(name, value)| (name.clone(), crate::paths::home_text(value, home)))
-        .collect()
-}
-
-/// A pot's own data directory: its `home` with `~` expanded, or `default`
-/// below the home directory.
-pub fn pot_home(pot: &Pot, default: &str, home: &Path) -> PathBuf {
-    match &pot.home {
-        Some(dir) => crate::paths::expand_tilde(dir, home),
-        None => home.join(default),
-    }
-}
-
-/// Whether two directories are the same one, compared as
-/// [`crate::paths::normalize`]d text for the platform `windows` names.
-/// Windows does not tell upper case from lower case in a path, so the
-/// comparison does not either there. The platform is passed in so that a
-/// test on any system can check both rules.
-pub(crate) fn same_dir(one: &Path, other: &Path, windows: bool) -> bool {
-    let normalized = |dir: &Path| crate::paths::normalize_on(dir, windows);
-    crate::paths::same_dir(&normalized(one), &normalized(other), windows)
 }
 
 /// The adapter for a client.

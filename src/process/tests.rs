@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 use std::fs;
+#[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::process::Command;
+#[cfg(unix)]
 use std::thread;
 
 use super::ending::*;

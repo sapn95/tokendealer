@@ -2,7 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::choose::choose_with;
-use super::model::{ModelList, models_key, models_of};
+#[cfg(unix)]
+use super::model::models_of;
+use super::model::{ModelList, models_key};
 use super::plan::plan_with;
 use super::require::{MAX_REQUIRE_BYTES, file_contains, require_fault};
 use super::usage::usage_plan;

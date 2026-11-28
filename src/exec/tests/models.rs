@@ -3,6 +3,7 @@
 use super::*;
 
 /// What the Kiro stand-in prints for its model list.
+#[cfg(unix)]
 const KIRO_MODELS: &str = r#"{"models":[{"model_id":"auto","rate_multiplier":1.0,"rate_unit":"Credit"},{"model_id":"example-model-1"}],"default_model":"auto"}"#;
 
 /// Run `act` in the world of `machine` with the real adapters, so that the

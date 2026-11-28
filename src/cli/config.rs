@@ -1,7 +1,7 @@
 //! `tokendealer config`: the example, the place of the file, what the file
 //! holds, or a first file.
 
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use super::args::ConfigAction;
@@ -102,7 +102,7 @@ pub(super) fn init(dirs: &Dirs, program: &str) -> Result<Output> {
 /// all.
 pub(super) fn init_project(dir: &Path, program: &str) -> Result<Output> {
     let file = dir.join(project::FILE_NAME);
-    match write_new_file(&file, project::EXAMPLE) {
+    match install::write_new_private(&file, project::EXAMPLE) {
         Ok(()) => {
             let line = format!(
                 "{}: written; edit it, then run: {program} config check",

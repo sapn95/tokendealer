@@ -466,6 +466,12 @@ pub struct Pot {
     /// Extra arguments for a handed-over task.
     #[serde(default)]
     pub args: Vec<String>,
+    /// MCP tools a handed-over task may use without asking in `read` and
+    /// `write` mode, in Kiro's spelling `@server/tool`; Kiro pots only.
+    /// tokendealer cannot tell what a tool does, so only tools that read
+    /// belong here, such as `@atlassian/jira_get_issue`.
+    #[serde(default)]
+    pub read_tools: Vec<String>,
     /// Whether tasks may be handed to this pot at all.
     #[serde(default = "yes")]
     pub executor: bool,
@@ -668,6 +674,7 @@ impl Pot {
         self.check_variables()?;
         self.check_own_variables()?;
         self.check_unset_variables()?;
+        self.check_read_tools()?;
         self.check_proof(config)
     }
 
@@ -719,6 +726,51 @@ impl Pot {
                 "limit.unit must be \"credits\", because that is what Kiro counts".to_string(),
             ),
             _ => Ok(()),
+        }
+    }
+
+    /// Refuse a `read_tools` entry that could trust more than one named tool,
+    /// or that the client's list of trusted tools cannot hold. Kiro is the
+    /// only client whose hand-over takes such a list.
+    fn check_read_tools(&self) -> Result<()> {
+        if self.read_tools.is_empty() {
+            return self.check_kiro_args();
+        }
+        if self.client != ClientKind::Kiro {
+            return self.invalid(format!(
+                "read_tools is set, but only a kiro pot takes it, not a {} pot",
+                self.client
+            ));
+        }
+        self.check_kiro_args()?;
+        match self.read_tools.iter().find(|tool| !valid_read_tool(tool)) {
+            Some(tool) => self.invalid(format!(
+                "read_tools has {}; an entry is one MCP tool, written @server/tool, \
+                 with letters, digits, _, - and . only, and no wildcard",
+                shown("entry", tool)
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Keep the engine and the trusted tools of a Kiro task where the mode and
+    /// `read_tools` put them: an `args` entry that names one of those flags,
+    /// also as `--flag=value`, is refused.
+    fn check_kiro_args(&self) -> Result<()> {
+        if self.client != ClientKind::Kiro {
+            return Ok(());
+        }
+        let ours = |arg: &str| {
+            let flag = arg.split_once('=').map_or(arg, |(flag, _)| flag);
+            KIRO_FLAGS_OF_OURS.contains(&flag)
+        };
+        match self.args.iter().find(|arg| ours(arg)) {
+            Some(arg) => self.invalid(format!(
+                "args has {}; the engine and the trusted tools of a Kiro task follow from \
+                 the mode and read_tools",
+                shown("entry", arg)
+            )),
+            None => Ok(()),
         }
     }
 
@@ -849,6 +901,32 @@ fn is_name_start(c: char) -> bool {
 /// Whether `name` can be the name of an environment variable on every system.
 fn valid_variable(name: &str) -> bool {
     !name.is_empty() && !name.contains(['=', '\0'])
+}
+
+/// Flags that a Kiro pot's `args` may not carry: they would pick another
+/// engine or trust tools past the mode and `read_tools`.
+const KIRO_FLAGS_OF_OURS: [&str; 6] = [
+    "--v2",
+    "--v3",
+    "--agent-engine",
+    "--trust-tools",
+    "--trust-all-tools",
+    "--legacy-ui",
+];
+
+/// Whether text names exactly one MCP tool as Kiro writes it: `@`, a server
+/// name, `/`, a tool name, each of ASCII letters, digits, `_`, `-` and `.`.
+/// No wildcard and no comma, which would end the entry in the flag.
+fn valid_read_tool(text: &str) -> bool {
+    let part = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    };
+    text.strip_prefix('@')
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(server, tool)| part(server) && part(tool))
 }
 
 /// What an entry of `env_clear` or `env_pass` has to be, for the message that
@@ -1315,8 +1393,8 @@ profiles = ["private"]
 
     #[test]
     fn the_default_text_for_write_mode_tells_a_task_not_to_delete_files() {
-        // On Kiro the permission that allows writing allows deleting too,
-        // so only the text stands between a writing task and a deletion.
+        // A deletion needs a command, which no client allows in write mode;
+        // the text says so as well, for a client that would allow more.
         let text = Texts::default().access_write;
         assert!(text.contains("Do not delete files"), "{text}");
     }
@@ -1325,17 +1403,6 @@ profiles = ["private"]
     fn the_default_text_for_write_mode_stays_one_short_line() {
         let text = Texts::default().access_write;
         assert!(text.len() <= 80 && !text.contains('\n'), "{text}");
-    }
-
-    #[test]
-    fn the_example_says_at_max_mode_that_writing_on_kiro_includes_deleting() {
-        let comments: Vec<&str> = EXAMPLE
-            .lines()
-            .take_while(|line| !line.starts_with("max_mode"))
-            .collect();
-        let above = comments.join(" ").replace("# ", "");
-        let said = "on Kiro the permission that allows writing also allows deleting files";
-        assert!(above.contains(said), "{above}");
     }
 
     /// [`EXAMPLE`] with one commented-out line switched on. Fails the test
@@ -1694,6 +1761,7 @@ profiles = ["private"]
             env: BTreeMap::new(),
             env_pass: Vec::new(),
             args: Vec::new(),
+            read_tools: Vec::new(),
             executor: true,
             require: Vec::new(),
         };
@@ -1966,6 +2034,55 @@ profiles = ["private"]
     fn a_timeout_of_one_second_is_accepted() {
         let config = Config::parse(&with("warn_at = [80, 95]", "run_timeout_secs = 1")).unwrap();
         assert_eq!(config.settings.run_timeout_secs, 1);
+    }
+
+    #[test]
+    fn read_tools_take_one_named_mcp_tool_each_and_only_on_a_kiro_pot() {
+        let pot = |client: &str, tools: &str| {
+            format!(
+                "version = 1\n[[profile]]\nname = \"work\"\npaths = [\"/srv/work/*\"]\n\
+                 [[pot]]\nid = \"p\"\nclient = \"{client}\"\nprofiles = [\"work\"]\n\
+                 read_tools = [{tools}]\n"
+            )
+        };
+        let ok = Config::parse(&pot("kiro", "\"@atlassian/jira_get_issue\"")).unwrap();
+        assert_eq!(ok.pots[0].read_tools, ["@atlassian/jira_get_issue"]);
+        let bad_entries = [
+            "\"@atlassian\"",
+            "\"@atlassian/*\"",
+            "\"jira_get_issue\"",
+            "\"@a/b,c\"",
+            "\"@a/ b\"",
+            "\"@a/\"",
+            "\"@/b\"",
+            "\"@a/b/c\"",
+            "\"@a/b=c\"",
+            "\"\"",
+            "\"@a/é\"",
+            "\"@a/b\\n\"",
+        ];
+        for bad in bad_entries {
+            let error = Config::parse(&pot("kiro", bad)).unwrap_err().to_string();
+            assert!(error.contains("read_tools has"), "{bad}: {error}");
+        }
+        let with_args = |args: &str| {
+            pot("kiro", "\"@atlassian/jira_get_issue\"")
+                .replace("read_tools", &format!("args = [{args}]\nread_tools"))
+        };
+        for flag in [
+            "\"--v3\"",
+            "\"--agent-engine=v3\"",
+            "\"--trust-all-tools\"",
+            "\"--trust-tools=fs_write\"",
+        ] {
+            let error = Config::parse(&with_args(flag)).unwrap_err().to_string();
+            assert!(error.contains("args has"), "{flag}: {error}");
+        }
+        assert!(Config::parse(&with_args("\"--agent\", \"example\"")).is_ok());
+        let error = Config::parse(&pot("copilot", "\"@atlassian/jira_get_issue\""))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("only a kiro pot takes it"), "{error}");
     }
 
     #[test]

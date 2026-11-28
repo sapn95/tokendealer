@@ -33,10 +33,11 @@
 //! Overages: Enabled
 //! ```
 //!
-//! **Without a terminal** the client runs as
-//! `kiro-cli chat --v3 --no-interactive` and takes the prompt on standard
-//! input. A folder it has not been told to trust still works; its own hooks
-//! and servers are then not loaded.
+//! **Without a terminal** a task runs as
+//! `kiro-cli chat --agent-engine v2 --no-interactive` and takes the prompt on
+//! standard input. A folder it has not been told to trust still works. The
+//! v2 engine waits for the MCP servers that run as local programs; v3 did not
+//! when started this way on 3.6.2, so a task there saw none of their tools.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -306,18 +307,28 @@ fn as_context(decision: &Decision) -> String {
 /// The flag that tells the client which tools a handed-over task may use
 /// without asking. Without a terminal a tool that is not trusted is refused.
 ///
-/// The names are those of the v2 engine, which the flag still takes. The
-/// help of `kiro-cli chat` (3.6.2) says what they mean on the v3 engine that
-/// a task runs on: "on v3 a V2 name such as fs_write trusts every tool in
-/// its permission capability, deleting files included". Write mode on Kiro
-/// therefore allows deleting files as well as creating and editing them.
-/// The v3 names that would allow less are not known yet.
-fn trust_flag(mode: RunMode) -> &'static str {
-    match mode {
-        RunMode::Read => "--trust-tools=fs_read,grep,glob",
-        RunMode::Write => "--trust-tools=fs_read,fs_write,grep,glob",
-        RunMode::Full => "--trust-all-tools",
-    }
+/// A task runs on the v2 engine, whose own names these are. On 3.6.2 the v3
+/// engine started without a terminal built its list of tools before the MCP
+/// servers that run as local programs had answered, so a task there saw
+/// none of them; v2 waits for them (measured on 28.11.2026). On v2 read
+/// mode read a file and refused both writing one and running a command.
+/// `fs_write` creates and edits files; a command, a deletion among them,
+/// needs the shell tool, which only `full` trusts.
+///
+/// `read_tools`, the MCP tools a pot lists as reading ones, are trusted in
+/// `read` and `write` mode as well. `full` trusts every tool anyway.
+fn trust_flag(mode: RunMode, read_tools: &[String]) -> String {
+    let own: &[&str] = match mode {
+        RunMode::Read => &["fs_read", "grep", "glob"],
+        RunMode::Write => &["fs_read", "fs_write", "grep", "glob"],
+        RunMode::Full => return "--trust-all-tools".to_string(),
+    };
+    let names: Vec<&str> = own
+        .iter()
+        .copied()
+        .chain(read_tools.iter().map(String::as_str))
+        .collect();
+    format!("--trust-tools={}", names.join(","))
 }
 
 /// The shell the client runs hook commands in: a POSIX shell, and `cmd.exe`
@@ -1029,26 +1040,33 @@ impl Client for Kiro {
         self.read_usage(pot, ctx)
     }
 
-    /// `kiro-cli chat --v3 --no-interactive --wrap never`, the prompt on
-    /// standard input, then:
+    /// `kiro-cli chat --agent-engine v2 --no-interactive --wrap never`, the
+    /// prompt on standard input, then:
     ///
-    /// - read: `--trust-tools=fs_read,grep,glob`
-    /// - write: `--trust-tools=fs_read,fs_write,grep,glob`
+    /// - read: `--trust-tools=fs_read,grep,glob` and the pot's `read_tools`
+    /// - write: `--trust-tools=fs_read,fs_write,grep,glob` and the pot's
+    ///   `read_tools`
     /// - full: `--trust-all-tools`
     ///
-    /// then the pot's `args`. Without a terminal a tool that is not trusted is
-    /// refused, not asked about. No variable is set or removed: the client has
-    /// none that moves its directory.
+    /// then the pot's `args`, which the configuration keeps free of engine and
+    /// trust flags. Without a terminal a tool that is not trusted is refused,
+    /// not asked about. No variable is set or removed: the client has none
+    /// that moves its directory.
     ///
-    /// Write mode allows more here than its name says. On the v3 engine, the
-    /// client's own help states, a v2 name such as `fs_write` "trusts every
-    /// tool in its permission capability, deleting files included". A task
-    /// handed to Kiro in write mode may therefore delete files without being
-    /// asked; it still cannot run commands.
+    /// The usage page is read with `--v2` and a task is started with
+    /// `--agent-engine v2`: both select the same engine, and each spelling is
+    /// the one that was measured for its command.
     fn exec_plan(&self, pot: &Pot, mode: RunMode, prompt: &str, home: &Path) -> ExecPlan {
-        let fixed = ["chat", "--v3", "--no-interactive", "--wrap", "never"];
+        let fixed = [
+            "chat",
+            "--agent-engine",
+            "v2",
+            "--no-interactive",
+            "--wrap",
+            "never",
+        ];
         let mut args: Vec<String> = fixed.map(String::from).to_vec();
-        args.push(trust_flag(mode).to_string());
+        args.push(trust_flag(mode, &pot.read_tools));
         args.extend(clients::pot_args(pot, home));
         ExecPlan {
             program: self.program().to_string(),
@@ -1749,7 +1767,8 @@ mod tests {
         let plan = Kiro.exec_plan(&pot(), RunMode::Read, PROMPT, Path::new("/home/x"));
         let expected = [
             "chat",
-            "--v3",
+            "--agent-engine",
+            "v2",
             "--no-interactive",
             "--wrap",
             "never",
@@ -1768,6 +1787,27 @@ mod tests {
             plan.args.last().map(String::as_str),
             Some("--trust-tools=fs_read,fs_write,grep,glob")
         );
+    }
+
+    #[test]
+    fn the_read_tools_of_a_pot_are_trusted_in_read_and_write_mode() {
+        let pot =
+            pot_with("read_tools = [\"@atlassian/jira_get_issue\", \"@atlassian/jira_search\"]");
+        let home = Path::new("/home/x");
+        let read = Kiro.exec_plan(&pot, RunMode::Read, PROMPT, home);
+        assert!(
+            read.args.contains(
+                &"--trust-tools=fs_read,grep,glob,@atlassian/jira_get_issue,@atlassian/jira_search"
+                    .to_string()
+            )
+        );
+        let write = Kiro.exec_plan(&pot, RunMode::Write, PROMPT, home);
+        assert!(write.args.contains(
+            &"--trust-tools=fs_read,fs_write,grep,glob,@atlassian/jira_get_issue,@atlassian/jira_search"
+                .to_string()
+        ));
+        let full = Kiro.exec_plan(&pot, RunMode::Full, PROMPT, home);
+        assert!(full.args.contains(&"--trust-all-tools".to_string()));
     }
 
     #[test]
@@ -1795,8 +1835,9 @@ mod tests {
             .join("agents/example.json")
             .to_string_lossy()
             .into_owned();
-        let expected = [trust_flag(RunMode::Read), "--agent", agent.as_str()];
-        assert_eq!(plan.args[5..], expected.map(String::from));
+        let trust = trust_flag(RunMode::Read, &[]);
+        let expected = [trust.as_str(), "--agent", agent.as_str()];
+        assert_eq!(plan.args[6..], expected.map(String::from));
     }
 
     #[test]

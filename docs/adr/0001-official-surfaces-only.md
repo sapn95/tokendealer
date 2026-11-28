@@ -29,7 +29,7 @@ on this machine. No adapter calls a service, and none touches a credential.
 | Client | Hooks | Usage | Started as |
 | --- | --- | --- | --- |
 | Claude Code | entries in `settings.json` | the JSON it hands its status line command | `claude -p` |
-| Kiro | a file in `hooks/` | its session logs, and what `kiro-cli chat --v2 --no-interactive /usage` prints | `kiro-cli chat --v3 --no-interactive` |
+| Kiro | a file in `hooks/` | its session logs, and what `kiro-cli chat --v2 --no-interactive /usage` prints | `kiro-cli chat --agent-engine v2 --no-interactive` |
 | GitHub Copilot CLI | a file in `hooks/` | the event logs of its sessions | `copilot` |
 
 Another subscription is reached by starting its own client with a task on
@@ -40,7 +40,9 @@ path, without a shell:
   `--restricted --safe-mode --strict-mcp-config --permission-prompts none`.
   Restricted mode ignores the user's settings files, which matters where
   those switch permission prompts off.
-- `kiro-cli chat --v3 --no-interactive --wrap never`.
+- `kiro-cli chat --agent-engine v2 --no-interactive --wrap never`. Until
+  28.11.2026 this was the v3 engine, which without a terminal did not wait
+  for the MCP servers that run as local programs; v2 does.
 - `copilot --no-ask-user -s`, with `COPILOT_HOME` set to the pot's directory.
 
 The flags of the mode and the pot's own `args` follow.
@@ -115,11 +117,11 @@ started, was checked against sessions of one prompt each.
 
 Two clients allow less than was wanted. Copilot hands a hook's context to the
 assistant with a prompt only, so a Copilot session learns nothing at its
-start. Kiro's flag for trusted tools takes the names of its older engine, and
-the client's help says that on the v3 engine a name such as `fs_write` trusts
-every tool of its permission class, deleting files included. Write mode on
-Kiro therefore allows deleting files; the v3 names that would allow less are
-not known yet.
+start. Kiro's flag for trusted tools takes the names of its v2 engine, and a task
+runs there, also because on v3, the client's help says, a name such as
+`fs_write` trusts every tool of its permission class, deleting files
+included. On v2 `fs_write` creates and edits files and deleting one needs
+the shell tool; that write mode cannot delete was not tried.
 
 That a client reads the backend variables on the `env_clear` list is taken
 from the vendors' documentation of how their tools look for credentials. No

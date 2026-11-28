@@ -33,7 +33,10 @@ Windows one carries its C runtime. GitHub attests where every file was built:
 gh attestation verify tokendealer-v0.2.0-aarch64-apple-darwin.tar.gz -R sapn95/tokendealer
 ```
 
-The binaries are not signed. macOS keeps a program that a browser downloaded
+The Windows executables are signed through SignPath Foundation once its
+`SIGNPATH_ORGANIZATION_ID` is set in the repository; the
+[code signing policy](code-signing.md) says how. Until then, and on macOS and
+Linux, the binaries are not signed. macOS keeps a program that a browser downloaded
 from starting until you allow it. One fetched by a package manager, `curl` or
 `gh release download` starts as it is.
 
@@ -53,6 +56,8 @@ on.
 flowchart LR
     tag["tag v*"] --> check["version matches Cargo.toml"]
     check --> build["build and attest, six targets"]
+    build -.->|"SIGNPATH_ORGANIZATION_ID"| sign["SignPath signs the Windows executables"]
+    sign -.-> build
     build --> release["GitHub release"]
     release --> files["install.sh, archives, .deb, .rpm"]
     release -.->|"looks on a schedule"| brew["Homebrew tap"]
@@ -75,6 +80,7 @@ it is set up in the repository:
 | winget | secret `WINGET_TOKEN` | a classic token with `public_repo`; the first version goes in by hand with `komac new` |
 | AUR | secret `AUR_SSH_KEY` | an AUR account with the public half of that key; not set up, so there is no `tokendealer-bin` package yet |
 | Chocolatey | secret `CHOCOLATEY_API_KEY` | a community.chocolatey.org account; a new package waits for moderation |
+| Windows signing | variable `SIGNPATH_ORGANIZATION_ID`, secret `SIGNPATH_API_TOKEN` | a SignPath Foundation project `tokendealer` with the signing policy `release-signing` and the artifact configuration `release` from `packaging/signpath/` |
 
 `Formula/tokendealer.rb` is the formula the tap copies, `packaging/` holds the
 .deb, .rpm and Chocolatey definitions, `scripts/aur.sh` writes the AUR

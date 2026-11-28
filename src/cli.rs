@@ -2525,9 +2525,14 @@ profiles = ["private"]
     /// The rules of `config` on a machine where `/home` is a link to
     /// `/var/home`.
     fn rules_behind_a_link(config: &Config) -> PathRules {
-        let resolve = |path: &Path| match path.strip_prefix("/home") {
-            Ok(below) => Path::new("/var/home").join(below),
-            Err(_) => path.to_path_buf(),
+        // Worked out on the text, so that the answer is a Unix path on every
+        // system the test runs on.
+        let resolve = |path: &Path| {
+            let text = path.to_string_lossy();
+            match text.strip_prefix("/home/") {
+                Some(below) => PathBuf::from(format!("/var/home/{below}")),
+                None => path.to_path_buf(),
+            }
         };
         PathRules::new(config, Path::new(HOME), false, &resolve, &|_| false)
     }

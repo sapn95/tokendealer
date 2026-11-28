@@ -2283,6 +2283,13 @@ mod tests {
         Some(String::from_utf8_lossy(&ps.stdout).trim().to_string())
     }
 
+    /// The process group the script noted with [`NOTE_GROUP`]. `ps` pads the
+    /// number with blanks on the left, which are not part of it.
+    #[cfg(unix)]
+    fn noted_group(stage: &Stage) -> Option<String> {
+        stage.note("pgid").map(|group| group.trim().to_string())
+    }
+
     /// A script that notes its process group in the file `pgid`.
     #[cfg(unix)]
     const NOTE_GROUP: &str = "/bin/ps -o pgid= -p $$ > pgid";
@@ -2296,7 +2303,7 @@ mod tests {
         };
         let stage = Stage::new(NOTE_GROUP);
         assert_eq!(stage.run(ROOMY).unwrap(), 0);
-        assert_eq!(stage.note("pgid"), Some(ours));
+        assert_eq!(noted_group(&stage), Some(ours));
     }
 
     #[cfg(unix)]
@@ -2308,7 +2315,7 @@ mod tests {
         };
         let stage = Stage::new(NOTE_GROUP);
         stage.capture(ROOMY).unwrap();
-        assert_eq!(stage.note("pgid"), Some(ours));
+        assert_eq!(noted_group(&stage), Some(ours));
     }
 
     #[cfg(unix)]
@@ -2320,7 +2327,7 @@ mod tests {
         }
         let stage = Stage::new(&format!("echo $$ > pid\n{NOTE_GROUP}"));
         stage.capture_briefly(ROOMY.time).unwrap();
-        assert_eq!(stage.note("pgid"), Some(stage.pid("pid").to_string()));
+        assert_eq!(noted_group(&stage), Some(stage.pid("pid").to_string()));
     }
 
     /// A tempdir with one `.cmd` file in it, and the plan that starts it by

@@ -9,6 +9,7 @@ use super::*;
 mod config;
 mod normalize;
 mod owner;
+mod remotes_at;
 mod repo;
 
 /// The remote every fixture means when it has just one, and its short form.

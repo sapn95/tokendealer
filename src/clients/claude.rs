@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 use crate::clients::pots::owns_session;
 use crate::clients::{
     Client, ClientKind, Decision, Event, EventKind, ExecPlan, FilePlan, HookOutput, Model, RunMode,
-    SourceCtx,
+    Siblings, SourceCtx,
 };
 use crate::config::{Config, Pot};
 use crate::error::Result;
@@ -145,6 +145,21 @@ impl Client for Claude {
     /// `CLAUDE_CONFIG_DIR`.
     fn dir_env(&self) -> Option<&'static str> {
         Some(CONFIG_DIR_ENV)
+    }
+
+    /// `~/.claude-<suffix>`, where there is a `settings.json`: the file
+    /// this adapter writes its hooks into.
+    fn home_siblings(&self) -> Option<Siblings> {
+        Some(Siblings {
+            prefix: ".claude-",
+            markers: &[install_plan::SETTINGS_FILE],
+        })
+    }
+
+    /// The `settings.json` of the directory, where the hooks and the status
+    /// line are written.
+    fn hook_files(&self, dir: &Path) -> Vec<PathBuf> {
+        vec![dir.join(install_plan::SETTINGS_FILE)]
     }
 
     /// True when `CLAUDE_CONFIG_DIR`, or `.claude` below the home

@@ -1,7 +1,7 @@
 //! `tokendealer config`: the example, the place of the file, what the file
 //! holds, or a first file.
 
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 
 use super::args::ConfigAction;
@@ -11,6 +11,7 @@ use super::scene::this_program;
 use crate::config::{self, Config};
 use crate::dealer;
 use crate::error::{Error, Result};
+use crate::install;
 use crate::paths::{self, Dirs};
 use crate::render;
 
@@ -61,9 +62,9 @@ pub(super) fn check(dirs: &Dirs) -> Result<Output> {
 pub(super) fn init(dirs: &Dirs, program: &str) -> Result<Output> {
     let file = &dirs.config_file;
     if let Some(dir) = file.parent() {
-        create_private_dirs(dir).map_err(|source| no_directory(dir, file, source))?;
+        install::create_private_dirs(dir).map_err(|source| no_directory(dir, file, source))?;
     }
-    match write_new_file(file, config::EXAMPLE) {
+    match install::write_new_private(file, config::EXAMPLE) {
         Ok(()) => {
             let path = file.display();
             let line = format!("{path}: written; edit it, then run: {program} config check");
@@ -108,28 +109,4 @@ fn already_there(file: &Path) -> Error {
          with `tokendealer config example`",
         file.display()
     ))
-}
-
-/// Create `dir` and the directories above it that are missing. On Unix the
-/// new ones are for their owner only, as the state directory is; directories
-/// that exist are left alone.
-fn create_private_dirs(dir: &Path) -> io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(dir)
-}
-
-/// Create the file `path` with `text` in it, on Unix readable and writable
-/// by its owner only: a configuration may name accounts and directories that
-/// are nobody else's business. A file, a link or anything else of that name
-/// makes this fail with `AlreadyExists`, and nothing is written.
-fn write_new_file(path: &Path, text: &str) -> io::Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(path)?;
-    file.write_all(text.as_bytes())
 }

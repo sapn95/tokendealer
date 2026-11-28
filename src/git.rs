@@ -62,6 +62,24 @@ pub fn remotes(dir: &Path, home: &Path) -> Vec<String> {
     remotes_owned_by(dir, home, Owner::of(home))
 }
 
+/// The remotes of the one repository whose working tree starts at `root`,
+/// normalized, sorted and without duplicates: [`remotes`] for a caller that
+/// must not look at what lies around `root`. Nothing above `root` is read.
+/// Empty when `root` is not the top of a working tree, or is one that
+/// [`remotes`] would pass over for its owner.
+pub fn remotes_at(root: &Path, home: &Path) -> Vec<String> {
+    if !is_root(root, Owner::of(home)) {
+        return Vec::new();
+    }
+    let urls = config_text(root).map(|config| remote_urls(&config));
+    let unique: BTreeSet<String> = urls
+        .into_iter()
+        .flatten()
+        .filter_map(|url| normalize_remote(&url))
+        .collect();
+    unique.into_iter().collect()
+}
+
 /// Whether a repository around `dir` that [`remotes`] asks has an
 /// `[include]` or `[includeIf]` section in the config file it reads. The
 /// remotes of an included file are not read, so `doctor` says so.

@@ -339,6 +339,9 @@ pub(crate) struct Machine {
     pub(crate) max_bytes: Option<u64>,
     /// The current time.
     pub(crate) now: Unix,
+    /// What the word `tokendealer` on the machine's `PATH` is: the program
+    /// itself, or only a copy of it where no link could be made.
+    pub(crate) program_on_path: Made,
     /// Keeps the tempdir until the machine is dropped.
     _tempdir: TempDir,
 }
@@ -361,7 +364,7 @@ impl Machine {
         // on a machine that has installed it.
         let own = tempdir.path().join("own-bin");
         fs::create_dir_all(&own).unwrap();
-        link_to_this_program(&own.join(PROGRAM_FILE));
+        let made = link_to_this_program(&own.join(PROGRAM_FILE));
         env.insert("PATH".to_string(), own.to_string_lossy().into_owned());
         Self {
             config: Config::parse(&text).unwrap(),
@@ -370,8 +373,21 @@ impl Machine {
             env,
             max_bytes: None,
             now: NOW,
+            program_on_path: made,
             _tempdir: tempdir,
         }
+    }
+
+    /// Whether the word `tokendealer` on the machine's `PATH` is only a copy
+    /// of the program, because no link could be made. A test that needs `PATH`
+    /// to lead to this very file returns at once when this is so, and the
+    /// reason is printed.
+    pub(crate) fn lacks_the_program_on_path(&self) -> bool {
+        let lacks = !self.program_on_path.is_the_program();
+        if lacks {
+            eprintln!("skipped: only a copy of the program could be put on PATH, not a link");
+        }
+        lacks
     }
 
     /// Set a variable in the machine's environment.
@@ -456,13 +472,58 @@ const PROGRAM_FILE: &str = if cfg!(windows) {
     "tokendealer"
 };
 
-/// Make `link` lead to the executable this test process runs from.
-pub(crate) fn link_to_this_program(link: &Path) {
+/// How a file that stands for the program under test was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Made {
+    /// A symbolic link to the program.
+    Symlink,
+    /// A hard link: the same file under a second name.
+    HardLink,
+    /// A copy: another file with the same bytes.
+    Copy,
+}
+
+impl Made {
+    /// Whether the file is the program itself, which is what the check that
+    /// `PATH` leads to this program looks for. A copy is another file.
+    pub(crate) fn is_the_program(self) -> bool {
+        self != Made::Copy
+    }
+}
+
+/// A function that makes `link` lead to `target`.
+pub(crate) type Linker = fn(&Path, &Path) -> std::io::Result<()>;
+
+/// Make `link` lead to the executable this test process runs from. A
+/// symbolic link is tried first. Windows makes one only with Developer Mode
+/// or the privilege for it, so a hard link follows, which needs the same
+/// volume, and a copy comes last. The answer says which it was, for a test
+/// that needs the same file to skip itself when it was a copy.
+pub(crate) fn link_to_this_program(link: &Path) -> Made {
     let exe = std::env::current_exe().unwrap();
     #[cfg(unix)]
-    std::os::unix::fs::symlink(&exe, link).unwrap();
+    let symlink: Linker = |target, link| std::os::unix::fs::symlink(target, link);
     #[cfg(windows)]
-    std::os::windows::fs::symlink_file(&exe, link).unwrap();
+    let symlink: Linker = |target, link| std::os::windows::fs::symlink_file(target, link);
+    link_with(
+        &exe,
+        link,
+        [symlink, |target, link| fs::hard_link(target, link)],
+    )
+}
+
+/// [`link_to_this_program`] with the two ways of linking handed in, so that a
+/// test can make the first ones fail.
+pub(crate) fn link_with(target: &Path, link: &Path, linkers: [Linker; 2]) -> Made {
+    let [symlink, hard_link] = linkers;
+    if symlink(target, link).is_ok() {
+        return Made::Symlink;
+    }
+    if hard_link(target, link).is_ok() {
+        return Made::HardLink;
+    }
+    fs::copy(target, link).unwrap();
+    Made::Copy
 }
 
 /// Give a file the execute bits a lookup on `PATH` asks for.

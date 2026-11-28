@@ -104,6 +104,25 @@ pub fn path_note() -> &'static str {
     }
 }
 
+/// How a file that stands for the binary on `PATH` was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Made {
+    /// A symbolic link to the binary.
+    Symlink,
+    /// A hard link: the same file under a second name.
+    HardLink,
+    /// A copy: another file with the same bytes.
+    Copy,
+}
+
+impl Made {
+    /// Whether the file is the binary itself, which is what the check that
+    /// `PATH` leads to this program looks for.
+    pub fn is_the_binary(self) -> bool {
+        self != Made::Copy
+    }
+}
+
 /// The clients, as the tests speak to their hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Client {
@@ -473,8 +492,12 @@ impl Bench {
     }
 
     /// Make `PATH` find this binary under the bare name `tokendealer`, as it
-    /// does on a machine that has installed it.
-    pub fn put_binary_on_path(&self) {
+    /// does on a machine that has installed it, and say how: a symbolic link
+    /// where the system allows one, else a hard link, else a copy. Windows
+    /// makes a symbolic link only with Developer Mode or the privilege for
+    /// it. A copy is another file, so a test that needs `PATH` to lead to
+    /// this very file has to skip itself when [`Made::Copy`] comes back.
+    pub fn put_binary_on_path(&self) -> Made {
         let name = if cfg!(windows) {
             "tokendealer.exe"
         } else {
@@ -482,9 +505,17 @@ impl Bench {
         };
         let link = self.bin().join(name);
         #[cfg(unix)]
-        std::os::unix::fs::symlink(binary(), link).unwrap();
+        let symlink = std::os::unix::fs::symlink::<&Path, &Path>;
         #[cfg(windows)]
-        std::os::windows::fs::symlink_file(binary(), link).unwrap();
+        let symlink = std::os::windows::fs::symlink_file::<&Path, &Path>;
+        if symlink(&binary(), &link).is_ok() {
+            return Made::Symlink;
+        }
+        if fs::hard_link(binary(), &link).is_ok() {
+            return Made::HardLink;
+        }
+        fs::copy(binary(), &link).unwrap();
+        Made::Copy
     }
 
     /// Put a stand-in client on `PATH`: a shell script of this name with

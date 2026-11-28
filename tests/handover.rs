@@ -31,14 +31,21 @@ fn handover_bench() -> Bench {
 }
 
 /// A bench in handover mode whose commands can name the program the way
-/// [`command_word`] says. On Windows a path is never a plain word, so there
-/// `PATH` has to lead to the binary for a hand-over to be allowed at all.
-fn handover_bench_that_can_hand_over() -> Bench {
+/// [`command_word`] says. Where that is the bare `tokendealer`, which is
+/// when the path of the binary is no plain word (it holds a space, or on
+/// Windows a backslash), `PATH` has to lead to the binary for a hand-over to
+/// be allowed at all.
+///
+/// `None`, with the reason printed, when `PATH` could be made to lead to a
+/// copy of the binary only: a copy is another file, and the check that the
+/// word is this program would refuse it.
+fn handover_bench_that_can_hand_over() -> Option<Bench> {
     let bench = handover_bench();
-    if cfg!(windows) {
-        bench.put_binary_on_path();
+    if command_word() == "tokendealer" && !bench.put_binary_on_path().is_the_binary() {
+        eprintln!("skipped: no symbolic or hard link to the binary could be made, only a copy");
+        return None;
     }
-    bench
+    Some(bench)
 }
 
 /// A directory in which the session of `client` runs on a pot its profile
@@ -233,7 +240,9 @@ fn a_refusal_names_the_pots_the_work_may_go_to_and_the_command() {
 #[test]
 fn every_client_may_hand_the_task_over() {
     for client in Client::ALL {
-        let bench = handover_bench_that_can_hand_over();
+        let Some(bench) = handover_bench_that_can_hand_over() else {
+            return;
+        };
         let cwd = outside(&bench, client);
         let command = format!("{} run -- 'summarise the open TODOs'", command_word());
         let ran = tool_call(&bench, client, &cwd, client.shell_tool(), Some(&command));
@@ -245,7 +254,10 @@ fn every_client_may_hand_the_task_over() {
 fn the_bare_name_of_the_program_hands_over_when_path_leads_to_it() {
     for client in Client::ALL {
         let bench = handover_bench();
-        bench.put_binary_on_path();
+        if !bench.put_binary_on_path().is_the_binary() {
+            eprintln!("skipped: only a copy of the binary could be put on PATH");
+            return;
+        }
         let cwd = outside(&bench, client);
         let ran = tool_call(
             &bench,
@@ -302,8 +314,13 @@ fn a_command_on_a_tool_that_is_not_the_shell_tool_is_refused_for_every_client() 
     // A write tool with an extra `command` member would still write.
     let program = command_word();
     for client in Client::ALL {
-        let bench = handover_bench_that_can_hand_over();
+        let Some(bench) = handover_bench_that_can_hand_over() else {
+            return;
+        };
         let cwd = outside(&bench, client);
+        // `PATH` leads to the program here, so the text has no note about it.
+        let reason = handover_reason(client);
+        let reason = reason.strip_suffix(path_note()).unwrap_or(&reason);
         let command = format!("{program} status");
         let other_clients = Client::ALL
             .into_iter()
@@ -315,7 +332,7 @@ fn a_command_on_a_tool_that_is_not_the_shell_tool_is_refused_for_every_client() 
             .filter(|name| *name != client.shell_tool());
         for name in names {
             let ran = tool_call(&bench, client, &cwd, name, Some(&command));
-            assert_refused(client, &ran, &handover_reason(client));
+            assert_refused(client, &ran, reason);
         }
         assert_allowed(&tool_call(
             &bench,
@@ -352,7 +369,9 @@ fn the_default_tools_are_the_two_harmless_ones() {
 
 #[test]
 fn copilot_arguments_as_an_object_are_read_too() {
-    let bench = handover_bench_that_can_hand_over();
+    let Some(bench) = handover_bench_that_can_hand_over() else {
+        return;
+    };
     let cwd = outside(&bench, Client::Copilot);
     let ran = bench.hook(
         Client::Copilot,

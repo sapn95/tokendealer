@@ -185,6 +185,9 @@ fn the_list_of_tools_is_the_one_the_settings_give() {
 fn an_empty_list_of_tools_allows_none_and_still_allows_the_handover() {
     let settings = format!("{SETTINGS}\nhandover_tools = []");
     let machine = machine_with(&settings);
+    if machine.lacks_the_program_on_path() {
+        return;
+    }
     assert!(!allowed(&machine, &tool_call(&machine, "TodoWrite", None)));
     assert!(allowed(
         &machine,
@@ -208,6 +211,9 @@ const HANDOVERS: [&str; 9] = [
 #[test]
 fn a_command_that_only_runs_allowed_command_is_allowed() {
     let machine = machine_with(SETTINGS);
+    if machine.lacks_the_program_on_path() {
+        return;
+    }
     for command in HANDOVERS {
         assert!(
             allowed(&machine, &shell_call(&machine, command)),
@@ -219,6 +225,9 @@ fn a_command_that_only_runs_allowed_command_is_allowed() {
 #[test]
 fn only_the_shell_tools_of_the_client_may_carry_the_handover_command() {
     let machine = machine_with(SETTINGS);
+    if machine.lacks_the_program_on_path() {
+        return;
+    }
     for name in ["Bash", "PowerShell"] {
         let call = tool_call(&machine, name, Some("tokendealer run -- go"));
         assert!(allowed(&machine, &call), "{name:?}");
@@ -361,6 +370,9 @@ const REFUSED_COMMANDS: [&str; 26] = [
 #[test]
 fn the_commands_of_the_list_run_in_a_session_outside_its_profile() {
     let machine = machine_with(SETTINGS);
+    if machine.lacks_the_program_on_path() {
+        return;
+    }
     for command in ALLOWED_COMMANDS {
         let call = shell_call(&machine, command);
         assert!(allowed(&machine, &call), "{command:?}");
@@ -410,6 +422,9 @@ fn runs_with_program(machine: &Machine, program: &'static str, command: &str) ->
 #[test]
 fn a_plain_word_the_hooks_name_the_program_by_is_this_program_too() {
     let machine = machine_with(SETTINGS);
+    if machine.lacks_the_program_on_path() {
+        return;
+    }
     let link = machine.dir("spelled-out").join("tokendealer");
     link_to_this_program(&link);
     let by_path: &'static str = Box::leak(link.to_string_lossy().into_owned().into_boxed_str());
@@ -429,6 +444,9 @@ fn a_plain_word_the_hooks_name_the_program_by_is_this_program_too() {
 #[test]
 fn a_path_word_that_leads_to_another_file_adds_no_name() {
     let machine = machine_with(SETTINGS);
+    if machine.lacks_the_program_on_path() {
+        return;
+    }
     let other = machine.dir("other-build").join("tokendealer");
     std::fs::write(&other, "").unwrap();
     let word: &'static str = Box::leak(other.to_string_lossy().into_owned().into_boxed_str());
@@ -439,6 +457,9 @@ fn a_path_word_that_leads_to_another_file_adds_no_name() {
 #[test]
 fn the_bare_word_counts_only_when_path_leads_to_this_program() {
     let mut machine = machine_with(SETTINGS);
+    if machine.lacks_the_program_on_path() {
+        return;
+    }
     assert!(runs_with_program(
         &machine,
         "tokendealer",
@@ -484,6 +505,9 @@ fn the_bare_word_counts_only_when_path_leads_to_this_program() {
 #[test]
 fn a_program_word_that_the_grammar_refuses_adds_no_name() {
     let machine = machine_with(SETTINGS);
+    if machine.lacks_the_program_on_path() {
+        return;
+    }
     for program in [
         "$(echo evil)",
         "'/opt/example tools/tokendealer'",

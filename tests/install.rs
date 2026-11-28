@@ -867,3 +867,23 @@ fn a_td_command_of_another_author_is_left_alone_and_the_hooks_go_in() {
         assert_eq!(fs::read_to_string(&file).unwrap(), foreign);
     }
 }
+
+#[test]
+fn a_td_command_file_that_cannot_be_read_as_text_does_not_stop_the_hooks() {
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        let file = command_file(&bench, client);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, [0xff, 0xfe, 0x00, 0x41]).unwrap();
+        let applied = install(&bench, client, &["--apply"]);
+        assert!(hook_file(&bench, client).exists(), "{applied:?}");
+        assert!(
+            applied
+                .out
+                .contains("a /td command of another author; left alone"),
+            "{applied:?}"
+        );
+        install(&bench, client, &["--remove", "--apply"]);
+        assert_eq!(fs::read(&file).unwrap(), [0xff, 0xfe, 0x00, 0x41]);
+    }
+}

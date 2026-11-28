@@ -2,7 +2,8 @@
 
 tokendealer is a single program, `tokendealer`. This page lists every way to
 get it and how a new release reaches each one. To wire it into a coding
-assistant afterwards, see [clients.md](clients.md).
+assistant afterwards, run `tokendealer setup` (see [Setting up](#setting-up))
+or read [clients.md](clients.md).
 
 ## Commands
 
@@ -83,8 +84,61 @@ it is set up in the repository:
 Started by hand, the workflow builds and attests the same archives and
 publishes nothing. That is how to try it before a tag.
 
+## Setting up
+
+After the install, run:
+
+```sh
+tokendealer setup
+```
+
+It looks at this machine first, without a network. For each client it knows
+it checks whether the program is on `PATH`, asks the program for its version,
+lists the directories the client keeps its files in (the default one, and
+others it can read, such as `~/.copilot-work`), says whether tokendealer's
+hooks are in them, and names the accounts the files already show as signed in.
+It also reads the git remotes of the repositories in one directory you name,
+by default the parent of the current directory, and groups them by host and
+owner. Only repositories below that directory are read, and credentials in a
+remote are dropped.
+
+Then it asks, with the default in brackets. Enter takes the default.
+
+1. The profiles, `work` and `private` unless you name others.
+2. Which of the remote groups belong to which profile. Nothing is assigned
+   unless you say so.
+3. For each client directory: whether to set up a pot, its name, which
+   profiles may use it, flat or metered, its priority, a monthly limit where
+   the client needs one, and the account it must be signed in as.
+4. What a hook does when no rule names a profile (`unknown_profile`) and when
+   a session runs on the wrong pot (`on_mismatch`).
+
+You see the file before anything is written. It is written with comments, in
+the form of [`examples/config.toml`](https://github.com/sapn95/tokendealer/blob/main/examples/config.toml),
+and read back with the same loader `config check` uses, so a file that does
+not pass is never written. On Unix it is readable by you alone.
+
+A configuration that is already there is not replaced silently. Setup shows
+the difference and asks, and the old file is kept next to it as
+`config.toml.tokendealer-backup-<unix time>`.
+
+Afterwards it offers to install the hooks of each client that has a pot, the
+same step as `tokendealer install <client> --apply`, and ends with the
+summary of `tokendealer doctor`.
+
+| Option | Effect |
+| --- | --- |
+| `--yes` | Take every default and ask nothing, so no terminal is needed. Refuses to replace a configuration unless `--force` is also given. |
+| `--dry-run` | Print the file and what would change, and write nothing. |
+| `--force` | Replace an existing configuration without asking. The backup is still made. |
+| `--scan <dir>` | The directory to read git remotes from. |
+
+A pot is left out, with the reason, when the configuration loader would refuse
+it. The usual case is a Copilot directory with no sign-in while there is more
+than one profile: sign in with the client and run `setup` again.
+
 ## Next
 
-Write a configuration and wire up a client: see
-[configuration.md](configuration.md) and [clients.md](clients.md). To remove
-the program again, see [uninstall.md](uninstall.md).
+For every key the file can hold, see [configuration.md](configuration.md). For
+what each client supports, see [clients.md](clients.md). To remove the program
+again, see [uninstall.md](uninstall.md).

@@ -1,0 +1,121 @@
+//! Putting the configuration in place.
+//!
+//! A configuration that is there is somebody's work, so it is never written
+//! over silently: what would change is shown, the person is asked, and a
+//! backup is kept next to it, named as `install` names its backups.
+
+use std::io;
+use std::path::Path;
+
+use super::ask::{Ask, confirm};
+use crate::clients::FilePlan;
+use crate::error::{Error, Result};
+use crate::install::{self, Outcome};
+use crate::time::Unix;
+
+/// What the plan says the file is for.
+const PURPOSE: &str = "the tokendealer configuration";
+
+/// What to do about the file that is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    /// Write the new configuration.
+    Write,
+    /// Leave the file as it is.
+    Keep,
+}
+
+/// The plan for writing `text` as the configuration at `file`: what the file
+/// holds now, which is `None` for a file that is not there, and what it is to
+/// hold. The previous content is backed up when it is replaced.
+pub fn plan(file: &Path, text: &str) -> Result<FilePlan> {
+    Ok(FilePlan {
+        path: file.to_path_buf(),
+        content: text.to_string(),
+        what: PURPOSE.to_string(),
+        before: install::read_text(file)?,
+        backup: true,
+    })
+}
+
+/// Decide whether `plan` may be carried out.
+///
+/// A file that is not there is written. One that already holds the text is
+/// left alone and said so. Otherwise what would change is shown and:
+/// `force` replaces it, `yes` (nobody to ask) refuses with a
+/// [`Error::Policy`] that names `--force`, and a person is asked, the answer
+/// being no unless they say yes.
+pub fn decide(ask: &mut dyn Ask, plan: &FilePlan, yes: bool, force: bool) -> Result<Decision> {
+    let path = plan.path.display();
+    let Some(before) = plan.before.as_deref() else {
+        return Ok(Decision::Write);
+    };
+    if before == plan.content {
+        ask.say(&format!(
+            "{path} already holds exactly this; nothing to write."
+        ));
+        return Ok(Decision::Keep);
+    }
+    ask.say(&format!(
+        "A configuration is there already.\n{}",
+        install::preview(plan)
+    ));
+    if force {
+        return Ok(Decision::Write);
+    }
+    if yes {
+        return Err(Error::Policy(format!(
+            "{path} is there already and is not written over without being asked; run again \
+             with --force to replace it, which keeps a backup, or without --yes to be asked"
+        )));
+    }
+    let replace = confirm(ask, "Replace it? The old file is kept as a backup", false);
+    Ok(if replace {
+        Decision::Write
+    } else {
+        Decision::Keep
+    })
+}
+
+/// Carry out `plan`. A new file is created for its owner only, in a
+/// directory made for its owner only, and one that appeared in the meantime
+/// is not written over. A file that is replaced is backed up first and ends
+/// with the same owner-only mode.
+pub fn write(plan: &FilePlan, now: Unix) -> Result<Outcome> {
+    if plan.before.is_some() {
+        let outcome = install::apply(plan, now)?;
+        restrict(&plan.path)?;
+        return Ok(outcome);
+    }
+    if let Some(dir) = plan.path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        install::create_private_dirs(dir).map_err(|source| Error::io(dir, source))?;
+    }
+    match install::write_new_private(&plan.path, &plan.content) {
+        Ok(()) => Ok(Outcome {
+            path: plan.path.clone(),
+            changed: true,
+            backup: None,
+        }),
+        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
+            Err(Error::Config(format!(
+                "{} appeared while setup was asking; nothing was written, run it again",
+                plan.path.display()
+            )))
+        }
+        Err(source) => Err(Error::io(&plan.path, source)),
+    }
+}
+
+/// Make the file readable and writable by its owner only, on Unix.
+#[cfg(unix)]
+fn restrict(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        .map_err(|source| Error::io(path, source))
+}
+
+/// Windows has no such mode; the file keeps the access rules of its directory.
+#[cfg(not(unix))]
+fn restrict(_path: &Path) -> Result<()> {
+    Ok(())
+}

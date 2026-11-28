@@ -12,6 +12,7 @@ mod models;
 mod profile;
 mod refresh;
 mod scene;
+mod setup;
 mod status;
 mod statusline;
 mod support;

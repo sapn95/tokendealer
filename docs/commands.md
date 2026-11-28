@@ -16,6 +16,7 @@ command-line program.
 | `tokendealer refresh [<pot>...]` | Ask the clients themselves how much is used |
 | `tokendealer models [<pot>...] [--json]` | The models each pot's client offers, for `run --model` |
 | `tokendealer install <client> [--apply] [--remove]` | Show the hook files a client needs, write or remove them |
+| `tokendealer setup [--yes] [--dry-run] [--force] [--scan <dir>]` | Find the clients on this machine, ask a few questions, write the configuration, offer the hook install and end with the `doctor` summary |
 | `tokendealer doctor` | Check configuration, state, clients and hook files; exits 1 when a check fails. A line that starts with `--` is a note and fails nothing |
 | `tokendealer config path\|example\|init\|check` | Work with the configuration file |
 | `tokendealer hook <client> [<event>]` | Started by a client's hook |
@@ -33,6 +34,7 @@ The options of the subcommands:
 | `run` | `--profile`, `--pot`, `--mode read\|write\|full`, `--timeout <seconds>`, `--dry-run`, `--model` (needs `--pot`) |
 | `models`, `refresh` | pot ids; all pots when left out. `models` also takes `--json` |
 | `install <client>` | `--apply`, `--remove` |
+| `setup` | `--yes` (ask nothing, take every default), `--dry-run` (write nothing), `--force` (replace a configuration, keeping a backup), `--scan <dir>` (where to read git remotes from) |
 | `statusline` | `--chain-b64 <command>`, which `install` writes |
 
 The clients are `claude-code`, `kiro` and `copilot`. `hook` and `statusline`
@@ -55,6 +57,10 @@ with 1. Otherwise:
 | 4 | the configuration is missing or invalid |
 | 5 | a client is missing or failed |
 | 124 | `run`: the task ran out of time |
+
+`setup` exits with 3 when a configuration is there and `--yes` was given
+without `--force`, with 2 when it is started without a terminal and without
+`--yes`, and with 1 when a hook install or a `doctor` check at its end failed.
 
 `run` passes the client's exit code through, so 1 to 5 and 124 can come from
 the client as well as from tokendealer. Only a line on standard error that

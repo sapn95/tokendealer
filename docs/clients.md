@@ -64,9 +64,9 @@ conversation. For the Kiro IDE this has not been measured.
 | --- | --- | --- | --- | --- |
 | Claude Code, in a terminal | 2.1.332, for the hand-over | `settings.json`: session start, prompt and tool call. A prompt can be refused. | Its status line JSON, for subscription accounts: the client's own count of the 5h and 7d windows | `claude -p`. Read mode was run and had no shell tool and no tool that writes files. |
 | Claude Code, in the desktop app's code sessions | not recorded | not verified | not verified | `claude -p`, the same program |
-| Kiro IDE | not recorded for the IDE | `hooks/tokendealer.json`: session start, prompt and tool call. A prompt cannot be refused, a tool call can. | The session logs it shares with `kiro-cli` | goes through `kiro-cli` |
+| Kiro IDE | not recorded for the IDE | `hooks/tokendealer.json`: session start, prompt and tool call. A prompt cannot be refused, a tool call can. Copilot denies a tool call whose hook fails, so the tool hook ends with `|| true` (bash) or `; exit 0` (PowerShell) and a missing program stops no tool. | The session logs it shares with `kiro-cli` | goes through `kiro-cli` |
 | `kiro-cli` | 3.6.2 | The same file. Hooks fire on the v3 engine only. A hand-over runs on v2, which runs no hooks. | The session logs, as an estimate. `refresh` runs `kiro-cli chat --v2 --no-interactive /usage`, which is the client's own count. | `kiro-cli chat --agent-engine v2 --no-interactive` |
-| GitHub Copilot CLI | 1.0.117 | `hooks/tokendealer.json`, written for `bash` and `powershell`: prompt and tool call. A prompt cannot be refused, a tool call can. | The event logs of its sessions, always an estimate | `copilot`. This command line has not yet been run against the real client. |
+| GitHub Copilot CLI | 1.0.117 | `hooks/tokendealer.json`, written for `bash` and `powershell`: prompt and tool call. A prompt cannot be refused, a tool call can. Copilot denies a tool call whose hook fails, so the tool hook ends with `|| true` (bash) or `; exit 0` (PowerShell) and a missing program stops no tool. | The event logs of its sessions, always an estimate | `copilot`. This command line has not yet been run against the real client. |
 
 The code treats Claude Code in a terminal and inside the desktop app as one
 client, `claude-code`. It records no measurement of its own for the desktop

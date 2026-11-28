@@ -40,12 +40,24 @@ const HOOK_EVENTS: [&str; 2] = [PROMPT_SUBMITTED, PRE_TOOL_USE];
 /// both shells. Both are always written, whatever system this runs on: the
 /// client runs `bash` on macOS and Linux and `powershell` on Windows, and a
 /// file that has both is right on each of them.
+///
+/// The tool hook ends with exit code 0 whatever the program did. The client
+/// denies a tool call whose hook fails, so a missing or broken `tokendealer`
+/// would otherwise stop every tool of every session; the hook fails open, as
+/// every other hook does, and a refusal travels in its answer, not its exit
+/// code.
 fn hook_entry(exe: &Path, event: &str) -> Result<Value> {
     let command = |shell| install::hook_command(exe, shell, ClientKind::Copilot, Some(event));
+    let (bash, powershell) = (command(Shell::Posix)?, command(Shell::PowerShell)?);
+    let (bash, powershell) = if event == PRE_TOOL_USE {
+        (format!("{bash} || true"), format!("{powershell}; exit 0"))
+    } else {
+        (bash, powershell)
+    };
     Ok(json!({
         "type": "command",
-        "bash": command(Shell::Posix)?,
-        "powershell": command(Shell::PowerShell)?,
+        "bash": bash,
+        "powershell": powershell,
         "timeoutSec": HOOK_TIMEOUT_SECS,
     }))
 }

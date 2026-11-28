@@ -68,10 +68,11 @@ pub fn remotes(dir: &Path, home: &Path) -> Vec<String> {
 /// Empty when `root` is not the top of a working tree, or is one that
 /// [`remotes`] would pass over for its owner.
 pub fn remotes_at(root: &Path, home: &Path) -> Vec<String> {
-    if !is_root(root, Owner::of(home)) {
+    let owner = Owner::of(home);
+    if !is_root(root, owner) {
         return Vec::new();
     }
-    let urls = config_text(root).map(|config| remote_urls(&config));
+    let urls = config_text(root, owner).map(|config| remote_urls(&config));
     let unique: BTreeSet<String> = urls
         .into_iter()
         .flatten()

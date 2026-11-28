@@ -183,11 +183,19 @@ fn a_prompt_is_never_refused_in_handover_mode() {
         let bench = handover_bench();
         let cwd = outside(&bench, client);
         let ran = bench.hook(client, Event::Prompt, &cwd, "Example prompt");
-        assert!(
-            !ran.out.contains("\"decision\":\"block\""),
-            "{client:?}: {ran:?}"
-        );
-        assert_eq!(ran.code, 0, "{client:?}");
+        assert_eq!(ran.code, 0, "{client:?}: {ran:?}");
+        assert_eq!(ran.err, "", "{client:?}: {ran:?}");
+        // Kiro answers a prompt in plain text; the others in JSON, whose
+        // decision field is what would refuse the prompt.
+        if client != Client::Kiro {
+            let answer = ran.json();
+            assert_ne!(answer["decision"], json!("block"), "{client:?}: {ran:?}");
+            assert_ne!(
+                answer["hookSpecificOutput"]["permissionDecision"],
+                json!("deny"),
+                "{client:?}: {ran:?}"
+            );
+        }
     }
 }
 
@@ -223,12 +231,23 @@ fn every_client_may_hand_the_task_over() {
 }
 
 #[test]
-fn the_bare_name_of_the_program_hands_over_as_well() {
+fn the_bare_name_of_the_program_hands_over_when_path_leads_to_it() {
+    for client in Client::ALL {
+        let bench = handover_bench();
+        bench.put_binary_on_path();
+        let cwd = outside(&bench, client);
+        let ran = tool_call(&bench, client, &cwd, "shell", Some("tokendealer run -- go"));
+        assert_allowed(&ran);
+    }
+}
+
+#[test]
+fn the_bare_name_is_refused_while_path_does_not_lead_to_this_program() {
     for client in Client::ALL {
         let bench = handover_bench();
         let cwd = outside(&bench, client);
         let ran = tool_call(&bench, client, &cwd, "shell", Some("tokendealer run -- go"));
-        assert_allowed(&ran);
+        assert_refused(client, &ran, &handover_reason(client));
     }
 }
 
@@ -357,15 +376,27 @@ fn every_client_installs_a_tool_hook_in_handover_mode() {
 #[test]
 fn doctor_finds_the_hooks_in_place_after_an_install_in_handover_mode() {
     let bench = handover_bench();
+    // Every client is installed and signed in, so that nothing but the hooks
+    // is left for `doctor` to find fault with.
+    for program in ["claude", "kiro-cli", "copilot"] {
+        bench.installed(program);
+    }
+    fs::create_dir_all(bench.home().join(".copilot")).unwrap();
+    fs::write(
+        bench.home().join(".copilot/config.json"),
+        "{\"login\": \"example-user\"}",
+    )
+    .unwrap();
     for client in Client::ALL {
         let ran = bench.call(&["install", client.name(), "--apply"]).run();
         assert_eq!(ran.code, 0, "{ran:?}");
     }
     let doctor = bench.call(&["doctor"]).run();
-    assert!(
-        doctor.out.contains(": hooks are in place in "),
-        "{doctor:?}"
-    );
+    assert_eq!(doctor.code, 0, "{doctor:?}");
+    for client in Client::ALL {
+        let line = format!("{}: hooks are in place in ", client.name());
+        assert!(doctor.out.contains(&line), "{client:?}: {doctor:?}");
+    }
     assert!(
         !doctor.out.contains("is not what install would write"),
         "{doctor:?}"

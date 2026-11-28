@@ -67,12 +67,7 @@ pub(super) fn program_from(
     }
 }
 
-/// Whether two paths lead to the same file once every symbolic link is
-/// followed. A path that cannot be followed is the same as nothing.
-pub(super) fn same_file(one: &Path, other: &Path) -> bool {
-    let real = |path: &Path| std::fs::canonicalize(path).ok();
-    real(one).zip(real(other)).is_some_and(|(a, b)| a == b)
-}
+pub(super) use crate::paths::same_file;
 
 /// What a command knows of this machine before it reads the configuration.
 /// A [`World`] is made of this, a configuration and the store; a test builds

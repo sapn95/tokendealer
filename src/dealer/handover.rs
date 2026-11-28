@@ -1,6 +1,8 @@
 //! `on_mismatch = "handover"`: a session on the wrong pot is told on every
 //! prompt, and may do nothing but hand its work over.
 
+use std::path::Path;
+
 use super::World;
 use super::hook::{Notes, Scene};
 use super::outside::{allowed_pots, is_outside, outside_text};
@@ -9,6 +11,8 @@ use super::text::{block, said};
 use crate::cli;
 use crate::clients::{Decision, EventKind, Tool};
 use crate::commandline;
+use crate::paths;
+use crate::process;
 use crate::profile::Resolved;
 
 /// The name this program is called by when `PATH` finds it.
@@ -100,8 +104,9 @@ fn allows(world: &World, tool: Option<&Tool>) -> bool {
 
 /// Whether `command` is one program call, with nothing of the shell in it,
 /// that program is this one, and the words after it are a command a session
-/// outside its profile may run ([`cli::handover_may_run`]): `tokendealer` as `PATH` finds it, the word
-/// the hooks name this program by, or the path this process runs from. The
+/// outside its profile may run ([`cli::handover_may_run`]): `tokendealer`
+/// when the `PATH` of the session leads to this very file, the word the hooks
+/// name this program by, or the path this process runs from. The
 /// words are read by [`commandline::plain_words`], a grammar that both POSIX
 /// shells and PowerShell read the same way. It refuses whatever could start a
 /// second command, and a program word that is quoted or holds a character
@@ -130,17 +135,45 @@ pub(super) fn command_word<'a>(world: &World<'a>) -> Option<&'a str> {
     }
 }
 
-/// The words a command may start with to run this program.
+/// Whether the bare word `tokendealer`, looked up on the `PATH` of this
+/// session, leads to the file this process runs from, compared by canonical
+/// path. Another file of that name on `PATH` is another build, and a word
+/// that finds nothing starts nothing.
+fn bare_word_is_this_program(world: &World) -> bool {
+    let (Some(found), Ok(exe)) = (
+        process::find_program(PROGRAM, world.env),
+        std::env::current_exe(),
+    ) else {
+        return false;
+    };
+    paths::same_file(&found, &exe)
+}
+
+/// The words a command may start with to run this program. The bare word
+/// counts only when `PATH` leads to this very file
+/// ([`bare_word_is_this_program`]); otherwise only the spelled-out forms do,
+/// the word the hooks use when it is a plain path and the path this process
+/// runs from.
 fn program_names(world: &World) -> Vec<String> {
-    let mut names = vec![PROGRAM.to_string()];
-    if cfg!(windows) {
-        names.push(format!("{PROGRAM}.exe"));
+    let mut names = Vec::new();
+    if bare_word_is_this_program(world) {
+        names.push(PROGRAM.to_string());
+        if cfg!(windows) {
+            names.push(format!("{PROGRAM}.exe"));
+        }
     }
     // The word the hooks use counts when it is one plain word.
+    let exe = std::env::current_exe().ok();
     if let Some(word) = command_word(world).filter(|word| *word != PROGRAM) {
-        names.push(word.to_string());
+        // A path counts only when it leads to this very file.
+        if exe
+            .as_deref()
+            .is_some_and(|exe| paths::same_file(Path::new(word), exe))
+        {
+            names.push(word.to_string());
+        }
     }
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(exe) = exe {
         names.push(exe.to_string_lossy().into_owned());
     }
     names

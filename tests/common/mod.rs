@@ -460,6 +460,21 @@ impl Bench {
             .dir(cwd)
     }
 
+    /// Make `PATH` find this binary under the bare name `tokendealer`, as it
+    /// does on a machine that has installed it.
+    pub fn put_binary_on_path(&self) {
+        let name = if cfg!(windows) {
+            "tokendealer.exe"
+        } else {
+            "tokendealer"
+        };
+        let link = self.bin().join(name);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(binary(), link).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(binary(), link).unwrap();
+    }
+
     /// Put a stand-in client on `PATH`: a shell script of this name with
     /// this body.
     #[cfg(unix)]

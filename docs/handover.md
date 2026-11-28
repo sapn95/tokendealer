@@ -61,9 +61,13 @@ hand the work over. `handover` sits between the two:
   the work may go to and the command to use, unless the call is allowed.
 - A call is allowed when its tool is in `settings.handover_tools`, or when it
   is a shell call whose command line does nothing but run this program: its
-  first word is `tokendealer`, the word the hooks name the program by, or the
-  path this program runs from, the line passes the grammar below, and the
-  command is on the list of commands further down.
+  first word is the path this program runs from, the word the hooks name the
+  program by when it leads to this program, or the bare `tokendealer`, the line
+  passes the grammar below, and the command is on the list of commands further
+  down. The bare word counts only when looking `tokendealer` up on the `PATH`
+  of the session finds this same file, compared by canonical path. Another
+  file of that name on `PATH` is another build, and then only the spelled-out
+  forms count.
 
 Whether a call is a shell call depends on its input having a `command` that
 is text, not on the tool's name, so it works the same for Claude Code, Kiro
@@ -82,12 +86,14 @@ things:
   of the typographic single quotes U+2018 to U+201B, and no control
   character except a line feed and a tab, so a task of several lines works.
   The closing quote must be followed by a space, a tab or the end of the
-  command.
+  command. A quoted word that is exactly `--%` is refused too, because
+  PowerShell acts on it even in quotes.
 
 Double quotes are not accepted at all. The first word is the program and may
 not be quoted: in PowerShell a quoted first word is a string, not a command.
-It is `tokendealer`, the word the hooks name the program by, or the path this
-program runs from, when that path holds plain characters only.
+It is the path this program runs from or the word the hooks name the program
+by, when that holds plain characters only, or the bare `tokendealer` when
+`PATH` leads to this program.
 
 ## Which commands a session may run
 
@@ -179,7 +185,11 @@ The mode says how much the task may do, and the default is `read`:
 `settings.max_mode` is `read` unless you raise it, and `run` refuses a higher
 `--mode`, so the third command above needs `max_mode = "write"`. A
 [project file](configuration.md#a-project-file) can lower `max_mode` for its
-tree and never raise it. `run` reads the file of the task's directory, and a
+tree and never raise it. The limit of the session that hands a task over
+counts as well: when a session works in a tree whose project file lowers
+`max_mode`, it cannot hand a task to another directory with a higher mode, so
+the task gets the lower of the two limits. `run` reads the file of the task's
+directory, and a
 file that may be read and is not valid stops the task, and so does one of
 yours that cannot be opened, for example with mode 0200. The same holds for
 the directory the calling session works in, when that is another one, and for

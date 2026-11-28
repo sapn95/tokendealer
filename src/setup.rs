@@ -38,7 +38,7 @@ pub use discover::{
     report, tilde,
 };
 pub use flow::{DEFAULT_PROFILES, interview};
-pub use remotes::{MAX_GROUPS, RemoteGroup, scan};
+pub use remotes::{MAX_GROUPS, RemoteGroup, scan, scan_counting};
 pub use render::{check, render};
 pub use write::{Decision, decide, plan, write};
 

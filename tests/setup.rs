@@ -127,7 +127,12 @@ fn setup_with_yes_writes_the_file_and_the_hooks_and_ends_healthy() {
             .is_file()
     );
     assert!(ran.out.contains("Checking what is in place:"));
-    let doctor = bench.call(&["doctor"]).run();
+    // The same PATH as setup had, so a client installed on this machine
+    // cannot change what doctor finds.
+    let doctor = bench
+        .call(&["doctor"])
+        .env("PATH", &bench.bin().to_string_lossy())
+        .run();
     assert_eq!(doctor.code, 0, "{}", doctor.out);
 }
 

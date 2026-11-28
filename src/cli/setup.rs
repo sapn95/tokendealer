@@ -124,7 +124,13 @@ fn remote_groups(ask: &mut dyn Ask, scene: &Scene, args: &SetupArgs) -> Vec<Remo
         "Reading the remotes of the repositories below {}, and nothing else.",
         dir.display()
     ));
-    setup::scan(&dir, &scene.dirs.home)
+    let (groups, unreadable) = setup::scan_counting(&dir, &scene.dirs.home);
+    if unreadable > 0 {
+        ask.say(&format!(
+            "{unreadable} directories below it could not be read and were left out."
+        ));
+    }
+    groups
 }
 
 /// The directory `--scan` names, as it was given: a name that is not UTF-8

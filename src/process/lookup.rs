@@ -61,11 +61,33 @@ pub(super) fn candidates(name: &str, path: &str, pathext: &str, windows: bool) -
             Vec::new()
         };
     }
-    let separator = if windows { ';' } else { ':' };
-    path.split(separator)
+    path_entries(path, windows)
+        .iter()
         .filter(|dir| is_absolute(dir, windows))
         .flat_map(|dir| names.iter().map(move |name| join(dir, name, windows)))
         .collect()
+}
+
+/// The entries of a `PATH` value. Off Windows the colons split it. On Windows
+/// the semicolons split it, except inside double quotes, and the quotes are
+/// not part of an entry: `"C:\Program Files\Tools";C:\bin` is two entries,
+/// the way [`std::env::split_paths`] reads it there.
+fn path_entries(path: &str, windows: bool) -> Vec<String> {
+    if !windows {
+        return path.split(':').map(str::to_string).collect();
+    }
+    let mut entries = Vec::new();
+    let mut entry = String::new();
+    let mut quoted = false;
+    for c in path.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ';' if !quoted => entries.push(std::mem::take(&mut entry)),
+            _ => entry.push(c),
+        }
+    }
+    entries.push(entry);
+    entries
 }
 
 /// The file names that `name` can stand for. Only Windows has more than one:

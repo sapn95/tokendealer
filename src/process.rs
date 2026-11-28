@@ -56,7 +56,8 @@ pub const MAX_CAPTURE_BYTES: u64 = 1024 * 1024;
 /// it.
 ///
 /// A program that runs out of time is told to end (`kill -TERM <pid>` with
-/// the `kill` of `/bin` or else of `/usr/bin`; on Windows
+/// the `kill` of `/bin` or else of `/usr/bin` or else the one `/bin/sh` is
+/// built with; on Windows
 /// `%SystemRoot%\\System32\\taskkill.exe /T /F /PID <pid>`) and killed after
 /// [`KILL_GRACE_SECS`], or at once when there is no such helper, or it
 /// cannot be started or fails. On Unix that ends the program that was
@@ -150,7 +151,10 @@ impl Started {
     /// Wait for the program within `limits`, the time counted from its
     /// start, and return what it printed; see [`capture`]. When the program
     /// ended and something in its group still holds its output open, the
-    /// group is killed before the error is returned.
+    /// group is killed before the error is returned. That is for Unix: on
+    /// Windows `taskkill /T` has found the tree only while the program was
+    /// still running, and what a program that ended on its own left behind
+    /// is not reached; the error is returned all the same.
     fn finish(mut self, limits: Limits, env: Env) -> Result<String> {
         let left = Limits {
             time: limits.time.saturating_sub(self.started.elapsed()),

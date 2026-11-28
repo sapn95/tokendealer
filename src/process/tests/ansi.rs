@@ -61,3 +61,34 @@ fn a_colour_code_that_breaks_off_does_not_take_the_next_line_with_it() {
     assert_eq!(strip_ansi("\u{1b}[31\u{1b}[0mtext"), "text");
     assert_eq!(strip_ansi("text\u{1b}"), "text");
 }
+
+#[test]
+fn a_device_control_string_is_removed_up_to_its_end() {
+    // `ESC P` opens a string whose text is for the terminal. It is not a
+    // two-character escape that lets the rest through.
+    assert_eq!(strip_ansi("\u{1b}P1$r0m\u{1b}\\OK"), "OK");
+}
+
+#[test]
+fn the_other_control_strings_are_removed_up_to_their_end() {
+    for opener in ['X', '^', '_'] {
+        let text = format!("a\u{1b}{opener}hidden\u{1b}\\b");
+        assert_eq!(strip_ansi(&text), "ab", "{opener}");
+    }
+}
+
+#[test]
+fn a_bel_does_not_end_a_control_string() {
+    assert_eq!(strip_ansi("a\u{1b}Phid\u{7}den\u{1b}\\b"), "ab");
+}
+
+#[test]
+fn a_control_string_without_an_end_takes_the_rest_of_the_text() {
+    assert_eq!(strip_ansi("a\u{1b}_hidden for good"), "a");
+}
+
+#[test]
+fn a_letter_after_an_intermediate_character_is_a_final_character() {
+    // `ESC ( X` selects a character set; the `X` is not a string opener.
+    assert_eq!(strip_ansi("a\u{1b}(Xb\u{1b}(Pc"), "abc");
+}

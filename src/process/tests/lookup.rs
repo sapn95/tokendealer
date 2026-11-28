@@ -73,6 +73,27 @@ fn path_entries_are_split_at_the_separator_of_the_platform() {
 }
 
 #[test]
+fn on_windows_a_quoted_path_entry_loses_its_quotes_and_may_hold_a_semicolon() {
+    let path = r#""C:\Program Files\Tools";"D:\Odd;Dir";C:\Example"#;
+    assert_eq!(
+        candidates("example-tool.exe", path, PATHEXT, true),
+        [
+            r"C:\Program Files\Tools\example-tool.exe",
+            r"D:\Odd;Dir\example-tool.exe",
+            r"C:\Example\example-tool.exe",
+        ]
+    );
+}
+
+#[test]
+fn off_windows_a_quote_in_a_path_entry_is_an_ordinary_character() {
+    assert_eq!(
+        candidates("example-tool", r#"/opt/"a;b":/usr/bin"#, "", false),
+        [r#"/opt/"a;b"/example-tool"#, "/usr/bin/example-tool"]
+    );
+}
+
+#[test]
 fn off_windows_a_name_is_tried_as_it_is_whatever_pathext_says() {
     assert_eq!(
         candidates("example-tool", "/usr/bin", PATHEXT, false),

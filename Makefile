@@ -35,7 +35,7 @@ coverage:
 # Slow: mutates the code and expects a test to catch every change. CI runs it
 # weekly in .github/workflows/mutants.yml.
 mutants:
-	cargo mutants --locked
+	cargo mutants --cargo-arg=--locked
 
 # Rewrites the files rather than checking them. Never run in CI.
 format:

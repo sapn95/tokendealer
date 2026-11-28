@@ -95,7 +95,7 @@ tokendealer profile set private            # pin the current directory
 tokendealer profile set private --dir ~/scratch
 tokendealer profile unset --dir ~/scratch
 tokendealer profile set private --client claude-code --session "$CLAUDE_CODE_SESSION_ID"
-tokendealer profile unset --client claude-code --session <id>
+tokendealer profile unset --client claude-code --session "$CLAUDE_CODE_SESSION_ID"
 ```
 
 The last two lines are about one session. Inside a Claude Code chat

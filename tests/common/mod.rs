@@ -241,7 +241,7 @@ impl Call<'_> {
             // A coverage run tells the binary where to write its profile. Left
             // out, the profile lands in the bench's home and the tests that
             // count the files there see one too many.
-            .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|file| ("LLVM_PROFILE_FILE", file)))
+            .envs(profile_env())
             .envs(self.env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -260,6 +260,28 @@ impl Call<'_> {
         drop(stdin);
         ran(child)
     }
+}
+
+/// The variables a coverage run needs the binary to see. The profile pattern
+/// is made absolute, since the binary starts in another directory, and a `%t`
+/// in it needs the `TMPDIR` that `env_clear` took away.
+fn profile_env() -> Vec<(&'static str, OsString)> {
+    let Some(pattern) = std::env::var_os("LLVM_PROFILE_FILE") else {
+        return Vec::new();
+    };
+    let mut env = Vec::new();
+    if pattern.to_string_lossy().contains("%t")
+        && let Some(tmp) = std::env::var_os("TMPDIR")
+    {
+        env.push(("TMPDIR", tmp));
+    }
+    let path = PathBuf::from(&pattern);
+    let pattern = match std::env::current_dir() {
+        Ok(cwd) if path.is_relative() => cwd.join(path).into_os_string(),
+        _ => pattern,
+    };
+    env.push(("LLVM_PROFILE_FILE", pattern));
+    env
 }
 
 /// Wait for a started binary and collect what it left behind.

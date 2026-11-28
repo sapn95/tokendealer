@@ -17,9 +17,10 @@ budget), and a profile is a context that must not mix with another, such as
   directory and the event name from its payload and skips the prompt unread
   ([ADR 0006](adr/0006-the-text-of-a-prompt-is-never-stored.md)).
 - Hooks never stand in the way. Any error and any panic end in exit code
-  0, and a watchdog ends the hook after 1.5 seconds. A hook only refuses when
-  you configured `block` and the rule applies. It decides without the state
-  directory: where that cannot be read or made, a rule still gives the
+  0, and a watchdog ends the hook after 1.5 seconds. An answer that is being
+  written then gets up to 500 ms more, so the end is not exact. A hook only
+  refuses when you configured `block` and the rule applies. It decides
+  without the state directory: where that cannot be read or made, a rule still gives the
   profile, and without a rule `unknown_profile` applies, never the default
   profile. The status line shows the same: the profile of the rule, and `?`
   where no rule answers.

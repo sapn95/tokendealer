@@ -71,9 +71,9 @@ tokendealer install claude-code --apply   # write it
 ```
 
 The clients are `claude-code`, `kiro` and `copilot`. Kiro and Copilot each get
-a file of their own, `hooks/tokendealer.json`, in each directory a pot of that
-client names with `home`, or in the client's default directory (`~/.kiro`,
-`~/.copilot`) when no pot names one.
+a file of their own, `hooks/tokendealer.json`, in the directory of each pot of
+that client: its `home`, or the client's default directory (`~/.kiro`,
+`~/.copilot`) for a pot without one and when there is no pot.
 Claude Code gets two hook entries and a status line in its `settings.json`.
 Every client also gets the chat command `/td` in `skills/td/SKILL.md`; see
 [In a chat: /td](#in-a-chat-td). A

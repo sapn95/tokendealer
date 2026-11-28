@@ -402,9 +402,28 @@ pub(crate) fn normalize_on(path: &Path, windows: bool) -> String {
 #[cfg(test)]
 mod tests;
 
-/// Whether two paths lead to the same file once every symbolic link is
-/// followed. A path that cannot be followed is the same as nothing.
+/// Whether two paths lead to the same file. A path that cannot be looked up
+/// is the same as nothing, so it equals no other.
+///
+/// On Unix the files are the same when device and inode are, so two hard
+/// links to one file are the same file. Elsewhere the canonical paths are
+/// compared, once every symbolic link is followed.
 pub(crate) fn same_file(one: &Path, other: &Path) -> bool {
-    let real = |path: &Path| std::fs::canonicalize(path).ok();
-    real(one).zip(real(other)).is_some_and(|(a, b)| a == b)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let identity = |path: &Path| {
+            std::fs::metadata(path)
+                .ok()
+                .map(|meta| (meta.dev(), meta.ino()))
+        };
+        identity(one)
+            .zip(identity(other))
+            .is_some_and(|(a, b)| a == b)
+    }
+    #[cfg(not(unix))]
+    {
+        let real = |path: &Path| std::fs::canonicalize(path).ok();
+        real(one).zip(real(other)).is_some_and(|(a, b)| a == b)
+    }
 }

@@ -99,6 +99,21 @@ fn a_link_and_the_file_it_leads_to_are_the_same_file() {
     assert!(!same_file(&link, &dir.path().join("other")));
 }
 
+#[cfg(unix)]
+#[test]
+fn two_hard_links_to_one_file_are_the_same_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (one, two) = (dir.path().join("one"), dir.path().join("two"));
+    fs::write(&one, "same").unwrap();
+    fs::hard_link(&one, &two).unwrap();
+    // A copy has the same bytes and is another file.
+    let copy = dir.path().join("copy");
+    fs::copy(&one, &copy).unwrap();
+    assert!(same_file(&one, &two));
+    assert!(same_file(&two, &one));
+    assert!(!same_file(&one, &copy));
+}
+
 #[test]
 fn a_missing_configuration_file_is_told_from_one_that_does_not_parse() {
     let missing = Rig::new(None);

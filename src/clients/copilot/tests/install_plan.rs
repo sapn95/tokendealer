@@ -22,8 +22,8 @@ const HOOK_FILE_TEXT: &str = r#"{
     "preToolUse": [
       {
         "type": "command",
-        "bash": "/usr/local/bin/tokendealer hook copilot preToolUse",
-        "powershell": "/usr/local/bin/tokendealer hook copilot preToolUse",
+        "bash": "/usr/local/bin/tokendealer hook copilot preToolUse || true",
+        "powershell": "/usr/local/bin/tokendealer hook copilot preToolUse; exit 0",
         "timeoutSec": 5
       }
     ]
@@ -143,7 +143,9 @@ fn every_event_the_hook_file_names_is_read_back_as_that_event() {
     let file: Value = serde_json::from_str(&plans[0].content).unwrap();
     let kinds = [EventKind::PromptSubmit, EventKind::PreToolUse];
     for ((name, entries), kind) in file["hooks"].as_object().unwrap().iter().zip(kinds) {
+        // The tool hook ends in `|| true`, which the shell reads, not us.
         let command = entries[0]["bash"].as_str().unwrap();
+        let command = command.strip_suffix(" || true").unwrap_or(command);
         let event_arg = command.split(' ').next_back();
         assert_eq!(event_arg, Some(name.as_str()));
         let event = Copilot.parse_event(event_arg, "{}").unwrap();
@@ -232,4 +234,39 @@ fn a_program_path_no_hook_file_can_hold_is_a_usage_error() {
         .install_plan(&config(""), Path::new(""), home(), false)
         .unwrap_err();
     assert!(matches!(error, Error::Usage(_)));
+}
+
+#[test]
+fn the_tool_hook_ends_with_exit_code_0_in_both_shells() {
+    // The client denies a tool call whose hook fails, so a missing or broken
+    // program must not stop every tool: the hook fails open.
+    let plans = install(&config(""), home());
+    let file: Value = serde_json::from_str(&plans[0].content).unwrap();
+    let entry = &file["hooks"]["preToolUse"][0];
+    assert!(entry["bash"].as_str().unwrap().ends_with(" || true"));
+    assert!(entry["powershell"].as_str().unwrap().ends_with("; exit 0"));
+    let prompt = &file["hooks"]["userPromptSubmitted"][0];
+    assert!(!prompt["bash"].as_str().unwrap().contains("||"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tool_hook_whose_program_is_gone_still_ends_with_exit_code_0() {
+    let exe = Path::new("/nonexistent/example/tokendealer");
+    let plans = Copilot
+        .install_plan(&config(""), exe, home(), false)
+        .unwrap();
+    let file: Value = serde_json::from_str(&plans[0].content).unwrap();
+    let bash = file["hooks"]["preToolUse"][0]["bash"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let status = std::process::Command::new("/bin/sh")
+        .args(["-c", &bash])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
 }

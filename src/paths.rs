@@ -178,9 +178,35 @@ pub(crate) fn expand_tilde_on(text: &str, home: &Path, windows: bool) -> PathBuf
     match rest {
         // Joining a path that starts with a separator would replace `home`
         // instead of extending it, so `~//etc` must not keep its second slash.
-        Some(rest) => home.join(rest.trim_start_matches(separators)),
+        Some(rest) => join_on(home, rest.trim_start_matches(separators), windows),
         None => PathBuf::from(text),
     }
+}
+
+/// `rest` below `dir`, joined with the separator of the platform `windows`
+/// names and not with that of the system this runs on: a path of the other
+/// platform comes out as that platform writes it, `/home/example-user/work`
+/// on a Windows machine as well. One separator stands between the two, and
+/// none is added to a `dir` that already ends in one, or to an empty `dir`
+/// or `rest`; this is what [`Path::join`] does on its own platform for a
+/// `rest` that is relative.
+fn join_on(dir: &Path, rest: &str, windows: bool) -> PathBuf {
+    if rest.is_empty() {
+        return dir.to_path_buf();
+    }
+    let text = dir.as_os_str();
+    if text.is_empty() {
+        return PathBuf::from(rest);
+    }
+    let closed = text
+        .to_string_lossy()
+        .ends_with(|c| c == '/' || (windows && c == '\\'));
+    let mut joined = text.to_os_string();
+    if !closed {
+        joined.push(if windows { "\\" } else { "/" });
+    }
+    joined.push(rest);
+    PathBuf::from(joined)
 }
 
 /// `text` with a leading `~` or `~/`, on Windows also `~\\`, replaced by
@@ -431,21 +457,51 @@ mod tests {
 
     #[test]
     fn on_windows_a_leading_tilde_and_backslash_in_a_value_is_the_home_directory() {
-        let home = Path::new("/home/example-user");
+        let home = Path::new(WINDOWS_HOME);
         let expanded = home_text_on("~\\.example", home, true);
-        assert_eq!(expanded, home.join(".example").to_string_lossy());
+        assert_eq!(expanded, format!("{WINDOWS_HOME}\\.example"));
         assert_eq!(home_text_on("~\\.example", home, false), "~\\.example");
     }
 
     #[test]
     fn a_tilde_and_backslash_is_the_home_directory_on_windows_only() {
         let home = Path::new("/home/example-user");
-        assert_eq!(expand_tilde_on("~\\work", home, true), home.join("work"));
+        assert_eq!(
+            expand_tilde_on("~\\work", Path::new(WINDOWS_HOME), true).as_os_str(),
+            "C:\\Users\\example-user\\work"
+        );
         assert_eq!(
             expand_tilde_on("~\\work", home, false),
             Path::new("~\\work")
         );
-        assert_eq!(expand_tilde_on("~/work", home, false), home.join("work"));
+        assert_eq!(
+            expand_tilde_on("~/work", home, false).as_os_str(),
+            "/home/example-user/work"
+        );
+    }
+
+    #[test]
+    fn a_tilde_is_expanded_with_the_separator_of_the_platform_asked_about() {
+        // Compared as text: a path compares equal to another spelling of
+        // itself on Windows, and the spelling is what is tested.
+        let unix = Path::new("/home/example-user");
+        assert_eq!(
+            expand_tilde_on("~/work/*", unix, false).as_os_str(),
+            "/home/example-user/work/*"
+        );
+        assert_eq!(
+            expand_tilde_on("~/", Path::new("/home/example-user/"), false).as_os_str(),
+            "/home/example-user/"
+        );
+        let windows = Path::new("C:\\Users\\example-user");
+        assert_eq!(
+            expand_tilde_on("~/work", windows, true).as_os_str(),
+            "C:\\Users\\example-user\\work"
+        );
+        assert_eq!(
+            expand_tilde_on("~/work", Path::new("C:\\"), true).as_os_str(),
+            "C:\\work"
+        );
     }
 
     #[test]
@@ -943,7 +999,8 @@ mod tests {
     #[test]
     fn a_leading_tilde_and_backslash_is_replaced_by_the_home_directory() {
         let home = Path::new(WINDOWS_HOME);
-        assert_eq!(expand_tilde_on("~\\work", home, true), home.join("work"));
+        let expanded = expand_tilde_on("~\\work", home, true);
+        assert_eq!(expanded.as_os_str(), "C:\\Users\\example-user\\work");
     }
 
     #[test]
@@ -977,14 +1034,15 @@ mod tests {
             expand_tilde("~//etc/example", home),
             home.join("etc/example")
         );
+        let on_windows = expand_tilde_on("~/\\etc\\example", Path::new(WINDOWS_HOME), true);
         assert_eq!(
-            expand_tilde_on("~/\\etc\\example", home, true),
-            home.join("etc\\example")
+            on_windows.as_os_str(),
+            "C:\\Users\\example-user\\etc\\example"
         );
         // Off Windows the backslash starts a name below the home directory.
         assert_eq!(
-            expand_tilde_on("~/\\etc\\example", home, false),
-            Path::new(&format!("{UNIX_HOME}/\\etc\\example"))
+            expand_tilde_on("~/\\etc\\example", home, false).as_os_str(),
+            "/home/example-user/\\etc\\example"
         );
     }
 

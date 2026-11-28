@@ -888,10 +888,14 @@ paths = ["~/src/*"]
     }
 
     /// A resolver for a machine on which `/home` is a link to `/var/home`.
+    /// It works on the text, so that the answer is a Unix path on every
+    /// system the test runs on.
     fn home_is_linked(path: &Path) -> PathBuf {
-        match path.strip_prefix("/home") {
-            Ok(below) => Path::new("/var/home").join(below),
-            Err(_) => path.to_path_buf(),
+        let text = path.to_string_lossy();
+        let below = text.strip_prefix("/home");
+        match below.filter(|below| below.is_empty() || below.starts_with('/')) {
+            Some(below) => PathBuf::from(format!("/var/home{below}")),
+            None => path.to_path_buf(),
         }
     }
 

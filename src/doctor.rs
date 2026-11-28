@@ -10,7 +10,7 @@ use crate::git;
 use crate::paths::Env;
 use crate::process;
 use crate::profile::PathRule;
-use crate::project::{Found, Untrusted};
+use crate::project::Found;
 use crate::render;
 
 mod accounts;
@@ -160,10 +160,7 @@ fn project_check(world: &World, cwd: &Path) -> Option<Check> {
                 file.display()
             ))
         }
-        Found::Ignored {
-            file,
-            why: why @ Untrusted::Unreadable,
-        } => Check::failed(format!(
+        Found::Ignored { file, why } if why.stops_run() => Check::failed(format!(
             "the project file {} is not read: {why}; run refuses until it can be",
             file.display()
         )),

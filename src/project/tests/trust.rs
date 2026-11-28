@@ -303,16 +303,67 @@ fn a_fifo_of_the_files_name_is_refused_and_never_waited_for() {
 
 #[cfg(unix)]
 #[test]
-fn without_a_known_flag_the_path_is_asked_before_it_is_opened() {
+fn without_a_known_flag_no_project_file_is_opened() {
     use crate::project::find::open_with_flag;
     let tree = Tree::new();
     let dir = tree.dir("home/repo");
     let file = tree.project(&dir, "");
-    assert!(open_with_flag(&file, None).is_ok());
+    let refused = open_with_flag(&file, None).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::Unsupported);
     let fifo = dir.join("fifo");
     let made = std::process::Command::new("mkfifo").arg(&fifo).status();
     assert!(made.unwrap().success());
     let refused = open_with_flag(&fifo, None).unwrap_err();
-    assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
-    assert!(open_with_flag(&tree.root.join("missing"), None).is_err());
+    assert_eq!(refused.kind(), std::io::ErrorKind::Unsupported);
+}
+
+#[test]
+fn a_system_that_cannot_open_safely_reads_no_file_and_run_stops_for_one() {
+    use crate::project::find::open_trusted_using;
+    let tree = Tree::new();
+    let dir = tree.dir("home/repo");
+    let file = tree.project(&dir, "");
+    let unsupported =
+        |_: &Path| -> std::io::Result<fs::File> { Err(std::io::ErrorKind::Unsupported.into()) };
+    let refused = open_trusted_using(&file, &tree.home(), &unsupported).unwrap_err();
+    assert_eq!(refused, Untrusted::Unsupported);
+    assert!(refused.stops_run());
+    assert!(refused.to_string().contains("not supported on this system"));
+    let found = Found::Ignored {
+        file: file.clone(),
+        why: refused,
+    };
+    let said = found.stops_run().unwrap();
+    assert!(said.contains("run does not go on without it"), "{said}");
+    // The ways a file is judged not to be read that leave `run` going on.
+    assert!(!Untrusted::Owner.stops_run());
+    assert!(!Untrusted::Writable.stops_run());
+    assert!(!Untrusted::NotRegular.stops_run());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_that_cannot_be_searched_on_the_way_stops_run_and_not_a_hook() {
+    let tree = Tree::new();
+    let shut = tree.dir("home/repo/shut");
+    let inner = tree.dir("home/repo/shut/inner");
+    tree.project(&tree.dir("home/repo"), "[settings]\nmax_mode = \"read\"\n");
+    mode(&shut, 0o600);
+    let blind = fs::metadata(inner.join(FILE_NAME)).map_or_else(
+        |error| error.kind() != std::io::ErrorKind::NotFound,
+        |_| false,
+    );
+    let found = tree.found(&config(), &inner);
+    mode(&shut, 0o700);
+    if !blind {
+        // Root searches every directory.
+        return;
+    }
+    let Found::Ignored { file, why } = &found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(*why, Untrusted::Unsearchable);
+    assert_eq!(file, &inner.join(FILE_NAME));
+    let said = found.stops_run().unwrap();
+    assert!(said.contains("cannot be searched"), "{said}");
 }

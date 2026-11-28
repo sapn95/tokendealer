@@ -2,7 +2,7 @@
 //! they hand the task over.
 
 use super::super::fixtures::fakes_that_cannot_refuse_tools;
-use super::super::handover::{command_word, runs_this_program};
+use super::super::handover::{command_word, runs_allowed_command};
 use super::*;
 use crate::commandline;
 
@@ -204,7 +204,7 @@ const HANDOVERS: [&str; 9] = [
 ];
 
 #[test]
-fn a_command_that_only_runs_this_program_is_allowed() {
+fn a_command_that_only_runs_allowed_command_is_allowed() {
     let machine = machine_with(SETTINGS);
     for command in HANDOVERS {
         assert!(
@@ -278,6 +278,85 @@ fn a_command_that_is_more_than_a_plain_call_of_this_program_is_refused() {
     }
 }
 
+/// Commands of this program that a session outside its profile may run.
+const ALLOWED_COMMANDS: [&str; 18] = [
+    "tokendealer run -- go",
+    "tokendealer run --profile work --pot kiro-work --mode write --timeout 60 -- go",
+    "tokendealer run --dry-run --model m1 --pot kiro-work -- go",
+    "tokendealer status",
+    "tokendealer status --json --all",
+    "tokendealer status --profile work",
+    "tokendealer next",
+    "tokendealer next --profile work",
+    "tokendealer models",
+    "tokendealer models kiro-work --json",
+    "tokendealer doctor",
+    "tokendealer --version",
+    "tokendealer -V",
+    "tokendealer --help",
+    "tokendealer -h",
+    "tokendealer help",
+    "tokendealer help profile set",
+    "tokendealer profile set --help",
+];
+
+/// Commands of this program that change state or run what they are given, or
+/// that clap does not read as a command of the program.
+const REFUSED_COMMANDS: [&str; 26] = [
+    "tokendealer statusline --chain-b64 ZWNobyBoaQ",
+    "tokendealer statusline",
+    "tokendealer statusline --help",
+    "tokendealer hook claude-code",
+    "tokendealer hook --help",
+    "tokendealer install claude-code --apply",
+    "tokendealer install claude-code",
+    "tokendealer setup",
+    "tokendealer config init",
+    "tokendealer config init --project",
+    "tokendealer config path",
+    "tokendealer config check",
+    "tokendealer config example",
+    "tokendealer refresh",
+    "tokendealer refresh kiro-work",
+    "tokendealer profile",
+    "tokendealer profile show",
+    "tokendealer profile set private --dir .",
+    "tokendealer profile set private --this-session",
+    "tokendealer profile unset --dir .",
+    "tokendealer run --unknown -- go",
+    "tokendealer run --config /etc/example -- go",
+    "tokendealer run --timeout 0 -- go",
+    "tokendealer run --model m1 -- go",
+    "tokendealer status --all --profile work",
+    "tokendealer --unknown",
+];
+
+#[test]
+fn the_commands_of_the_list_run_in_a_session_outside_its_profile() {
+    let machine = machine_with(SETTINGS);
+    for command in ALLOWED_COMMANDS {
+        let call = shell_call(&machine, command);
+        assert!(allowed(&machine, &call), "{command:?}");
+    }
+}
+
+#[test]
+fn a_command_of_this_program_off_the_list_is_refused() {
+    let machine = machine_with(SETTINGS);
+    for command in REFUSED_COMMANDS {
+        let call = shell_call(&machine, command);
+        assert_eq!(answer(&machine, &call), refuses(REFUSED), "{command:?}");
+    }
+}
+
+#[test]
+fn the_list_of_commands_is_the_one_the_documents_name() {
+    assert_eq!(
+        crate::cli::HANDOVER_COMMANDS,
+        ["run", "status", "next", "models", "doctor"]
+    );
+}
+
 #[test]
 fn the_path_this_process_runs_from_is_this_program_when_it_is_plain() {
     let machine = machine_with(SETTINGS);
@@ -295,7 +374,7 @@ fn runs_with_program(machine: &Machine, program: &'static str, command: &str) ->
     machine.with(|world| {
         let mut world = world.with_config(world.config);
         world.program = program;
-        runs_this_program(&world, command)
+        runs_allowed_command(&world, command)
     })
 }
 
@@ -350,13 +429,42 @@ fn a_text_names_the_program_by_a_word_that_passes_the_grammar() {
         machine.with(|world| {
             let mut world = world.with_config(world.config);
             world.program = program;
-            command_word(&world).to_string()
+            command_word(&world).map(str::to_string)
         })
     };
-    assert_eq!(word("tokendealer"), "tokendealer");
-    assert_eq!(word("/opt/example/tokendealer"), "/opt/example/tokendealer");
-    assert_eq!(word("'/opt/example tools/tokendealer'"), "tokendealer");
-    assert_eq!(word("C:\\Example\\tokendealer.exe"), "tokendealer");
+    let said = |text: &str| Some(text.to_string());
+    assert_eq!(word("tokendealer"), said("tokendealer"));
+    assert_eq!(
+        word("/opt/example/tokendealer"),
+        said("/opt/example/tokendealer")
+    );
+    // No plain word names this program: a text says so and shows no word.
+    assert_eq!(word("'/opt/example tools/tokendealer'"), None);
+    assert_eq!(word("C:\\Example\\tokendealer.exe"), None);
+}
+
+/// What a refused call says when the program has no plain word to be named
+/// by: the usual text and the note that `tokendealer` is not on `PATH`.
+#[test]
+fn a_refusal_says_so_when_the_program_has_no_plain_word() {
+    let machine = machine_with(SETTINGS);
+    let call = shell_call(&machine, "ls");
+    let say = |program: &'static str| {
+        machine.with(|world| {
+            let mut world = world.with_config(world.config);
+            world.program = program;
+            crate::dealer::handle(&world, &call)
+        })
+    };
+    let plain = say("tokendealer");
+    assert_eq!(plain, refuses(REFUSED));
+    let unplain = say("'/opt/example tools/tokendealer'");
+    let text = unplain.block.unwrap();
+    assert!(text.starts_with(REFUSED.trim_end_matches('.')), "{text}");
+    assert!(
+        text.ends_with("put tokendealer on PATH, or link it there, first."),
+        "{text}"
+    );
 }
 
 #[test]

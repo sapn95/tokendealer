@@ -49,6 +49,8 @@ impl Found {
     ///   the usual configuration error, with the file and the line.
     /// - A file of the user's own that cannot be opened stops it too: the
     ///   file may lower `max_mode`, and treating it as absent would widen it.
+    ///   So does a directory on the way that cannot be searched, and a system
+    ///   where project files cannot be read safely ([`Untrusted::stops_run`]).
     /// - A file of another user, or one that others may write to, does not.
     ///   It is not the user's to ask for anything, so it is as if it were not
     ///   there, in the hooks and in `run` alike.
@@ -56,13 +58,9 @@ impl Found {
     pub fn stops_run(&self) -> Option<String> {
         match self {
             Self::Broken { message, .. } => Some(message.clone()),
-            Self::Ignored {
-                file,
-                why: Untrusted::Unreadable,
-            } => Some(format!(
-                "{}: {}; run does not go on without it, because it may lower max_mode",
-                file.display(),
-                Untrusted::Unreadable
+            Self::Ignored { file, why } if why.stops_run() => Some(format!(
+                "{}: {why}; run does not go on without it, because it may lower max_mode",
+                file.display()
             )),
             _ => None,
         }

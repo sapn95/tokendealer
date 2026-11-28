@@ -61,6 +61,10 @@ with mode 0200: the hooks ignore it, and `run` stops with exit code 4. A file
 that belongs to somebody else stays ignored everywhere, because it is not the
 user's to ask for anything, and `doctor` says why.
 
+A directory on the way up that cannot be searched, for example for lack of
+the search permission, is treated the same way: whether a file is there is not
+known, so the hooks go on and `run` stops with exit code 4.
+
 One function, `project::effective`, turns the global configuration and a
 directory into the configuration that holds there. The hook, `status`, the
 status line, `profile` and `run` all go through it.
@@ -96,7 +100,10 @@ The check on the owner uses the owner of the home directory, as the
 repository check does, and not the user id of the process. Where the home
 directory belongs to somebody else, as in some containers, no project file is
 read. The file is opened without waiting, so that a FIFO of that name cannot hold a
-hook for ever, and then judged as a regular file. It is opened once. Its type, owner and mode are taken from that
+hook for ever, and then judged as a regular file. On a Unix target where the
+flag for that is not known, no project file is read at all: the hooks ignore
+it, `run` refuses where one exists, and `doctor` says project files are not
+supported on this system. Linux, macOS and Windows are not such targets. It is opened once. Its type, owner and mode are taken from that
 open handle and the text is read from it, so a link swapped in after the check
 cannot lead the read somewhere that was not checked.
 

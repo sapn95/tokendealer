@@ -27,6 +27,27 @@ pub enum Untrusted {
     Unreadable,
     /// What it leads to is not a regular file.
     NotRegular,
+    /// A directory on the way to it cannot be searched, so whether a file is
+    /// there is not known. It is the user's tree, and the file may lower
+    /// `max_mode`, so `run` does not go on.
+    Unsearchable,
+    /// This system has no way to open a file here without the risk of
+    /// waiting on a FIFO that was swapped in, so project files are not read
+    /// at all. `run` does not go on where a file is.
+    Unsupported,
+}
+
+impl Untrusted {
+    /// Whether `run`, which fails closed, stops for a file that is not read
+    /// for this reason: it may lower `max_mode`, and treating it as absent
+    /// would widen it. A hook goes on without it.
+    #[must_use]
+    pub fn stops_run(self) -> bool {
+        matches!(
+            self,
+            Self::Unreadable | Self::Unsearchable | Self::Unsupported
+        )
+    }
 }
 
 impl fmt::Display for Untrusted {
@@ -43,6 +64,13 @@ impl fmt::Display for Untrusted {
                 "it cannot be opened by its owner, so it is not read; run chmod u+r on it"
             }
             Self::NotRegular => "it is not a regular file, so it is not read",
+            Self::Unsearchable => {
+                "a directory on the way to it cannot be searched, so it is not known whether \
+                 one is there; run chmod u+x on that directory"
+            }
+            Self::Unsupported => {
+                "project files are not supported on this system, so it is not read"
+            }
         })
     }
 }
@@ -53,7 +81,9 @@ impl fmt::Display for Untrusted {
 /// looked in, and after [`MAX_LEVELS`] directories. A directory of the
 /// file's name is no file and does not end the search. Anything else of that
 /// name does, a FIFO or a device too, so that [`open_trusted`] refuses it by
-/// name and `doctor` can say so, instead of the search passing it by.
+/// name and `doctor` can say so, instead of the search passing it by. So does
+/// a candidate that cannot be asked about for any reason but that nothing is
+/// there: [`open_trusted`] then names the reason ([`Untrusted::Unsearchable`]).
 pub(super) fn nearest(dir: &Path, home: &Path) -> Option<PathBuf> {
     let home = paths::normalize(home);
     dir.ancestors()
@@ -61,7 +91,10 @@ pub(super) fn nearest(dir: &Path, home: &Path) -> Option<PathBuf> {
         .take_while(|above| above.parent().is_some())
         .take_while(|above| !paths::same_dir(&paths::normalize(above), &home, cfg!(windows)))
         .map(|above| above.join(FILE_NAME))
-        .find(|candidate| fs::metadata(candidate).is_ok_and(|meta| !meta.is_dir()))
+        .find(|candidate| match fs::metadata(candidate) {
+            Ok(meta) => !meta.is_dir(),
+            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+        })
 }
 
 /// Open the project file `file` if it may be read, and hand back the handle
@@ -76,7 +109,17 @@ pub(super) fn nearest(dir: &Path, home: &Path) -> Option<PathBuf> {
 /// Elsewhere the owner and the mode of a file are not asked, as in
 /// [`crate::git`].
 pub(super) fn open_trusted(file: &Path, home: &Path) -> Result<File, Untrusted> {
-    let handle = open_without_blocking(file).map_err(|_| why_not_opened(file, home))?;
+    open_trusted_using(file, home, &open_without_blocking)
+}
+
+/// [`open_trusted`] with the way of opening the file handed in, so that a
+/// test can stand in for a system that has none that is safe.
+pub(super) fn open_trusted_using(
+    file: &Path,
+    home: &Path,
+    open: &dyn Fn(&Path) -> std::io::Result<File>,
+) -> Result<File, Untrusted> {
+    let handle = open(file).map_err(|error| why_not_opened(file, home, &error))?;
     let meta = handle.metadata().map_err(|_| Untrusted::Unreadable)?;
     if !meta.is_file() {
         return Err(Untrusted::NotRegular);
@@ -114,8 +157,10 @@ const O_NONBLOCK: Option<i32> = if cfg!(any(target_os = "linux", target_os = "an
 /// hang the session for as long as a cloned repository wants. With
 /// `O_NONBLOCK` the open returns at once, and the type is asked of the handle
 /// afterwards. Where the flag is not known, the path is asked before it is
-/// opened, and anything but a regular file is refused. A regular file is read
-/// as always.
+/// opened, and that is a race a FIFO swap can still win, so such a target
+/// reads no project file at all: the open fails with
+/// [`std::io::ErrorKind::Unsupported`], which [`open_trusted`] reports as
+/// [`Untrusted::Unsupported`].
 #[cfg(unix)]
 fn open_without_blocking(file: &Path) -> std::io::Result<File> {
     open_with_flag(file, O_NONBLOCK)
@@ -132,10 +177,7 @@ pub(super) fn open_with_flag(file: &Path, nonblock: Option<i32>) -> std::io::Res
         Some(flag) => {
             options.custom_flags(flag);
         }
-        None if !fs::metadata(file)?.is_file() => {
-            return Err(std::io::ErrorKind::InvalidInput.into());
-        }
-        None => {}
+        None => return Err(std::io::ErrorKind::Unsupported.into()),
     }
     options.open(file)
 }
@@ -151,10 +193,14 @@ fn open_without_blocking(file: &Path) -> std::io::Result<File> {
 /// mode keeps the owner of the home directory out as well, is
 /// [`Untrusted::Owner`], as it would be if it could be opened: it is not the
 /// user's. Anything else is the user's own file that cannot be opened.
-fn why_not_opened(file: &Path, home: &Path) -> Untrusted {
+fn why_not_opened(file: &Path, home: &Path, error: &std::io::Error) -> Untrusted {
+    if error.kind() == std::io::ErrorKind::Unsupported {
+        return Untrusted::Unsupported;
+    }
     match fs::metadata(file) {
         Ok(meta) if !meta.is_file() => Untrusted::NotRegular,
         Ok(_) if !git::target_owned_like_home(file, home) => Untrusted::Owner,
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Untrusted::Unsearchable,
         _ => Untrusted::Unreadable,
     }
 }

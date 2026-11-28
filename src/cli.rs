@@ -9,6 +9,7 @@
 //! a command knows of its machine, `output` what a command leaves behind,
 //! and one module per subcommand (or family) does the work.
 
+mod allow;
 mod args;
 mod config;
 mod config_report;
@@ -39,6 +40,8 @@ use self::output::{Output, emit};
 use self::scene::in_world;
 use crate::error::{Error, Result};
 
+pub use self::allow::HANDOVER_COMMANDS;
+pub(crate) use self::allow::handover_may_run;
 pub use self::guard::{HOOK_DEADLINE_MS, TEST_DEADLINE_ENV};
 pub(crate) use self::scene::this_program;
 pub use self::statusline::CHAIN_TIMEOUT_MS;

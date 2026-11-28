@@ -82,7 +82,7 @@ run_metered = false
 # Once, when the session's own pot crosses a warn_at value.
 # threshold = "Pot {pot} has used {percent}% of its {window} window, which resets in {reset}. Next best: {next}."
 # As the last line of the overview, when another pot is the better choice.
-# handover = "A self-contained task can go to {next} instead: pipe its text into `{program} run`."
+# handover = "A self-contained task can go to {next} instead: pipe its text into `{program} run`. `{program} models` lists the models of each pot, for `run --pot <pot> --model <id>`."
 # What a task is told about its access. The three texts fill {access} in the
 # template and have no placeholders. This one is for the mode "read".
 # access_read = "read-only. Do not change files and do not run commands."

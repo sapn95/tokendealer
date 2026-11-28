@@ -474,6 +474,28 @@ fn hook_dirs(config: &Config, home: &Path) -> Vec<PathBuf> {
     dirs
 }
 
+/// The models named in `copilot help config`: the lines `- "name"` that
+/// follow the entry for `model`, up to the first line that is not one.
+fn parse_model_list(output: &str) -> Vec<crate::clients::Model> {
+    let mut lines = output
+        .lines()
+        .skip_while(|line| !line.trim_start().starts_with("`model`:"));
+    if lines.next().is_none() {
+        return Vec::new();
+    }
+    lines
+        .map(str::trim)
+        .take_while(|line| line.starts_with("- \""))
+        .filter_map(|line| {
+            let id = line.strip_prefix("- \"")?.strip_suffix('"')?;
+            (!id.is_empty()).then(|| crate::clients::Model {
+                id: id.to_string(),
+                note: None,
+            })
+        })
+        .collect()
+}
+
 /// The events the hook file asks for. The prompt is where a session is told
 /// things. A tool hook runs before every tool call, and one that fails
 /// denies the call, so it is installed only where a setting can refuse
@@ -1109,6 +1131,22 @@ impl Client for Copilot {
         None
     }
 
+    /// `copilot help config`, whose entry for `model` lists the models the
+    /// client takes; it asks no model anything.
+    fn models_command(&self, _pot: &Pot, _home: &Path) -> Option<ExecPlan> {
+        Some(ExecPlan {
+            program: self.program().to_string(),
+            args: ["help", "config"].map(String::from).to_vec(),
+            ..ExecPlan::default()
+        })
+    }
+
+    /// The quoted names below the line that starts with `` `model`: ``, as
+    /// 1.0.117 prints them: `    - "claude-sonnet-5.5"`.
+    fn parse_models(&self, output: &str) -> Vec<crate::clients::Model> {
+        parse_model_list(output)
+    }
+
     /// `Ok(None)`: there is no usage command whose output could be taken in.
     fn absorb_usage(&self, pot: &Pot, output: &str, ctx: &SourceCtx) -> Result<Option<Reading>> {
         let _ = (pot, output, ctx);
@@ -1452,6 +1490,19 @@ mod tests {
     }
 
     // ---- hook events ----
+
+    #[test]
+    fn the_model_list_is_read_from_the_entry_for_model_in_the_config_help() {
+        // As `copilot help config` printed it on 1.0.117, shortened.
+        let output = "Configuration settings:\n\n  `model`: AI model to use for Copilot CLI, including custom and local models.\n    - \"claude-sonnet-5.5\"\n    - \"gpt-6.2-sol\"\n  `modelProviderId`: Provider owning the selected model.\n    - \"not-a-model\"\n";
+        let ids: Vec<String> = Copilot
+            .parse_models(output)
+            .into_iter()
+            .map(|model| model.id)
+            .collect();
+        assert_eq!(ids, ["claude-sonnet-5.5", "gpt-6.2-sol"]);
+        assert!(Copilot.parse_models("no such entry").is_empty());
+    }
 
     #[test]
     fn a_payload_gives_its_session_and_its_directory() {

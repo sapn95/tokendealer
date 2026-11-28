@@ -83,6 +83,14 @@ pub enum Command {
     },
     /// Hand a task to the best pot of the current profile and print its answer
     Run(RunArgs),
+    /// List the models each pot's client offers, for `run --model`
+    Models {
+        /// The pots to ask; all of them when left out
+        pots: Vec<String>,
+        /// Print JSON instead of lines
+        #[arg(long)]
+        json: bool,
+    },
     /// Ask the clients themselves how much is used, and store the answer
     Refresh {
         /// The pots to refresh; all of them when left out
@@ -143,6 +151,10 @@ pub struct RunArgs {
     /// Show what would be started and start nothing
     #[arg(long)]
     pub dry_run: bool,
+    /// The model the client uses; needs --pot, and `tokendealer models`
+    /// lists what each pot offers
+    #[arg(long, requires = "pot")]
+    pub model: Option<String>,
     /// The task; read from standard input when left out
     #[arg(last = true)]
     pub task: Vec<String>,
@@ -643,6 +655,7 @@ fn answer(command: Command, started: Instant) -> Result<Output> {
         }
         Command::Run(args) => in_world(|scene, world| run_command(world, &scene.cwd, args)),
         Command::Refresh { pots } => in_world(|_, world| refresh(world, &pots)),
+        Command::Models { pots, json } => in_world(|_, world| models_command(world, &pots, json)),
         Command::Install {
             client,
             apply,
@@ -692,6 +705,7 @@ fn run_command(world: &World, cwd: &Path, args: RunArgs) -> Result<Output> {
         task: task_text(&args.task, read_task)?,
         cwd: cwd.to_path_buf(),
         timeout_secs: args.timeout,
+        model: args.model,
     };
     hand_over(world, &request, args.dry_run)
 }
@@ -1260,6 +1274,7 @@ fn read_task() -> Result<String> {
 fn hand_over(world: &World, request: &RunRequest, dry_run: bool) -> Result<Output> {
     if dry_run {
         let chosen = exec::choose(world, request)?;
+        exec::check_model(world, &chosen, request)?;
         let plan = exec::plan(world, &chosen, request);
         return Ok(Output::text(format!(
             "{}\n",
@@ -1270,6 +1285,67 @@ fn hand_over(world: &World, request: &RunRequest, dry_run: bool) -> Result<Outpu
         code: exec::run(world, request)?,
         ..Output::default()
     })
+}
+
+/// `tokendealer models`: for each pot, the models its client offers, one
+/// line per pot as `kiro-work (kiro): auto (default, 1x credits),
+/// claude-sonnet-5.5 (1.3x credits)`, or with `--json` an object from pot id
+/// to its list. A pot whose client failed goes to standard error and decides
+/// the exit code, the first failure winning; the others are still asked.
+fn models_command(world: &World, pot_ids: &[String], json: bool) -> Result<Output> {
+    let asked = exec::models(world, pot_ids)?;
+    let mut output = Output::default();
+    let mut found = serde_json::Map::new();
+    for (id, result) in asked {
+        match result {
+            Ok(models) => {
+                let client = world.config.pot(&id).map(|pot| pot.client);
+                if json {
+                    found.insert(id, serde_json::to_value(&models).unwrap_or_default());
+                } else {
+                    let line = format!(
+                        "{id} ({}): {}",
+                        client.map_or_else(String::new, |client| client.to_string()),
+                        model_names(&models)
+                    );
+                    output
+                        .stdout
+                        .push_str(&format!("{}\n", render::printable(&line)));
+                }
+            }
+            Err(error) => {
+                output.stderr.push_str(&format!(
+                    "{}\n",
+                    render::printable(&format!("{NAME}: {id}: {error}"))
+                ));
+                if output.code == 0 {
+                    output.code = error.exit_code();
+                }
+            }
+        }
+    }
+    if json {
+        let text =
+            serde_json::to_string_pretty(&serde_json::Value::Object(found)).unwrap_or_default();
+        output.stdout.push_str(&format!("{text}\n"));
+    }
+    Ok(output)
+}
+
+/// Models for one line: each name, with its note in brackets; `none known`
+/// when the client named none.
+fn model_names(models: &[clients::Model]) -> String {
+    if models.is_empty() {
+        return "none known".to_string();
+    }
+    let names: Vec<String> = models
+        .iter()
+        .map(|model| match &model.note {
+            Some(note) => format!("{} ({note})", model.id),
+            None => model.id.clone(),
+        })
+        .collect();
+    names.join(", ")
 }
 
 /// `tokendealer refresh`: ask the clients and say, pot by pot, what came of
@@ -2336,6 +2412,14 @@ profiles = ["private"]
     }
 
     #[test]
+    fn a_model_without_a_pot_is_a_usage_error() {
+        let line = args(&["tokendealer", "run", "--model", "auto", "--", "Example"]);
+        let refused = command(&line);
+        assert_eq!(refused.code, 2);
+        assert!(refused.stderr.contains("--pot"), "{}", refused.stderr);
+    }
+
+    #[test]
     fn a_timeout_of_one_second_is_taken() {
         let line = args(&["tokendealer", "run", "--timeout", "1", "--", "Example"]);
         let parsed = Cli::try_parse_from(line).unwrap();
@@ -2732,6 +2816,7 @@ profiles = ["private"]
             task: "Summarise the README.".to_string(),
             cwd: cwd.clone(),
             timeout_secs: None,
+            model: None,
         };
         let output = rig
             .world(&cwd, |world| hand_over(world, &request, true))

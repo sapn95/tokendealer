@@ -2982,7 +2982,8 @@ when_env = { EXAMPLE_BACKEND = "1" }
 
     /// The last line of the default brief when a task can go to `kiro-work`.
     const HANDOVER: &str = "A self-contained task can go to kiro-work instead: pipe its text \
-                            into `tokendealer run`.";
+                            into `tokendealer run`. `tokendealer models` lists the models of \
+                            each pot, for `run --pot <pot> --model <id>`.";
 
     #[test]
     fn the_brief_opens_with_the_profile_and_why_it_applies() {

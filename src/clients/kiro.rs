@@ -304,6 +304,47 @@ fn as_context(decision: &Decision) -> String {
     parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
 }
 
+/// The models in what `kiro-cli chat --list-models --format json` printed
+/// (3.6.2): `{"models": [{"model_id": …, "rate_multiplier": 1.3,
+/// "rate_unit": "Credit"}, …], "default_model": "auto"}`. Text that is not
+/// that gives no models; an entry without an id is left out.
+fn parse_model_list(output: &str) -> Vec<clients::Model> {
+    let Some(start) = output.find('{') else {
+        return Vec::new();
+    };
+    // The first JSON value; what follows it, a line the client adds, is
+    // not part of the list.
+    let mut values = serde_json::Deserializer::from_str(&output[start..]).into_iter();
+    let Some(Ok(root)) = values.next() else {
+        return Vec::new();
+    };
+    let root: serde_json::Value = root;
+    let default = root.get("default_model").and_then(|value| value.as_str());
+    let Some(models) = root.get("models").and_then(|value| value.as_array()) else {
+        return Vec::new();
+    };
+    models
+        .iter()
+        .filter_map(|model| {
+            let id = model.get("model_id")?.as_str()?.to_string();
+            let rate = model
+                .get("rate_multiplier")
+                .and_then(|value| value.as_f64());
+            let unit = model.get("rate_unit").and_then(|value| value.as_str());
+            let cost = rate.map(|rate| match unit {
+                Some(unit) => format!("{rate}x {}s", unit.to_lowercase()),
+                None => format!("{rate}x"),
+            });
+            let note = match (default == Some(id.as_str()), cost) {
+                (true, Some(cost)) => Some(format!("default, {cost}")),
+                (true, None) => Some("default".to_string()),
+                (false, cost) => cost,
+            };
+            Some(clients::Model { id, note })
+        })
+        .collect()
+}
+
 /// The flag that tells the client which tools a handed-over task may use
 /// without asking. Without a terminal a tool that is not trusted is refused.
 ///
@@ -1027,6 +1068,23 @@ impl Client for Kiro {
             args: args.map(String::from).to_vec(),
             ..ExecPlan::default()
         })
+    }
+
+    /// `kiro-cli chat --list-models --format json`, which prints the models
+    /// with their credit multiplier and asks no model anything.
+    fn models_command(&self, _pot: &Pot, _home: &Path) -> Option<ExecPlan> {
+        let args = ["chat", "--list-models", "--format", "json"];
+        Some(ExecPlan {
+            program: self.program().to_string(),
+            args: args.map(String::from).to_vec(),
+            ..ExecPlan::default()
+        })
+    }
+
+    /// The `models` of that JSON: `model_id`, with the multiplier and the
+    /// unit as the note, and `default` in front for `default_model`.
+    fn parse_models(&self, output: &str) -> Vec<clients::Model> {
+        parse_model_list(output)
     }
 
     /// Store the [`Calibration`] found in the output at [`calibration_key`]
@@ -1760,6 +1818,34 @@ mod tests {
             ..ExecPlan::default()
         };
         assert_eq!(plan, Some(expected));
+    }
+
+    #[test]
+    fn the_model_list_names_each_model_with_its_multiplier_and_the_default() {
+        // As kiro-cli 3.6.2 printed it, shortened to three models.
+        let output = r#"{"models":[{"model_name":"auto","description":"Models chosen by task","model_id":"auto","context_window_tokens":1000000,"rate_multiplier":1.0,"rate_unit":"Credit"},{"model_name":"claude-sonnet-5.5","model_id":"claude-sonnet-5.5","rate_multiplier":1.3,"rate_unit":"Credit"},{"model_name":"no id"}],"default_model":"auto"}"#;
+        let models = Kiro.parse_models(output);
+        let named: Vec<(&str, Option<&str>)> = models
+            .iter()
+            .map(|model| (model.id.as_str(), model.note.as_deref()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("auto", Some("default, 1x credits")),
+                ("claude-sonnet-5.5", Some("1.3x credits"))
+            ]
+        );
+        assert!(Kiro.parse_models("not json").is_empty());
+        let trailing = format!("{output}\nSome line the client adds.\n");
+        assert_eq!(Kiro.parse_models(&trailing).len(), 2);
+    }
+
+    #[test]
+    fn the_model_list_is_asked_for_as_json_without_a_prompt() {
+        let plan = Kiro.models_command(&pot(), Path::new("/home/x")).unwrap();
+        assert_eq!(plan.args, ["chat", "--list-models", "--format", "json"]);
+        assert_eq!(plan.stdin, None);
     }
 
     #[test]

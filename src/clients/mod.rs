@@ -185,6 +185,18 @@ pub struct FilePlan {
     pub backup: bool,
 }
 
+/// One model a client offers, as `tokendealer models` lists it and
+/// `run --model` takes it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Model {
+    /// The name the client takes with `--model`.
+    pub id: String,
+    /// What else the client said about it, for people: `default`,
+    /// `1.3x credits`, `alias`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
 /// What an adapter may look at while reading usage.
 pub struct SourceCtx<'a> {
     /// The state directory, for scan caches and calibrations.
@@ -287,6 +299,25 @@ pub trait Client: Sync {
 
     /// The official command that prints this pot's usage, if the client has one.
     fn usage_command(&self, pot: &Pot, home: &Path) -> Option<ExecPlan>;
+
+    /// The official command that prints the models the client offers, if it
+    /// has one that asks no model anything. `tokendealer models` runs it.
+    fn models_command(&self, _pot: &Pot, _home: &Path) -> Option<ExecPlan> {
+        None
+    }
+
+    /// The models in what [`Client::models_command`] printed, in the order
+    /// the client gave them; none when the text is not what was expected.
+    fn parse_models(&self, _output: &str) -> Vec<Model> {
+        Vec::new()
+    }
+
+    /// The models a client is known to take without a command that lists
+    /// them, such as the aliases its help names. Used where
+    /// [`Client::models_command`] is `None`.
+    fn known_models(&self) -> Vec<Model> {
+        Vec::new()
+    }
 
     /// Take in what [`Client::usage_command`] printed. Returns the reading that
     /// follows from it, or `Ok(None)` when the text holds no usage.

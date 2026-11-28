@@ -13,8 +13,14 @@
 /// Seconds since 1970-01-01T00:00:00Z.
 pub type Unix = i64;
 
+/// Seconds in a minute.
+const MINUTE: i64 = 60;
+
+/// Seconds in an hour.
+const HOUR: i64 = 60 * MINUTE;
+
 /// Seconds in a day. Unix time has no leap seconds, so every day is this long.
-const DAY: i64 = 86_400;
+const DAY: i64 = 24 * HOUR;
 
 /// The first instant the calendar covers: 0000-01-01T00:00:00Z.
 const FIRST: Unix = days_from_civil(0, 1, 1) * DAY;
@@ -87,9 +93,9 @@ pub fn format_date(t: Unix) -> String {
 pub fn format_rfc3339(t: Unix) -> String {
     let second_of_day = in_range(t).rem_euclid(DAY);
     let (hour, minute, second) = (
-        second_of_day / 3_600,
-        second_of_day / 60 % 60,
-        second_of_day % 60,
+        second_of_day / HOUR,
+        second_of_day / MINUTE % MINUTE,
+        second_of_day % MINUTE,
     );
     format!("{}T{hour:02}:{minute:02}:{second:02}Z", format_date(t))
 }
@@ -97,7 +103,7 @@ pub fn format_rfc3339(t: Unix) -> String {
 /// A span for people, using its two largest units: `3d 2h`, `2h 10m`, `45m`,
 /// `30s`. Zero and negative spans are `now`.
 pub fn human_duration(seconds: i64) -> String {
-    const UNITS: [(&str, i64); 4] = [("d", 86_400), ("h", 3_600), ("m", 60), ("s", 1)];
+    const UNITS: [(&str, i64); 4] = [("d", DAY), ("h", HOUR), ("m", MINUTE), ("s", 1)];
     let mut rest = seconds.max(0);
     let mut parts: Vec<String> = Vec::new();
     for (name, size) in UNITS {
@@ -221,7 +227,7 @@ fn clock_prefix(text: &str) -> Option<(i64, &str)> {
     let (minute, rest) = digits(rest.strip_prefix(':')?, 2)?;
     let (second, rest) = digits(rest.strip_prefix(':')?, 2)?;
     let exists = hour <= 23 && minute <= 59 && second <= 60;
-    exists.then_some((hour * 3_600 + minute * 60 + second, rest))
+    exists.then_some((hour * HOUR + minute * MINUTE + second, rest))
 }
 
 /// Step over a fraction of a second such as `.345`, if `text` starts with one,
@@ -248,7 +254,7 @@ fn zone_offset(text: &str) -> Option<i64> {
     let (hours, rest) = digits(rest, 2)?;
     let (minutes, rest) = digits(rest.strip_prefix(':')?, 2)?;
     let exists = rest.is_empty() && hours <= 23 && minutes <= 59;
-    exists.then_some(sign * (hours * 3_600 + minutes * 60))
+    exists.then_some(sign * (hours * HOUR + minutes * MINUTE))
 }
 
 #[cfg(test)]

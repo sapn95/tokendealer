@@ -144,6 +144,18 @@ fn a_calling_session_without_a_profile_gets_no_task() {
 }
 
 #[test]
+fn the_command_in_the_refusal_joins_a_session_id_that_starts_with_a_hyphen() {
+    let mut machine = machine();
+    let elsewhere = machine.dir("elsewhere");
+    machine.set(KIRO_SESSION_ENV, "-example");
+    let reason = refusal(chosen(&machine, &request(&elsewhere)));
+    assert!(
+        reason.ends_with("--client kiro --session=-example"),
+        "{reason}"
+    );
+}
+
+#[test]
 fn a_profile_flag_does_not_decide_for_a_calling_session() {
     let mut machine = machine();
     let elsewhere = machine.dir("elsewhere");

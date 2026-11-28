@@ -147,6 +147,13 @@ fn task_profile(world: &World, request: &RunRequest, task: &Look) -> Result<Stri
 /// its `max_mode` and the task directory's, whichever is lower, bound the
 /// mode, so a task cannot be handed to a tree with a wider limit than the
 /// session's own tree has.
+///
+/// The record's directory may be stale: it is not updated on tool events, and
+/// a failed update is ignored. It is therefore never the only limit.
+/// The directory `run` is started in is the task's directory, and for a shell
+/// call of a session that is the session's current directory. Its limit is
+/// checked first, in [`choose_with`], so the lowest limit of the two holds
+/// and a stale record cannot lift one.
 fn caller_profile(
     world: &World,
     (client, id): (ClientKind, &str),

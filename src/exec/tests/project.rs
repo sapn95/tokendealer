@@ -167,3 +167,21 @@ fn a_task_in_the_directory_of_the_calling_session_is_judged_once() {
     assert!(chosen(&machine, &asking(&repo, RunMode::Write)).is_err());
     assert!(chosen(&machine, &asking(&repo, RunMode::Read)).is_ok());
 }
+
+#[test]
+fn a_stale_record_cannot_lift_the_limit_of_the_directory_the_task_starts_in() {
+    // The record says the session works in a tree with no limit, which is
+    // where it was when the record was written. `run` is started in a tree
+    // that lowers the mode, which is where the session is now (the process
+    // directory of a shell call is the session's own). The lower limit holds,
+    // also when the recorded directory is gone.
+    let mut machine = Machine::new("max_mode = \"full\"", POTS);
+    let old = machine.dir("work/old");
+    let now = machine.dir("work/now");
+    called_from_session(&mut machine, |record| record.cwd = recorded(&old));
+    project_file(&now, "[settings]\nmax_mode = \"read\"\n");
+    assert!(chosen(&machine, &asking(&now, RunMode::Write)).is_err());
+    fs::remove_dir_all(&old).unwrap();
+    assert!(chosen(&machine, &asking(&now, RunMode::Write)).is_err());
+    assert!(chosen(&machine, &asking(&now, RunMode::Read)).is_ok());
+}

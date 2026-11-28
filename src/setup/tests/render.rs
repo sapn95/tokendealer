@@ -186,6 +186,23 @@ fn an_answer_cannot_end_its_string_or_add_a_line() {
 }
 
 #[test]
+fn a_directory_name_cannot_add_a_table_through_the_comment_above_a_pot() {
+    let mut answers = typical();
+    let name = "~/.claude-x\n[[profile]]\nname = \"extra\"\nremotes = [\"*\"]\n#";
+    answers.pots[0].found_at = name.to_string();
+    answers.pots[0].home = Some(name.to_string());
+    let text = render(&answers);
+    assert!(
+        text.contains("# claude-code in ~/.claude-x [[profile]] name"),
+        "{text}"
+    );
+    let config = Config::parse(&text).unwrap();
+    assert_eq!(config.profiles.len(), 2);
+    // The value that identifies the directory is not touched.
+    assert_eq!(config.pots[0].home.as_deref(), Some(name));
+}
+
+#[test]
 fn a_whole_limit_is_written_without_a_decimal_point() {
     let text = render(&typical());
     assert!(text.contains("limit = { amount = 1000, unit = \"credits\" }"));

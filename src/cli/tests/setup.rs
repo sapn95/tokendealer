@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use super::support::{CONFIG, Rig, installed};
 use crate::cli::args::SetupArgs;
 use crate::cli::output::Output;
-use crate::cli::setup::{require_terminal, run_in};
+use crate::cli::setup::{require_terminal, run_in, scan_dir};
 use crate::config::Config;
 use crate::error::Result;
 use crate::setup::{Ask, Defaults, Scripted};
@@ -233,8 +233,55 @@ fn running_it_again_changes_nothing_and_says_so() {
     let (said, result) = run_yes(&rig, &given);
     result.unwrap();
     assert!(said.contains("already holds exactly this"));
-    assert!(said.contains("Nothing was written."));
+    assert!(!said.contains("backup at"), "{said}");
     assert_eq!(fs::read_to_string(config_file(&rig)).unwrap(), before);
+}
+
+#[test]
+fn running_it_again_still_installs_the_hooks_that_are_missing() {
+    let rig = machine();
+    let mut given = args(&rig);
+    given.yes = true;
+    run_yes(&rig, &given).1.unwrap();
+    let settings = rig.dir.path().join("home/.claude/settings.json");
+    fs::remove_file(&settings).unwrap();
+    let (said, result) = run_yes(&rig, &given);
+    result.unwrap();
+    assert!(said.contains("already holds exactly this"), "{said}");
+    assert!(settings.is_file(), "{said}");
+    assert!(said.contains("Checking what is in place:"), "{said}");
+}
+
+#[test]
+fn declining_to_replace_a_different_configuration_still_stops_there() {
+    let rig = machine();
+    fs::write(config_file(&rig), CONFIG).unwrap();
+    let ask = Scripted::new(&answers_taking_the_group()).when("Replace it", "n");
+    let (said, result) = run_asked(&rig, ask, &args(&rig));
+    result.unwrap();
+    assert!(said.contains("Nothing was written."), "{said}");
+    assert!(!said.contains("Checking what is in place:"), "{said}");
+}
+
+#[test]
+fn the_words_that_skip_the_scan_name_no_directory() {
+    let rig = machine();
+    let cwd = rig.dir("work");
+    let words = [Path::new(""), Path::new("-")];
+    let skipped = rig.scene(&cwd, |scene| words.map(|word| scan_dir(word, scene)));
+    assert_eq!(skipped, [None, None]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_scan_directory_that_is_not_utf8_is_kept_as_it_was_given() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let rig = machine();
+    let cwd = rig.dir("work");
+    let odd = Path::new(OsStr::from_bytes(b"example-\xe9"));
+    let kept = rig.scene(&cwd, |scene| scan_dir(odd, scene));
+    assert_eq!(kept, Some(cwd.join(odd)));
 }
 
 #[test]

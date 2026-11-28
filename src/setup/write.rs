@@ -21,8 +21,11 @@ const PURPOSE: &str = "the tokendealer configuration";
 pub enum Decision {
     /// Write the new configuration.
     Write,
-    /// Leave the file as it is.
+    /// Leave the file as it is, because the person or the options said no.
     Keep,
+    /// The file holds this text already, so there is nothing to write. What
+    /// follows the write, such as the hooks, may still be due.
+    Unchanged,
 }
 
 /// The plan for writing `text` as the configuration at `file`: what the file
@@ -41,7 +44,7 @@ pub fn plan(file: &Path, text: &str) -> Result<FilePlan> {
 /// Decide whether `plan` may be carried out.
 ///
 /// A file that is not there is written. One that already holds the text is
-/// left alone and said so. Otherwise what would change is shown and:
+/// left alone and said so, as [`Decision::Unchanged`]. Otherwise what would change is shown and:
 /// `force` replaces it, `yes` (nobody to ask) refuses with a
 /// [`Error::Policy`] that names `--force`, and a person is asked, the answer
 /// being no unless they say yes.
@@ -54,7 +57,7 @@ pub fn decide(ask: &mut dyn Ask, plan: &FilePlan, yes: bool, force: bool) -> Res
         ask.say(&format!(
             "{path} already holds exactly this; nothing to write."
         ));
-        return Ok(Decision::Keep);
+        return Ok(Decision::Unchanged);
     }
     ask.say(&format!(
         "A configuration is there already.\n{}",

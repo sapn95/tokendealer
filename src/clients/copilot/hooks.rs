@@ -1,0 +1,84 @@
+//! The hooks of Copilot CLI: reading what it sends and writing what it expects
+//! back.
+
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::clients::answer::{json_output, spoken};
+use crate::clients::payload::{read_object, text_or_absent};
+use crate::clients::{ClientKind, Decision, Event, EventKind, HookOutput};
+use crate::error::Result;
+
+/// The client's name for a prompt the user sent.
+pub(super) const PROMPT_SUBMITTED: &str = "userPromptSubmitted";
+
+/// The client's name for a tool call that is about to happen.
+pub(super) const PRE_TOOL_USE: &str = "preToolUse";
+
+/// The client's event names and what each one means here. The hook file names
+/// the event on the command line, and [`parse_event`] reads it back through
+/// this table.
+const EVENTS: [(&str, EventKind); 5] = [
+    ("sessionStart", EventKind::SessionStart),
+    (PROMPT_SUBMITTED, EventKind::PromptSubmit),
+    (PRE_TOOL_USE, EventKind::PreToolUse),
+    ("agentStop", EventKind::Stop),
+    ("sessionEnd", EventKind::SessionEnd),
+];
+
+/// The message of the error for a payload that cannot be read. It says nothing
+/// about the payload itself, which holds the user's prompt.
+const UNREADABLE: &str = "the hook payload of copilot is not a JSON object";
+
+/// What is read of a hook payload: the session and its directory. The prompt,
+/// the first prompt of a session and the arguments of a tool call are not
+/// declared, so they are skipped without ever becoming a value.
+#[derive(Deserialize)]
+struct Payload {
+    /// The client's id for the session.
+    #[serde(default, rename = "sessionId", deserialize_with = "text_or_absent")]
+    session_id: Option<String>,
+    /// The directory the session works in.
+    #[serde(default, deserialize_with = "text_or_absent")]
+    cwd: Option<String>,
+}
+
+/// Turn a hook payload into an event. The payload does not name its event,
+/// so `event_arg`, which the hook command line carries, does.
+pub(super) fn parse_event(event_arg: Option<&str>, payload: &str) -> Result<Event> {
+    let payload: Payload = read_object(payload, UNREADABLE)?;
+    Ok(Event {
+        client: ClientKind::Copilot,
+        kind: event_kind(event_arg),
+        session_id: payload.session_id,
+        cwd: payload.cwd.map(PathBuf::from),
+    })
+}
+
+/// The kind of event a hook command line names. A name the table does not
+/// have, and no name at all, is an event nothing acts on.
+fn event_kind(event_arg: Option<&str>) -> EventKind {
+    let named = |name: &str| {
+        let known = EVENTS
+            .iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(name));
+        known.map(|(_, kind)| *kind)
+    };
+    event_arg.and_then(named).unwrap_or(EventKind::Other)
+}
+
+/// Write a decision the way the client reads hook results: always exit code
+/// 0 and, when there is something to say, one JSON object on standard output.
+pub(super) fn render(event: &Event, decision: &Decision) -> HookOutput {
+    let answer = match (event.kind, &decision.block) {
+        (EventKind::PreToolUse, Some(reason)) => Some(json!({
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        })),
+        (EventKind::PreToolUse, None) => None,
+        _ => spoken(decision, "\n").map(|text| json!({ "additionalContext": text })),
+    };
+    json_output(answer)
+}

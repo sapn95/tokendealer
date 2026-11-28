@@ -5,7 +5,9 @@ use std::path::Path;
 use crate::cli;
 use crate::clients::ClientKind;
 use crate::dealer::{self, World};
+use crate::error::Error;
 use crate::git;
+use crate::paths::Env;
 use crate::process;
 use crate::profile::PathRule;
 use crate::render;
@@ -166,11 +168,7 @@ fn owner_check(world: &World, cwd: &Path) -> Option<Check> {
 /// failure first, with what to run, then whether each client's program is on
 /// `PATH`, which needs no configuration. Everything else needs it and is left
 /// out until it is there.
-pub fn without_config(
-    error: &crate::Error,
-    env: crate::paths::Env,
-    clients: dealer::ClientLookup,
-) -> Vec<Check> {
+pub fn without_config(error: &Error, env: Env, clients: dealer::ClientLookup) -> Vec<Check> {
     // The error says what to run: `config init` for a missing file, the
     // place and the problem for a file that does not parse.
     let first = Check::failed(error.to_string());

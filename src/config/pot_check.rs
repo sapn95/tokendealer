@@ -1,6 +1,8 @@
 //! The rules that apply to one pot: its numbers, its variables, its
 //! arguments and what its client can do.
 
+use std::fmt::Display;
+
 use crate::clients::{self, ClientKind};
 use crate::error::Result;
 use crate::paths;
@@ -36,7 +38,7 @@ impl Pot {
     /// the file does not define: both would silently never be dealt out.
     fn check_profiles(&self, config: &Config) -> Result<()> {
         if self.profiles.is_empty() {
-            return self.invalid("profiles is empty; list at least one profile".to_string());
+            return self.invalid("profiles is empty; list at least one profile");
         }
         match self.profiles.iter().find(|name| !config.has_profile(name)) {
             Some(name) => self.invalid(format!(
@@ -73,12 +75,12 @@ impl Pot {
     /// that means something different.
     fn check_limit(&self) -> Result<()> {
         match (self.client, self.limit) {
-            (ClientKind::ClaudeCode, Some(_)) => self.invalid(
-                "limit is set, but Claude Code reports its own limits; remove it".to_string(),
-            ),
-            (ClientKind::Kiro, Some(limit)) if limit.unit != Unit::Credits => self.invalid(
-                "limit.unit must be \"credits\", because that is what Kiro counts".to_string(),
-            ),
+            (ClientKind::ClaudeCode, Some(_)) => {
+                self.invalid("limit is set, but Claude Code reports its own limits; remove it")
+            }
+            (ClientKind::Kiro, Some(limit)) if limit.unit != Unit::Credits => {
+                self.invalid("limit.unit must be \"credits\", because that is what Kiro counts")
+            }
             _ => Ok(()),
         }
     }
@@ -144,24 +146,28 @@ impl Pot {
                     quote(flag)
                 ));
             };
-            if flag == "--settings" && value.trim_start().starts_with('{') {
-                return self.invalid(
-                    "args has --settings with inline JSON; it takes the path of a settings file"
-                        .to_string(),
-                );
+            if flag == "--settings" {
+                self.check_settings_file(value)?;
             }
-            // A relative path would be read in the directory of the task,
-            // which the repository and the assistant control; a settings
-            // file can hold hooks that run commands.
-            let anchored = value == "~"
-                || value.starts_with("~/")
-                || (cfg!(windows) && value.starts_with("~\\"));
-            if flag == "--settings" && !anchored && !paths::is_absolute(value, cfg!(windows)) {
-                return self.invalid(
-                    "args has --settings with a relative path; write it from the root or from ~/"
-                        .to_string(),
-                );
-            }
+        }
+        Ok(())
+    }
+
+    /// Refuse a `--settings` value that is not the path of a file the pot
+    /// owner controls. A value that starts with `{` is inline JSON, which
+    /// could grant anything. A relative path would be read in the directory
+    /// of the task, which the repository and the assistant control, and a
+    /// settings file can hold hooks that run commands.
+    fn check_settings_file(&self, value: &str) -> Result<()> {
+        if value.trim_start().starts_with('{') {
+            return self.invalid(
+                "args has --settings with inline JSON; it takes the path of a settings file",
+            );
+        }
+        if !is_anchored(value) {
+            return self.invalid(
+                "args has --settings with a relative path; write it from the root or from ~/",
+            );
         }
         Ok(())
     }
@@ -173,10 +179,7 @@ impl Pot {
         let Some(home) = &self.home else {
             return Ok(());
         };
-        // `~\` is the home directory on Windows only, as `paths` expands it.
-        let below_home =
-            home == "~" || home.starts_with("~/") || (cfg!(windows) && home.starts_with("~\\"));
-        if below_home || paths::is_absolute(home, cfg!(windows)) {
+        if is_anchored(home) {
             return Ok(());
         }
         self.invalid(format!(
@@ -290,15 +293,14 @@ impl Pot {
                 "require is empty, but there is more than one profile. A Copilot directory \
                  without a sign-in of its own answers with another GitHub sign-in found on the \
                  machine, so the pot has to prove which account it is: add a require entry \
-                 with a file of its directory and the account name that file contains"
-                    .to_string(),
+                 with a file of its directory and the account name that file contains",
             );
         }
         Ok(())
     }
 
     /// A violation in this pot, led by the pot's id so the user can find it.
-    fn invalid(&self, problem: String) -> Result<()> {
+    fn invalid<T>(&self, problem: impl Display) -> Result<T> {
         invalid(format!("pot {}: {problem}", quote(&self.id)))
     }
 }
@@ -354,4 +356,16 @@ fn valid_read_tool(text: &str) -> bool {
 pub(super) fn is_own(name: &str) -> bool {
     name.get(..OWN_PREFIX.len())
         .is_some_and(|start| start.eq_ignore_ascii_case(OWN_PREFIX))
+}
+
+/// Whether `path` is the home directory or lies below it. `~\` counts on
+/// Windows only, as `paths` expands it.
+fn is_below_home(path: &str) -> bool {
+    path == "~" || path.starts_with("~/") || (cfg!(windows) && path.starts_with("~\\"))
+}
+
+/// Whether a configured path names the same place wherever a task starts: it
+/// is absolute, or it starts at the home directory.
+fn is_anchored(path: &str) -> bool {
+    is_below_home(path) || paths::is_absolute(path, cfg!(windows))
 }

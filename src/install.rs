@@ -9,7 +9,7 @@ mod apply;
 mod b64;
 mod diff;
 mod files;
-mod hook_command;
+mod hook;
 mod mask;
 mod plan;
 mod preview;
@@ -19,13 +19,12 @@ pub use apply::{Outcome, apply};
 pub use b64::{b64_decode, b64_encode};
 pub use diff::diff;
 pub use files::read_text;
-pub use hook_command::{hook_command, is_ours};
+pub use hook::{hook_command, is_ours};
 pub use plan::{
-    COMMAND_MARKER, COMMAND_NAME, COMMAND_PURPOSE, command_plan, foreign_command, foreign_commands,
-    plans,
+    COMMAND_MARKER, COMMAND_NAME, COMMAND_PURPOSE, command_plan, foreign_commands, plans,
 };
 pub use preview::preview;
-pub use shell::{PLACEHOLDER, Shell, quote_arg, quote_program, shown_word};
+pub use shell::{Shell, quote_program, shown_word};
 
 #[cfg(test)]
 mod tests;

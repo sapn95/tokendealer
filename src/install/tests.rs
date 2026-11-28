@@ -20,6 +20,7 @@ use super::files::MAX_TEXT_BYTES;
 use super::mask::masked;
 use super::plan::command_file;
 use super::preview::{HIDDEN_LINE, shown_edits};
+use super::shell::{PLACEHOLDER, quote_arg};
 
 /// A time `apply` can be told it is.
 const NOW: Unix = 1_800_000_000;
@@ -239,7 +240,7 @@ mod apply;
 mod b64;
 mod diff;
 mod files;
-mod hook_command;
+mod hook;
 mod links;
 mod mask;
 mod plan;

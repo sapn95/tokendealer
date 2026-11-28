@@ -7,7 +7,7 @@ use std::path::Path;
 
 use crate::error::{Error, Result};
 
-/// The most text [`Config::load`] reads. A real file is a few kilobytes; the
+/// The most text [`Config::load`](super::Config::load) reads. A real file is a few kilobytes; the
 /// bound keeps a wrong path, such as a log or a device, from filling memory.
 pub(super) const MAX_BYTES: u64 = 1024 * 1024;
 

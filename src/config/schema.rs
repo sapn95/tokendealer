@@ -13,7 +13,7 @@ use super::texts::Texts;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// Must be [`VERSION`].
+    /// Must be [`VERSION`](super::VERSION).
     pub version: u32,
     /// Behaviour switches.
     #[serde(default)]
@@ -144,7 +144,7 @@ pub struct Pot {
     pub limit: Option<Limit>,
     /// The client's own data directory, if it is not the default one. Kiro
     /// cannot be pointed at a directory, so there it tells no pots apart; see
-    /// [`home_moves`].
+    /// `home_moves` in the checks.
     #[serde(default)]
     pub home: Option<String>,
     /// A session belongs to this pot when every variable has the given value.

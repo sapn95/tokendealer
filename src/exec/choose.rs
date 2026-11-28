@@ -8,7 +8,6 @@ use crate::dealer::{self, World};
 use crate::error::{Error, Result};
 use crate::process;
 use crate::profile::Resolved;
-use crate::store;
 
 use super::handover::handover_pot;
 use super::require::check_require;
@@ -137,9 +136,9 @@ fn caller_profile(
     let Some(profile) = certain(dealer::session_profile(world, Some((client, id)), dir))? else {
         return refuse(format!(
             "this {client} session has no profile, so it gets no task; set one with: \
-             {} profile set <name> --client {client} --session {}",
+             {} profile set <name> --client {client} {}",
             world.program,
-            store::safe_name(id)
+            dealer::session_flag(id)
         ));
     };
     match here.filter(|here| here.profile != profile.profile) {

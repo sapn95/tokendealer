@@ -190,7 +190,8 @@ impl Notes {
 ///    naming the next pot of the profile ([`crate::rank::best`] of the other
 ///    pots) from the stored readings. Of several thresholds a window has
 ///    crossed, the highest one counts.
-/// 9. **A session start** then removes the session records of its client
+/// 9. **A session start** then renews the record of its own session, if it
+///    has one, and removes the session records of its client
 ///    that nobody touched for [`crate::store::SESSION_TTL_DAYS`], and the
 ///    temporary files a killed writer left next to them. This comes after
 ///    the answer is made, and its failure changes nothing.
@@ -231,9 +232,24 @@ pub fn handle(world: &World, event: &Event) -> Decision {
     };
     let decision = decide(world, &scene);
     if scene.kind == EventKind::SessionStart {
+        renew_this_session(world, &scene);
         forget_old_sessions(world, scene.client);
     }
     decision
+}
+
+/// Renew the record of the session that is starting, if it has one, so that
+/// the sweep that follows does not take it for old. A resumed session can
+/// start with a record nobody touched for longer than the time to live, and
+/// nothing else writes to it at a session start: its pin would be lost.
+fn renew_this_session(world: &World, scene: &Scene) {
+    let Some((client, id)) = scene.session() else {
+        return;
+    };
+    if matches!(world.store.session(client, id), Ok(Some(_))) {
+        // Saved as it is: what dates a record is the time of its file.
+        let _ = world.store.update_session(client, id, |_| ());
+    }
 }
 
 /// Steps 3 to 8 of [`handle`]: what the session of `scene` is told.

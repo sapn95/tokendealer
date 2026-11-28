@@ -47,6 +47,24 @@ fn a_session_id_is_written_into_the_ask_command_as_its_safe_name() {
 }
 
 #[test]
+fn a_session_id_that_starts_with_a_hyphen_is_joined_to_its_flag() {
+    // Written as a separate word the command line would read it as a flag.
+    let machine = machine();
+    let elsewhere = machine.dir("elsewhere");
+    let prompt = Event {
+        session_id: Some("-example".to_string()),
+        ..event(ClientKind::Kiro, EventKind::PromptSubmit, &elsewhere)
+    };
+    let context = answer(&machine, &prompt).context.unwrap();
+    assert!(
+        context.contains("--client kiro --session=-example`"),
+        "{context}"
+    );
+    assert_eq!(session_flag("example-1"), "--session example-1");
+    assert_eq!(session_flag("-example"), "--session=-example");
+}
+
+#[test]
 fn the_session_the_ask_command_names_is_the_one_the_hook_reads() {
     let machine = machine_with("brief = false");
     let elsewhere = machine.dir("elsewhere");

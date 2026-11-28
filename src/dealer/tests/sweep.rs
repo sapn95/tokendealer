@@ -33,6 +33,40 @@ fn a_session_start_removes_the_records_of_its_client_nobody_touched_within_the_t
 }
 
 #[test]
+fn a_session_start_keeps_the_old_record_of_its_own_session() {
+    // A resumed session: its pin is in a record nobody touched for longer
+    // than the time to live, and nothing writes to it before the sweep.
+    let machine = machine_with("brief = false");
+    aged_record(&machine, ClientKind::Kiro, SESSION, TTL_SECS + 60);
+    machine
+        .store
+        .update_session(ClientKind::Kiro, SESSION, |record| {
+            record.pinned_profile = Some("work".to_string());
+        })
+        .unwrap();
+    let file = machine
+        .dirs
+        .state_dir
+        .join(store::session_key(ClientKind::Kiro, SESSION));
+    let age = std::time::Duration::from_secs(u64::try_from(TTL_SECS + 60).unwrap());
+    let handle = fs::File::options().write(true).open(file).unwrap();
+    handle
+        .set_modified(std::time::SystemTime::now() - age)
+        .unwrap();
+    let repo = machine.dir("work/repo");
+    answer(
+        &machine,
+        &event(ClientKind::Kiro, EventKind::SessionStart, &repo),
+    );
+    let record = machine
+        .store
+        .session(ClientKind::Kiro, SESSION)
+        .unwrap()
+        .expect("the record of the starting session was swept");
+    assert_eq!(record.pinned_profile.as_deref(), Some("work"));
+}
+
+#[test]
 fn a_session_start_keeps_the_records_touched_within_the_ttl() {
     let machine = machine_with("brief = false");
     aged_record(&machine, ClientKind::Kiro, "example-young", TTL_SECS - 60);

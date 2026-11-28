@@ -43,6 +43,7 @@ pub(crate) use self::pins::source_name;
 pub(crate) use self::readings::{keep_reading, keep_status_reading, source_ctx, stored_reading};
 pub(crate) use self::resolve::{has_include, resolved_dir, shown_profile, skipped_for_owner};
 pub(crate) use self::text::pot_ids;
+pub(crate) use self::unprofiled::session_flag;
 
 use crate::clients::{Client, ClientKind};
 use crate::config::Config;

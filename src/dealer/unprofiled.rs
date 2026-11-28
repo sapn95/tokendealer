@@ -59,10 +59,23 @@ fn pin_command(world: &World, scene: &Scene, dir: &str) -> String {
         // safe name is made of characters no shell acts on, and it is the
         // name the record is stored under anyway.
         Some(id) => format!(
-            "{program} profile set <name> --client {} --session {}",
+            "{program} profile set <name> --client {} {}",
             scene.client,
-            store::safe_name(id)
+            session_flag(id)
         ),
         None => format!("{program} profile set <name> --dir {dir}"),
+    }
+}
+
+/// The `--session` flag of a command line that names the session `id`, with
+/// the id as [`store::safe_name`] writes it. The name keeps a leading `-`,
+/// which the command line takes for the start of another flag, so then the
+/// value is joined to the flag with `=`.
+pub(crate) fn session_flag(id: &str) -> String {
+    let name = store::safe_name(id);
+    if name.starts_with('-') {
+        format!("--session={name}")
+    } else {
+        format!("--session {name}")
     }
 }

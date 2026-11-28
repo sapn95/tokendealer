@@ -3,7 +3,7 @@
 use super::*;
 
 /// Command lines and the words they split into.
-const ACCEPTED: [(&str, &[&str]); 29] = [
+const ACCEPTED: [(&str, &[&str]); 27] = [
     ("", &[]),
     ("   \t ", &[]),
     ("tokendealer", &["tokendealer"]),
@@ -39,17 +39,28 @@ const ACCEPTED: [(&str, &[&str]); 29] = [
         "tokendealer run -- \"line one\nline two\"",
         &["tokendealer", "run", "--", "line one\nline two"],
     ),
-    ("\"say \\\"hi\\\"\"", &["say \"hi\""]),
-    ("\"cost: \\$5\"", &["cost: $5"]),
-    ("\"tick \\` tock\"", &["tick ` tock"]),
-    ("\"back \\\\ slash\"", &["back \\ slash"]),
-    ("\"keeps \\n\"", &["keeps \\n"]),
-    ("\"joined\\\nline\"", &["joinedline"]),
-    // A backslash outside quotes makes the next character plain.
-    ("a\\ b", &["a b"]),
-    ("a\\;b", &["a;b"]),
-    ("a\\$b a\\`b a\\(b", &["a$b", "a`b", "a(b"]),
-    ("\\\\", &["\\"]),
+    // A backslash is an ordinary character inside single quotes only.
+    (
+        "tokendealer run -- 'a\\\"b'",
+        &["tokendealer", "run", "--", "a\\\"b"],
+    ),
+    // A doubled quote is two empty-joined strings to POSIX and one quote to
+    // PowerShell; both end the word at the same place.
+    ("\"a\"\"b\"", &["ab"]),
+    ("'a''b'", &["ab"]),
+    // A typographic quote of the other kind is plain text in both shells.
+    ("'it\u{201c}s'", &["it\u{201c}s"]),
+    ("\"it\u{2019}s\"", &["it\u{2019}s"]),
+    // A quoted program name may hold what an unquoted one may not.
+    (
+        "'/opt/a*b/tokendealer' run",
+        &["/opt/a*b/tokendealer", "run"],
+    ),
+    (
+        "\"/opt/[x]/tokendealer\" run",
+        &["/opt/[x]/tokendealer", "run"],
+    ),
+    ("'~/bin/tokendealer'", &["~/bin/tokendealer"]),
     // Quotes alone make a word; quotes inside a word join.
     ("''", &[""]),
     ("a '' b", &["a", "", "b"]),
@@ -81,7 +92,7 @@ fn plain_commands_are_split_into_their_words() {
 }
 
 /// Command lines and the reason each is refused.
-const REFUSED: [(&str, Control); 40] = [
+const REFUSED: [(&str, Control); 39] = [
     ("a; b", Control::Operator),
     ("a ;b", Control::Operator),
     ("a;", Control::Operator),
@@ -99,7 +110,6 @@ const REFUSED: [(&str, Control); 40] = [
     ("a\nb", Control::Newline),
     ("a\n", Control::Newline),
     ("\na", Control::Newline),
-    ("a\\\nb", Control::Newline),
     ("a $HOME", Control::Expansion),
     ("a ${HOME}", Control::Expansion),
     ("a $(b)", Control::Expansion),
@@ -117,11 +127,11 @@ const REFUSED: [(&str, Control); 40] = [
     ("a )", Control::Grouping),
     ("a 'b", Control::Unterminated),
     ("a \"b", Control::Unterminated),
-    ("a \"b\\", Control::Unterminated),
-    ("a\\", Control::Unterminated),
+    ("a\\", Control::Backslash),
+    ("a \"b\\", Control::Backslash),
+    ("a\\\nb", Control::Backslash),
     ("a\0b", Control::Nul),
     ("a '\0'", Control::Nul),
-    ("a \\\0", Control::Nul),
 ];
 
 #[test]
@@ -132,8 +142,10 @@ fn shell_control_is_refused_with_its_reason() {
 }
 
 #[test]
-fn a_nul_after_a_backslash_in_double_quotes_is_refused() {
-    assert_eq!(plain_words("\"a\\\0\""), Err(Control::Nul));
+fn a_backslash_is_refused_before_a_nul_after_it_is_looked_at() {
+    for command in ["a \\\0", "\"a\\\0\""] {
+        assert_eq!(plain_words(command), Err(Control::Backslash), "{command:?}");
+    }
 }
 
 #[test]
@@ -151,11 +163,124 @@ fn every_reason_has_words_that_quote_nothing() {
         Control::Expansion,
         Control::Grouping,
         Control::Newline,
+        Control::Backslash,
+        Control::Quote,
+        Control::Pattern,
         Control::Unterminated,
         Control::Nul,
     ];
     for reason in reasons {
         let text = reason.to_string();
         assert!(!text.is_empty() && !text.contains('\n'), "{text:?}");
+    }
+}
+
+/// What a PowerShell breakout looks like to the POSIX lexer: each of these is
+/// one quoted word to POSIX, and to PowerShell it ends a string and runs a
+/// second command. Every one is refused, whatever the platform.
+const POWERSHELL_PAYLOADS: [(&str, Control); 16] = [
+    // The backslash does not escape a double quote in PowerShell.
+    (
+        "tokendealer run -- \"task\\\"; whoami; #\"",
+        Control::Backslash,
+    ),
+    (
+        "tokendealer run -- \"task\\\" ; whoami\"",
+        Control::Backslash,
+    ),
+    ("tokendealer run -- task\\\"; whoami; #", Control::Backslash),
+    ("tokendealer run -- \"a\\\\\"", Control::Backslash),
+    ("tokendealer run -- \\\"", Control::Backslash),
+    (
+        "tokendealer run -- C:\\Users\\example-user",
+        Control::Backslash,
+    ),
+    // The backtick is the escape character of PowerShell.
+    ("tokendealer run -- `\"; whoami; #", Control::Expansion),
+    ("tokendealer run -- \"a`\"; whoami; #\"", Control::Expansion),
+    ("tokendealer run -- \"a`$b\"", Control::Expansion),
+    // `$(...)` and variables run or read inside double quotes.
+    ("tokendealer run -- \"$(whoami)\"", Control::Expansion),
+    ("tokendealer run -- \"$env:HOME\"", Control::Expansion),
+    ("tokendealer run -- $(whoami)", Control::Expansion),
+    // Separators and comments after a string a lexer thought was closed.
+    ("tokendealer run -- a; whoami", Control::Operator),
+    ("tokendealer run -- a ; whoami # b", Control::Operator),
+    ("tokendealer run -- 'a\u{2019}; whoami; #'", Control::Quote),
+    (
+        "tokendealer run -- \"a\u{201d}; whoami; #\"",
+        Control::Quote,
+    ),
+];
+
+#[test]
+fn powershell_breakouts_are_refused() {
+    for (command, reason) in POWERSHELL_PAYLOADS {
+        assert_eq!(plain_words(command), Err(reason), "{command:?}");
+    }
+}
+
+#[test]
+fn a_doubled_quote_cannot_hide_a_separator_from_either_shell() {
+    // To POSIX these are joined strings, to PowerShell one string with a
+    // quote in it. A separator is inside the quotes for both, or outside for
+    // both, and an outside one is refused.
+    let inside = ["\"a\"\"; whoami\"", "'a''; whoami'"];
+    for command in inside {
+        assert!(plain_words(command).is_ok(), "{command:?}");
+    }
+    assert_eq!(plain_words("\"a\"\" ; whoami"), Err(Control::Unterminated));
+    assert_eq!(plain_words("'a'' ; whoami"), Err(Control::Unterminated));
+    assert_eq!(plain_words("\"a\"\"\" ; whoami"), Err(Control::Operator));
+}
+
+#[test]
+fn a_typographic_quote_is_plain_text_where_the_other_kind_is_open() {
+    for command in [
+        "'say \u{201c}hi\u{201d}'",
+        "\"it\u{2018}s\"",
+        "\"it\u{201a}s\"",
+    ] {
+        assert!(plain_words(command).is_ok(), "{command:?}");
+    }
+    for quote in CURLY_SINGLE.into_iter().chain(CURLY_DOUBLE) {
+        let bare = format!("tokendealer run -- a{quote}b");
+        assert_eq!(plain_words(&bare), Err(Control::Quote), "{quote:?}");
+    }
+}
+
+/// Program words that a shell may expand into another program.
+const PATTERNS: [&str; 14] = [
+    "/opt/*/tokendealer run",
+    "/opt/tokendeale? run",
+    "/opt/[a]/tokendealer run",
+    "/opt/a]/tokendealer run",
+    "/opt/{a,b}/tokendealer run",
+    "/opt/a}/tokendealer run",
+    "~/bin/tokendealer run",
+    "~",
+    "tokendealer* run",
+    "/opt/\"quoted\"/*/tokendealer",
+    "'quoted'?",
+    "*",
+    "?tokendealer",
+    "/opt/proj[1]/tokendealer",
+];
+
+#[test]
+fn an_unquoted_program_word_with_a_pattern_character_is_refused() {
+    for command in PATTERNS {
+        assert_eq!(plain_words(command), Err(Control::Pattern), "{command:?}");
+    }
+}
+
+#[test]
+fn a_pattern_character_is_fine_after_the_program_word() {
+    for command in [
+        "tokendealer run -- *.rs",
+        "tokendealer ~ ? [a] {b}",
+        "a '' ~",
+    ] {
+        assert!(plain_words(command).is_ok(), "{command:?}");
     }
 }

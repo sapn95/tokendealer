@@ -190,7 +190,7 @@ fn an_empty_list_of_tools_allows_none_and_still_allows_the_handover() {
 }
 
 /// Commands that do nothing but run this program.
-const HANDOVERS: [&str; 13] = [
+const HANDOVERS: [&str; 12] = [
     "tokendealer",
     "tokendealer run -- fix the failing test",
     "  tokendealer   run  -- go  ",
@@ -203,7 +203,6 @@ const HANDOVERS: [&str; 13] = [
     "\"tokendealer\" run -- go",
     "tokendealer status",
     "tokendealer models --json",
-    "tokendealer run -- \"cost: \\$5 and a \\` tick\"",
 ];
 
 #[test]
@@ -227,7 +226,7 @@ fn the_tool_name_does_not_matter_for_a_shell_call() {
 }
 
 /// Commands that are not a plain call of this program.
-const NOT_HANDOVERS: [&str; 33] = [
+const NOT_HANDOVERS: [&str; 37] = [
     "",
     "   ",
     "ls",
@@ -261,6 +260,11 @@ const NOT_HANDOVERS: [&str; 33] = [
     "/usr/bin/example/tokendealer run",
     "./tokendealer run",
     "tokendealer-evil run",
+    // A backslash means something else to PowerShell than to a POSIX shell.
+    "tokendealer run -- \"task\\\"; whoami; #\"",
+    "tokendealer run -- \"cost: \\$5 and a \\` tick\"",
+    "tokendealer run -- a\\ b",
+    "tokendealer run -- 'a\u{2019}; whoami; #'",
 ];
 
 #[test]
@@ -292,7 +296,7 @@ fn the_word_the_hooks_name_the_program_by_is_this_program_too() {
         })
     };
     assert!(runs(by_path, "'/opt/example tools/tokendealer' run -- go"));
-    assert!(runs(by_path, "/opt/example\\ tools/tokendealer run"));
+    assert!(!runs(by_path, "/opt/example\\ tools/tokendealer run"));
     assert!(runs(by_path, "tokendealer run"));
     assert!(!runs(by_path, "/opt/example tools/tokendealer run"));
     assert!(!runs(by_path, "/opt/other/tokendealer run"));
@@ -413,4 +417,22 @@ fn a_tool_call_that_is_answered_with_nothing_writes_no_state() {
         }
         assert_eq!(files_below(&machine.dirs.state_dir), before, "{settings}");
     }
+}
+
+#[test]
+fn a_program_name_that_is_a_pattern_is_this_program_only_when_quoted() {
+    // A shell expands an unquoted `[1]` into whatever path matches, which
+    // may be another program than the one the word names.
+    let machine = machine_with(SETTINGS);
+    let by_path = "'/opt/proj[1]/tokendealer'";
+    let runs = |command: &str| {
+        machine.with(|world| {
+            let mut world = world.with_config(world.config);
+            world.program = by_path;
+            runs_this_program(&world, command)
+        })
+    };
+    assert!(runs("'/opt/proj[1]/tokendealer' run -- go"));
+    assert!(!runs("/opt/proj[1]/tokendealer run -- go"));
+    assert!(!runs("/opt/proj[?]/tokendealer run -- go"));
 }

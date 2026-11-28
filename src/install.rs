@@ -124,7 +124,11 @@ pub fn command_plan(
         .join("skills")
         .join(COMMAND_NAME)
         .join("SKILL.md");
-    let before = read_text(&path)?;
+    // A file that cannot be read as text, too large or not UTF-8, is not one
+    // install wrote, so it counts as someone else's and stops nothing else.
+    let Ok(before) = read_text(&path) else {
+        return Ok(None);
+    };
     let ours = before.as_deref().is_none_or(is_our_command);
     let plan = |content: String, before: Option<String>| FilePlan {
         path: path.clone(),
@@ -167,7 +171,10 @@ pub fn foreign_command(client_dir: &Path) -> Result<Option<PathBuf>> {
         .join("skills")
         .join(COMMAND_NAME)
         .join("SKILL.md");
-    let foreign = read_text(&path)?.is_some_and(|text| !is_our_command(&text));
+    let foreign = match read_text(&path) {
+        Ok(text) => text.is_some_and(|text| !is_our_command(&text)),
+        Err(_) => true,
+    };
     Ok(foreign.then_some(path))
 }
 

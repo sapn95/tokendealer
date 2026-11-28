@@ -41,6 +41,7 @@ fn name(command: &Command) -> &'static str {
         Command::Install { .. } => "install",
         Command::Doctor => "doctor",
         Command::Config { .. } => "config",
+        Command::Setup(_) => "setup",
         Command::Hook { .. } => "hook",
         Command::Statusline { .. } => "statusline",
     }

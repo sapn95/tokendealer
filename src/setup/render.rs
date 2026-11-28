@@ -6,7 +6,7 @@
 //! that does not pass.
 
 use super::answers::{Answers, PotAnswer};
-use crate::config::{Config, Cost, OnMismatch, Unit, UnknownProfile};
+use crate::config::{Config, Cost, Unit, UnknownProfile};
 use crate::error::Result;
 use crate::render::printable;
 
@@ -59,11 +59,7 @@ pub fn render(answers: &Answers) -> String {
     text.push_str(&format!("unknown_profile = {}\n", quote(unknown)));
     text.push_str(ON_MISMATCH_COMMENT);
     text.push('\n');
-    let mismatch = match answers.settings.on_mismatch {
-        OnMismatch::Warn => "warn",
-        OnMismatch::Block => "block",
-        OnMismatch::Ignore => "ignore",
-    };
+    let mismatch = answers.settings.on_mismatch.as_str();
     text.push_str(&format!("on_mismatch = {}\n", quote(mismatch)));
     for (index, profile) in answers.profiles.iter().enumerate() {
         text.push('\n');

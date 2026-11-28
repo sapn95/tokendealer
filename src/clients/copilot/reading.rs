@@ -30,11 +30,16 @@ pub(super) fn scan_key(pot_id: &str) -> String {
 pub(super) fn read_usage(pot: &Pot, ctx: &SourceCtx) -> Result<Option<Reading>> {
     let session_state = pot_home(pot, DEFAULT_HOME, ctx.home).join(SESSION_STATE);
     let key = scan_key(&pot.id);
-    let cached: Cache = ctx.store.read(&key)?.unwrap_or_default();
+    let dir = session_state.to_string_lossy().into_owned();
+    let mut cached: Cache = ctx.store.read(&key)?.unwrap_or_default();
+    if cached.dir != dir {
+        cached = Cache::default();
+    }
     let mut budget = Budget::new(ctx.max_bytes);
-    let Some((cache, complete)) = scan(&session_state, &cached, &mut budget, ctx.now)? else {
+    let Some((mut cache, complete)) = scan(&session_state, &cached, &mut budget, ctx.now)? else {
         return Ok(None);
     };
+    cache.dir = dir;
     // A hook runs this on many prompts; most of the time nothing is new.
     if cache != cached {
         ctx.store.write(&key, &cache)?;

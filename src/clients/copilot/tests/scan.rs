@@ -113,6 +113,7 @@ fn an_offset_beyond_the_end_of_its_log_is_not_believed() {
     };
     let cache = Cache {
         logs: BTreeMap::from([(SESSION.to_string(), stale)]),
+        ..Cache::default()
     };
     machine
         .store
@@ -138,6 +139,7 @@ fn a_scan_cache_of_fifty_thousand_sessions_is_written_and_read_back() {
     let name = |session: u64| format!("0a1b2c3d-0000-4000-8000-{session:012}");
     let cache = Cache {
         logs: (0..50_000).map(|n| (name(n), state(n))).collect(),
+        ..Cache::default()
     };
     machine.store.write(&scan_key(&pot.id), &cache).unwrap();
     assert!(fs::metadata(machine.cache_file(&pot)).unwrap().len() > 1024 * 1024);
@@ -510,4 +512,57 @@ fn a_scan_that_learned_nothing_leaves_the_cache_file_alone() {
     fs::write(&file, &compact).unwrap();
     assert_eq!(machine.share(), of_limit(3.0));
     assert_eq!(fs::read_to_string(&file).unwrap(), compact);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_log_that_cannot_be_read_makes_the_reading_wait_until_it_can() {
+    use std::os::unix::fs::PermissionsExt;
+    let machine = Machine::new();
+    let log = machine.write_log(SESSION, &[checkpoint(THIS_MONTH, 5 * CREDIT, 1)]);
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o000)).unwrap();
+    if File::open(&log).is_ok() {
+        fs::set_permissions(&log, fs::Permissions::from_mode(0o644)).unwrap();
+        eprintln!("skipped: a file without permissions can still be opened here");
+        return;
+    }
+    // Reported as nothing used, it would be taken for a complete reading.
+    let unreadable = machine.usage(&credit_pot(), None);
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(unreadable, None);
+    assert_eq!(machine.share(), of_limit(5.0));
+}
+
+#[test]
+fn two_sessions_that_count_the_same_are_both_kept_when_one_log_goes() {
+    let machine = Machine::new();
+    let lines = [checkpoint(THIS_MONTH, 2 * CREDIT, 1)];
+    machine.write_log(SESSION, &lines);
+    machine.write_log(OTHER_SESSION, &lines);
+    assert_eq!(machine.share(), of_limit(4.0));
+    fs::remove_dir_all(machine.sessions().join(SESSION)).unwrap();
+    assert_eq!(machine.share(), of_limit(4.0));
+}
+
+#[test]
+fn a_pot_whose_directory_changed_does_not_keep_the_cache_of_the_old_one() {
+    let machine = Machine::new();
+    let at = |dir: &str| {
+        let home = machine.root.path().join(dir);
+        let log = home.join(SESSION_STATE).join(SESSION).join(EVENT_LOG);
+        (home, log)
+    };
+    let (home_a, log_a) = at("a");
+    let (home_b, log_b) = at("b");
+    // Same length, same newline, same time: only the count differs.
+    for (log, credits) in [(&log_a, 2), (&log_b, 3)] {
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        fs::write(log, text(&[checkpoint(THIS_MONTH, credits * CREDIT, 1)])).unwrap();
+        date(log, now());
+    }
+    let limit = format!("limit = {{ amount = {CREDIT_LIMIT}, unit = \"credits\" }}");
+    let pot_in = |home: &Path| pot(&format!("home = {:?}\n{limit}", home.to_str().unwrap()));
+    let share = |home: &Path| machine.usage(&pot_in(home), None).unwrap().windows[0].used;
+    assert_eq!(share(&home_a), of_limit(2.0));
+    assert_eq!(share(&home_b), of_limit(3.0));
 }

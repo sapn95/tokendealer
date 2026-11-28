@@ -12,6 +12,11 @@ use crate::time::{self, Unix};
 /// builds it again from the logs.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Cache {
+    /// The `session-state` directory these entries were read from. A pot
+    /// whose directory changed starts from nothing: its old entries describe
+    /// other logs. Empty for a cache written before this was kept.
+    #[serde(default)]
+    pub(super) dir: String,
     /// One entry per event log, by the name of its session's directory.
     pub(super) logs: BTreeMap<String, LogState>,
 }

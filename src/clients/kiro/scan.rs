@@ -16,7 +16,7 @@ pub(super) const LOG_FILE: &str = "messages.jsonl";
 
 /// What a scan of the session logs came to.
 pub(super) enum Scan {
-    /// The pot's directory has no session logs at all.
+    /// The pot's directory has no session logs, and the cache holds no usage.
     NoLogs,
     /// The byte limit was reached before the end; the cache says how far.
     Stopped,
@@ -31,10 +31,15 @@ pub(super) enum Scan {
 /// error: a single log that cannot be read is skipped, as [`scan_logs`]
 /// says.
 pub(super) fn scan(sessions: &Path, key: &str, ctx: &SourceCtx, horizon: Unix) -> Result<Scan> {
-    let Some(logs) = log_files(sessions)? else {
-        return Ok(Scan::NoLogs);
-    };
+    let found = log_files(sessions)?;
     let stored: ScanCache = ctx.store.read(key)?.unwrap_or_default();
+    // A sessions directory that is gone is an empty one for a pot that still
+    // holds usage from logs it has seen: deleting the logs keeps their usage.
+    let logs = match found {
+        Some(logs) => logs,
+        None if stored.holds_usage() => Vec::new(),
+        None => return Ok(Scan::NoLogs),
+    };
     let mut cache = stored.carried_over(&logs);
     let finished = scan_logs(&logs, &mut cache, &mut Budget::new(ctx.max_bytes));
     cache.forget_before(horizon);

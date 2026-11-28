@@ -118,6 +118,12 @@ impl ScanCache {
         ScanCache { files }
     }
 
+    /// Whether any record holds an entry: usage that is kept although its
+    /// log may be gone.
+    pub(super) fn holds_usage(&self) -> bool {
+        self.files.values().any(|record| !record.entries.is_empty())
+    }
+
     /// Drop the entries written before `horizon`, so that the cache holds
     /// what the current period and the month before need however long the
     /// logs are kept, and the record of a gone log once it holds nothing.

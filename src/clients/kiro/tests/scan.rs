@@ -64,6 +64,19 @@ fn a_log_that_is_gone_keeps_its_usage_and_drops_its_offset() {
 }
 
 #[test]
+fn the_usage_of_logs_is_kept_when_the_whole_sessions_directory_is_gone() {
+    let machine = Machine::new();
+    machine.write_log(
+        "workspace-a",
+        "sess_1",
+        &usage_line("2026-11-27T10:00:00.000Z", 0.25),
+    );
+    assert_eq!(machine.used(), 0.25 / POT_LIMIT);
+    fs::remove_dir_all(machine.sessions()).unwrap();
+    assert_eq!(machine.used(), 0.25 / POT_LIMIT);
+}
+
+#[test]
 fn the_usage_of_a_gone_log_is_forgotten_with_its_month() {
     let machine = Machine::new();
     machine.write_log(

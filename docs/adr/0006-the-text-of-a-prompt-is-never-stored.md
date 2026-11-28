@@ -29,7 +29,11 @@ prompt.
 
 The payload is read into a struct that declares only those fields. Every other
 member, the prompt first of all, is skipped by the parser without ever
-becoming a value, and a field of the wrong type counts as absent. A payload
+becoming a value, and a field of the wrong type counts as absent. A member
+that can have more than one shape, such as the arguments of a Copilot tool call,
+is read by a visitor that keeps the text it needs and skips the rest. A derived
+`untagged` enum is not used for it, because that reads the whole value into
+memory before it picks a variant. A payload
 that is not a JSON object is an error that says so and no more: the parser's
 own message is not passed on, because it can quote the payload.
 

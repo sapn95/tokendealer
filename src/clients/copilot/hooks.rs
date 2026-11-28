@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::clients::answer::{json_output, spoken};
-use crate::clients::payload::{command_or_absent, read_object, text_or_absent, tool_of};
+use crate::clients::payload::{command_in_json_or_object, read_object, text_or_absent, tool_of};
 use crate::clients::{ClientKind, Decision, Event, EventKind, HookOutput};
 use crate::error::Result;
 
@@ -48,37 +48,13 @@ struct Payload {
     #[serde(default, rename = "toolName", deserialize_with = "text_or_absent")]
     tool_name: Option<String>,
     /// The command line of that tool, when its arguments have one as text.
-    #[serde(default, rename = "toolArgs", deserialize_with = "command_in_args")]
+    /// They arrive as a string that holds a JSON object, or as the object.
+    #[serde(
+        default,
+        rename = "toolArgs",
+        deserialize_with = "command_in_json_or_object"
+    )]
     command: Option<String>,
-}
-
-/// Read `toolArgs`. The client documents them as a string that holds a JSON
-/// object, and that is read as a tool input; an object is read the same way,
-/// in case a version sends one. Anything else, and text that is no JSON
-/// object, gives none.
-fn command_in_args<'de, D>(deserializer: D) -> std::result::Result<Option<String>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    /// The arguments as a payload carries them.
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Args {
-        /// Text: the JSON of the arguments.
-        Text(String),
-        /// An object, or anything else.
-        Input(#[serde(deserialize_with = "command_or_absent")] Option<String>),
-    }
-    Ok(match Args::deserialize(deserializer)? {
-        Args::Text(text) => {
-            let mut inner = serde_json::Deserializer::from_str(&text);
-            let command = command_or_absent(&mut inner).ok().flatten();
-            // Text that goes on after the object is not what the client
-            // would run.
-            command.filter(|_| inner.end().is_ok())
-        }
-        Args::Input(command) => command,
-    })
 }
 
 /// Turn a hook payload into an event. The payload does not name its event,

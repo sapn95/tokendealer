@@ -66,3 +66,15 @@ fn a_debug_print_of_an_event_shows_no_command() {
     let event = Copilot.parse_event(Some("preToolUse"), &payload).unwrap();
     assert!(!format!("{event:?}").contains("example-command"));
 }
+
+#[test]
+fn members_that_are_not_needed_do_not_change_what_is_read() {
+    // Arguments of an edit tool carry file contents next to anything else;
+    // only the command is looked at, whichever way they arrive.
+    let big = r#""content":{"lines":["a","b",{"c":[1,2,3]}],"n":null},"flag":true"#;
+    let object = format!("{{{big},\"command\":\"ls\",\"last\":[[]]}}");
+    let as_text = serde_json::to_string(&object).unwrap();
+    for args in [object.as_str(), as_text.as_str()] {
+        assert_eq!(tool_of(args).command.as_deref(), Some("ls"), "{args}");
+    }
+}

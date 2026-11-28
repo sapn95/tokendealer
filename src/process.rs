@@ -433,8 +433,10 @@ impl Briefly {
     }
 }
 
-/// [`start_briefly`] and [`Briefly::finish`] in one.
+/// [`start_briefly`] and [`Briefly::finish`] in one. Only Unix tests call
+/// it, through the stage's helper of the same name.
 #[cfg(test)]
+#[cfg_attr(not(unix), allow(dead_code))]
 fn capture_briefly(line: &ShellLine, cwd: &Path, limit: Duration, env: Env) -> Result<String> {
     start_briefly(line, cwd, env)?.finish(limit, env)
 }

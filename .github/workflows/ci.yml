@@ -115,7 +115,7 @@ jobs:
         # catches what `cfg` gets wrong without a second set of runners.
         include:
           - os: ubuntu-latest
-            other: aarch64-unknown-linux-gnu
+            other: aarch64-unknown-linux-musl
           - os: macos-latest
             other: x86_64-apple-darwin
           - os: windows-latest

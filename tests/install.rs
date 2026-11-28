@@ -887,3 +887,24 @@ fn a_td_command_file_that_cannot_be_read_as_text_does_not_stop_the_hooks() {
         assert_eq!(fs::read(&file).unwrap(), [0xff, 0xfe, 0x00, 0x41]);
     }
 }
+
+#[test]
+fn doctor_without_a_configuration_says_so_and_still_looks_for_the_clients() {
+    let bench = Bench::standard();
+    fs::remove_file(bench.config_file()).unwrap();
+    let doctor = bench.call(&["doctor"]).run();
+    assert_eq!(doctor.code, 1, "{doctor:?}");
+    let lines = common::lines(&doctor.out);
+    assert!(
+        lines
+            .first()
+            .is_some_and(|line| line.starts_with("!! configuration: no configuration file at")),
+        "{doctor:?}"
+    );
+    assert_eq!(lines.len(), 4, "{doctor:?}");
+    for (line, program) in lines[1..].iter().zip(["claude", "kiro-cli", "copilot"]) {
+        let found = line.starts_with("ok ") && line.contains(&format!("{program} is at"));
+        let missing = line.ends_with(&format!("{program} is not on PATH"));
+        assert!(found || missing, "{line}");
+    }
+}

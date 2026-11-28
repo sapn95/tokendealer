@@ -296,7 +296,8 @@ fn prompt_without_profile(bench: &Bench) -> Ran {
 /// The command the ask tells the assistant to run, with the profile the
 /// user chose in place of `<name>`.
 fn command_of_the_ask(context: &str, profile: &str) -> Vec<String> {
-    let (_, command) = context.split_once("by running: ").unwrap();
+    let (_, rest) = context.split_once("by running `").unwrap();
+    let (command, _) = rest.split_once('`').unwrap();
     let words = command.split_whitespace();
     words.map(|word| word.replace("<name>", profile)).collect()
 }
@@ -649,7 +650,9 @@ fn this_session_outside_a_chat_is_refused_and_pins_nothing() {
         .run();
     assert_eq!(blank.code, 2, "{blank:?}");
     assert!(
-        blank.err.contains("`KIRO_SESSION_ID` holds no session id"),
+        blank
+            .err
+            .contains("none of `KIRO_SESSION_ID` holds a session id"),
         "{blank:?}"
     );
     let client_alone = bench

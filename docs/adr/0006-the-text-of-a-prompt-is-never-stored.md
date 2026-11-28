@@ -1,4 +1,4 @@
-# 0006 — The text of a prompt is never stored
+# 0006: The text of a prompt is never stored
 
 **Status:** accepted, 2026-11-28.
 

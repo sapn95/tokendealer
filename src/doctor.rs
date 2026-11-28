@@ -124,6 +124,28 @@ pub fn report(world: &World) -> Vec<Check> {
     checks
 }
 
+/// The report `doctor` gives when the configuration cannot be loaded: that
+/// failure first, with what to run, then whether each client's program is on
+/// `PATH`, which needs no configuration. Everything else needs it and is left
+/// out until it is there.
+pub fn without_config(
+    error: &crate::Error,
+    env: crate::paths::Env,
+    clients: dealer::ClientLookup,
+) -> Vec<Check> {
+    // The error says what to run: `config init` for a missing file, the
+    // place and the problem for a file that does not parse.
+    let first = Check::failed(error.to_string());
+    let programs = ClientKind::ALL.into_iter().map(|kind| {
+        let name = clients(kind).program();
+        match process::find_program(name, env) {
+            Some(path) => Check::passed(format!("{kind}: {name} is at {}", path.display())),
+            None => Check::failed(format!("{kind}: {name} is not on PATH")),
+        }
+    });
+    std::iter::once(first).chain(programs).collect()
+}
+
 /// The report as text, one line per check, each starting with `ok`, with
 /// `--` for a note or with `!!` for a failure.
 pub fn render(checks: &[Check]) -> String {

@@ -2258,10 +2258,13 @@ when_env = { EXAMPLE_BACKEND = "1" }
         let machine = machine();
         let elsewhere = machine.dir("elsewhere");
         let prompt = event(ClientKind::Kiro, EventKind::PromptSubmit, &elsewhere);
-        let expected = "[tokendealer] No profile is set for this session. Before anything else, \
-                        ask the user which one applies: work, private. Then record the answer \
-                        by running: tokendealer profile set <name> --client kiro --session \
-                        example-session-1";
+        let expected = "[tokendealer] No profile is set for this session. If the user can \
+                        answer you here, ask before anything else which one applies: work, \
+                        private. Then record the answer by running `tokendealer profile set \
+                        <name> --client kiro --session example-session-1`. If nobody can answer, \
+                        as in a run started with claude -p, choose no profile and do not run \
+                        that command: do the task and end your reply with one line saying that \
+                        no profile is set for this session.";
         assert_eq!(answer(&machine, &prompt), says(expected));
     }
 
@@ -2271,9 +2274,12 @@ when_env = { EXAMPLE_BACKEND = "1" }
         let elsewhere = machine.dir("elsewhere");
         let prompt = without_id(event(ClientKind::Kiro, EventKind::PromptSubmit, &elsewhere));
         let expected = format!(
-            "[tokendealer] No profile is set for this session. Before anything else, ask the \
-             user which one applies: work, private. Then record the answer by running: \
-             tokendealer profile set <name> --dir {}",
+            "[tokendealer] No profile is set for this session. If the user can answer you \
+             here, ask before anything else which one applies: work, private. Then record the \
+             answer by running `tokendealer profile set <name> --dir {}`. If nobody can answer, \
+             as in a run started with claude -p, choose no profile and do not run that \
+             command: do the task and end your reply with one line saying that no profile is \
+             set for this session.",
             shown(&elsewhere)
         );
         assert_eq!(answer(&machine, &prompt), says(&expected));
@@ -2288,7 +2294,7 @@ when_env = { EXAMPLE_BACKEND = "1" }
             ..event(ClientKind::Kiro, EventKind::PromptSubmit, &elsewhere)
         };
         let context = answer(&machine, &prompt).context.unwrap();
-        assert!(context.ends_with("--client kiro --session example_id____example_"));
+        assert!(context.contains("--client kiro --session example_id____example_`"));
     }
 
     #[test]
@@ -2316,7 +2322,7 @@ when_env = { EXAMPLE_BACKEND = "1" }
             ..event(ClientKind::Kiro, EventKind::PromptSubmit, &elsewhere)
         };
         let context = answer(&machine, &prompt).context.unwrap();
-        assert!(context.ends_with(&format!("--dir {}", shown(&elsewhere))));
+        assert!(context.contains(&format!("--dir {}`", shown(&elsewhere))));
     }
 
     #[test]

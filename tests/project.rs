@@ -199,6 +199,33 @@ fn a_project_file_can_switch_a_tree_to_handover_and_the_rest_stays_as_it_was() {
     assert_eq!((allowed.out.as_str(), allowed.code), ("", 0), "{allowed:?}");
 }
 
+/// A project file that raises `on_mismatch` above a global `warn` denies the
+/// Claude Code tool call of a session on a pot outside its profile, and
+/// leaves a tree beside it with the warning alone.
+fn assert_project_denies_a_mismatched_tool_call(level: &str) {
+    let bench = Bench::new("on_mismatch = \"warn\"\nbrief = false", POTS);
+    let tree = bench.dir("work/tree");
+    project_file(&tree, &format!("[settings]\non_mismatch = \"{level}\"\n"));
+    let inside = bench.dir("work/tree/src");
+    let beside = bench.dir("work/beside");
+    let refused = bench.hook(Client::Claude, Event::Tool, &inside, "ls");
+    let output = &refused.json()["hookSpecificOutput"];
+    assert_eq!(output["hookEventName"], json!("PreToolUse"), "{refused:?}");
+    assert_eq!(output["permissionDecision"], json!("deny"), "{refused:?}");
+    let allowed = bench.hook(Client::Claude, Event::Tool, &beside, "ls");
+    assert_eq!((allowed.out.as_str(), allowed.code), ("", 0), "{allowed:?}");
+}
+
+#[test]
+fn a_project_block_denies_a_mismatched_claude_tool_call_under_a_global_warn() {
+    assert_project_denies_a_mismatched_tool_call("block");
+}
+
+#[test]
+fn a_project_handover_denies_a_mismatched_claude_tool_call_under_a_global_warn() {
+    assert_project_denies_a_mismatched_tool_call("handover");
+}
+
 #[test]
 fn a_project_file_that_is_not_valid_does_not_stand_in_the_way_of_a_hook() {
     let bench = Bench::new("brief = false", POTS);

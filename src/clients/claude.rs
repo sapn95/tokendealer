@@ -56,7 +56,8 @@ pub const DEFAULT_HOME: &str = ".claude";
 /// The source name of readings taken from the status line.
 pub const SOURCE: &str = "claude-statusline";
 
-/// The variable that moves the client's directory.
+/// The variable that moves the client's directory. [`Client::dir_env`] hands
+/// it out, and that is where a reader of the variable asks for it.
 const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";
 
 /// The variables that choose an account or a backend; see
@@ -399,11 +400,11 @@ fn same_dir(a: &Path, b: &Path, windows: bool) -> bool {
     }
 }
 
-/// The directory of the client a session runs in: what `CLAUDE_CONFIG_DIR`
-/// says, or [`DEFAULT_HOME`] below the home directory when the variable is
-/// unset or empty.
-fn session_dir(env: Env, home: &Path) -> PathBuf {
-    match env(CONFIG_DIR_ENV).filter(|dir| !dir.is_empty()) {
+/// The directory of the client a session runs in: what `variable` says,
+/// which is the client's [`Client::dir_env`], or [`DEFAULT_HOME`] below the
+/// home directory when the variable is unset or empty.
+fn session_dir(variable: Option<&str>, env: Env, home: &Path) -> PathBuf {
+    match variable.and_then(env).filter(|dir| !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None => home.join(DEFAULT_HOME),
     }
@@ -929,13 +930,20 @@ impl Client for Claude {
         &SESSION_EXTRAS
     }
 
+    /// `CLAUDE_CONFIG_DIR`.
+    fn dir_env(&self) -> Option<&'static str> {
+        Some(CONFIG_DIR_ENV)
+    }
+
     /// True when `CLAUDE_CONFIG_DIR`, or [`DEFAULT_HOME`] below the home
     /// directory without it, is the pot's directory. The two are compared in
     /// [`normalize`]d form, on Windows without regard to ASCII case. An empty
-    /// variable counts as unset.
+    /// variable counts as unset. The variable is asked of
+    /// [`Client::dir_env`], so that this rule and `doctor` read the same one.
     fn owns_session(&self, pot: &Pot, env: Env, home: &Path) -> bool {
         let pot_dir = pot_home(pot, DEFAULT_HOME, home);
-        same_dir(&session_dir(env, home), &pot_dir, cfg!(windows))
+        let session_dir = session_dir(self.dir_env(), env, home);
+        same_dir(&session_dir, &pot_dir, cfg!(windows))
     }
 
     /// Reads `session_id`, `cwd` and `hook_event_name` and nothing else; the
@@ -2118,6 +2126,11 @@ mod tests {
         let env = env_with(None);
         let pot = pot("home = \"~/.claude-work\"");
         assert!(!Claude.owns_session(&pot, &env, Path::new(HOME)));
+    }
+
+    #[test]
+    fn the_directory_variable_is_claude_config_dir() {
+        assert_eq!(Claude.dir_env(), Some("CLAUDE_CONFIG_DIR"));
     }
 
     #[test]

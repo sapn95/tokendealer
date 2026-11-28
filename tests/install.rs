@@ -645,6 +645,111 @@ fn doctor_exits_0_when_everything_is_in_order() {
     assert!(common::lines(&doctor.out).iter().all(passed), "{doctor:?}");
 }
 
+/// A Copilot pot in a directory of its own and without a limit, the one pot
+/// of the machine. The `require` entry is what a configuration with two
+/// profiles asks of a Copilot pot.
+#[cfg(unix)]
+const COPILOT_POT: &str = "[[pot]]\nid = \"copilot-work\"\nclient = \"copilot\"\n\
+                           profiles = [\"work\"]\nhome = \"~/.copilot-work\"\n\
+                           require = [{ file = \"~/.copilot-work/config.json\", \
+                           contains = \"example-user\" }]\n";
+
+/// What the `config.json` of a Copilot directory says about its sign-in.
+#[cfg(unix)]
+const COPILOT_SIGN_IN: &str =
+    r#"{"loggedInUsers":[{"host":"https://example.com","login":"example-user"}]}"#;
+
+/// The line Copilot CLI writes into the event log of a session when a turn
+/// has ended: the totals of the session so far.
+#[cfg(unix)]
+const COPILOT_CHECKPOINT: &str = r#"{"type":"session.usage_checkpoint","data":{"totalNanoAiu":80388000,"totalPremiumRequests":1,"modelCacheState":[]},"id":"3e46e50a-0000-4000-8000-000000000002","timestamp":"2026-11-27T23:23:14.551Z","parentId":"4d8ed984-0000-4000-8000-000000000003"}"#;
+
+/// A machine on which Copilot works out of a directory of its own: the
+/// client is on `PATH`, the directory holds its sign-in and the event log of
+/// one session, the hooks are installed, and a look at the client has stored
+/// a reading. The pot has no limit, so the reading knows none.
+#[cfg(unix)]
+fn copilot_bench() -> Bench {
+    let bench = Bench::new("", COPILOT_POT);
+    bench.recording_stand_in("copilot", "Example answer", 0);
+    let dir = bench.dir(".copilot-work");
+    fs::write(dir.join("config.json"), COPILOT_SIGN_IN).unwrap();
+    let session = bench.dir(&format!(".copilot-work/session-state/{}", common::SESSION));
+    fs::write(
+        session.join("events.jsonl"),
+        format!("{COPILOT_CHECKPOINT}\n"),
+    )
+    .unwrap();
+    install(&bench, Client::Copilot, &["--apply"]);
+    bench.call(&["status", "--profile", "work"]).run();
+    bench
+}
+
+/// `doctor` on the [`copilot_bench`], started from a shell that exports
+/// `COPILOT_HOME` as `dir` below the home directory.
+#[cfg(unix)]
+fn doctor_with_copilot_home(bench: &Bench, dir: &str) -> Ran {
+    let exported = bench.home().join(dir);
+    bench
+        .call(&["doctor"])
+        .env("COPILOT_HOME", &exported.to_string_lossy())
+        .run()
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_exits_0_on_a_pot_in_its_own_directory_whose_limit_is_not_known() {
+    let bench = copilot_bench();
+    let doctor = doctor_with_copilot_home(&bench, ".copilot-work");
+    assert_eq!(doctor.code, 0, "{doctor:?}");
+    let failed = |line: &&str| line.starts_with("!!");
+    assert!(!common::lines(&doctor.out).iter().any(failed), "{doctor:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_notes_a_limit_that_is_not_known_and_says_to_set_it_for_a_copilot_pot() {
+    let bench = copilot_bench();
+    let doctor = doctor_with_copilot_home(&bench, ".copilot-work");
+    let noted = |line: &&str| {
+        line.starts_with("-- pot copilot-work: reading from copilot-sessions, taken ")
+            && line.ends_with("; its limit is not known: set `limit` for the pot")
+    };
+    assert!(common::lines(&doctor.out).iter().any(noted), "{doctor:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_expects_the_directory_variable_that_names_the_home_of_a_pot() {
+    let bench = copilot_bench();
+    let doctor = doctor_with_copilot_home(&bench, ".copilot-work");
+    let line = "ok copilot: no account variable is set that no pot expects";
+    assert!(common::lines(&doctor.out).contains(&line), "{doctor:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_exits_1_on_a_directory_variable_no_pot_has_and_names_the_configured_directory() {
+    let bench = copilot_bench();
+    let doctor = doctor_with_copilot_home(&bench, ".copilot-other");
+    assert_eq!(doctor.code, 1, "{doctor:?}");
+    let line = "!! copilot: COPILOT_HOME set in this environment names a directory that no \
+                copilot pot has; the configured pots have: ~/.copilot-work";
+    assert!(common::lines(&doctor.out).contains(&line), "{doctor:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_never_prints_the_directory_a_stray_directory_variable_names() {
+    let bench = copilot_bench();
+    let doctor = doctor_with_copilot_home(&bench, MARKER);
+    assert_eq!(doctor.code, 1, "{doctor:?}");
+    assert!(
+        !doctor.out.contains(MARKER) && !doctor.err.contains(MARKER),
+        "{doctor:?}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn doctor_starts_no_client() {

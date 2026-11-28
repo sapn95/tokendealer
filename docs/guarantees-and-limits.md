@@ -1,0 +1,105 @@
+# Guarantees and limits
+
+tokendealer knows what each coding-assistant subscription has left, keeps work
+and private apart, and hands a task to another client's official command-line
+program. This page says what it promises, what it does not, and where it is
+known to fall short. Two terms: a pot is one quota (a subscription, a seat, a
+budget), and a profile is a context that must not mix with another, such as
+`work` and `private`.
+
+## What it guarantees
+
+- No network. Nothing in tokendealer opens a connection, and there is no
+  daemon and no port
+  ([ADR 0002](adr/0002-no-daemon-no-port-no-network.md)). The clients it
+  starts talk to their own services as they always do.
+- Nothing of a prompt is stored. A hook reads the session id, the
+  directory and the event name from its payload and skips the prompt unread
+  ([ADR 0006](adr/0006-the-text-of-a-prompt-is-never-stored.md)).
+- Hooks never stand in the way. Any error and any panic end in exit code
+  0, and a watchdog ends the hook after 1.5 seconds. A hook only refuses when
+  you configured `block` and the rule applies. It decides without the state
+  directory: where that cannot be read or made, a rule still gives the
+  profile, and without a rule `unknown_profile` applies, never the default
+  profile. The status line shows the same: the profile of the rule, and `?`
+  where no rule answers.
+- A hand-over without a profile goes nowhere. Where the hooks fail open,
+  `run` fails closed
+  ([ADR 0003](adr/0003-hooks-fail-open-the-hand-over-fails-closed.md)).
+
+```mermaid
+flowchart LR
+    hook["Hook"] -->|"any error, panic or 1.5 s"| open["Exit 0, nothing said"]
+    hook -->|"block configured and the rule applies"| refuse["Refuse the prompt"]
+    run["tokendealer run"] -->|"not certain"| closed["Exit 3, nothing started"]
+```
+
+## What it does not guarantee
+
+It is a guard rail against mistakes and not a sandbox: a process that can run
+commands can start a client itself. Profiles keep honest sessions apart. They
+do not hold against an assistant that runs commands to get around them. Such
+an assistant can run `env -u CLAUDE_CODE_SESSION_ID tokendealer run --profile
+private` from a directory that has no profile. The `allowed-tools` entry of
+the `/td` command lets Claude Code run `profile set` with any arguments
+without asking, so the assistant can pin a profile wherever no rule answers.
+
+## Known limits
+
+- Copilot answers from another sign-in. A `COPILOT_HOME` without a sign-in
+  of its own does not stop the client: it answered with another GitHub sign-in
+  found on the machine. A pot proves its account with a `require` entry on the
+  `config.json` of its directory, which names the login. The `copilot-work`
+  pot of the example has one. With more than one profile the configuration is
+  refused until every Copilot pot has one.
+- A Kiro hand-over is missing from the estimate. It runs on the v2
+  engine, which keeps its sessions in `sessions/cli/` with a layout the log
+  scan does not read. Its credits show up with the next `tokendealer
+  refresh`, which takes the client's own count.
+- An estimate is not the client's count. Copilot's numbers are always an
+  estimate. Kiro's are one until `tokendealer refresh` has taken the client's
+  own figure, and again once the period of that figure has ended. Claude
+  Code's are its own count, but they only arrive through the status line, and
+  not before the first answer of a session. A window that counts one model
+  only, such as `seven_day_opus`, is shown as a remark and does not enter the
+  order.
+- Copilot is the least measured. Its hand-over has not been run against
+  the real client: that it takes the prompt on standard input is taken from
+  its own message. That `COPILOT_AGENT_SESSION_ID` holds the id its hooks get
+  is taken from its help. What the totals of a session do when it is resumed
+  is not known ([ADR 0001](adr/0001-official-surfaces-only.md)).
+- A hook can miss a refusal. A payload above 16 MiB is answered with
+  nothing, so a refusal that was due is lost for that one event.
+- Only the literal remotes of `.git/config` count. `[include]`,
+  `[includeIf]` and `insteadOf` are not followed, so a remote that only stands
+  in an included file, or the URL that `insteadOf` makes of one, is not what
+  a `remotes` rule sees. `doctor` adds a line that starts with `--` when the
+  repository of the current directory has an include section.
+- A repository of another user gives no remotes. On Unix a repository
+  counts only when its files belong to the owner of the home directory. Where
+  the home directory belongs to another user, as in some containers, no
+  `remotes` rule matches, and neither does one where that owner cannot be
+  read. `doctor` adds a line that starts with `--` and names the reason when
+  the repository of the current directory is passed over for it.
+- No status line outside Claude Code. A Kiro or Copilot session hears from
+  tokendealer through its hooks only: the overview, and a notice when its own
+  pot has used 80 or 95 percent of a window (`settings.warn_at`). A Copilot
+  session is also not told when the configuration cannot be read, because that
+  is said at the start of a session.
+- Windows has not been used yet. CI lints the code behind `cfg(windows)`
+  and runs the tests there. Which shell Claude Code and Kiro run a hook in on
+  Windows is an assumption nobody has measured. A directory or program path
+  with `$`, a backtick or `%` in it is written as `<path>` in a command that a
+  hook shows, because no quoting is safe in `cmd.exe`, PowerShell and Git
+  Bash at once.
+- A timed-out task may leave something behind. On Unix the time limit of
+  `run` ends the client it started. Processes the client started itself may
+  keep running.
+
+## Why
+
+The reasons are in the decision records: [ADR 0001](adr/0001-official-surfaces-only.md),
+[0002](adr/0002-no-daemon-no-port-no-network.md),
+[0003](adr/0003-hooks-fail-open-the-hand-over-fails-closed.md),
+[0004](adr/0004-a-rule-beats-a-pin.md) and
+[0006](adr/0006-the-text-of-a-prompt-is-never-stored.md).

@@ -122,8 +122,8 @@ fn check_profile(config: &Config, file: &Path, name: &str) -> Result<()> {
         return Ok(());
     }
     Err(Error::Config(format!(
-        "{}: profile {name:?} is not a profile of the configuration; a project file only \
-         names one of those",
+        "{}: profile is not a profile of the configuration; a project file only names one of \
+         those",
         file.display()
     )))
 }
@@ -171,13 +171,13 @@ fn set_settings(config: &mut Config, wanted: &ProjectSettings, file: &Path) -> R
         changes.push(format!("warn_at = {:?}", settings.warn_at));
     }
     if let Some(tools) = &wanted.handover_tools {
-        if let Some(extra) = tools
+        if tools
             .iter()
-            .find(|tool| !settings.handover_tools.contains(tool))
+            .any(|tool| !settings.handover_tools.contains(tool))
         {
             return Err(Error::Config(format!(
-                "{}: settings.handover_tools names {extra:?}, which the configuration does not \
-                 allow; a project file may only leave tools out",
+                "{}: settings.handover_tools names a tool the configuration does not allow; a \
+                 project file may only leave tools out",
                 file.display()
             )));
         }

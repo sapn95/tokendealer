@@ -460,8 +460,9 @@ pub fn check_model(world: &World, chosen: &Chosen, request: &RunRequest) -> Resu
     let Some(model) = request.model.as_deref() else {
         return Ok(());
     };
-    let plain =
-        |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/' | '[' | ']');
+    let plain = |c: char| {
+        c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/' | '@' | '[' | ']')
+    };
     // A name that starts with `-` would be read by the client as a flag.
     let starts_well = model
         .chars()
@@ -470,7 +471,7 @@ pub fn check_model(world: &World, chosen: &Chosen, request: &RunRequest) -> Resu
     if !starts_well || model.len() > MAX_MODEL_CHARS || !model.chars().all(plain) {
         return Err(Error::Usage(format!(
             "{model:?} is not a model name: up to {MAX_MODEL_CHARS} letters, digits and \
-             . _ - : / [ ], starting with a letter or a digit"
+             . _ - : / @ [ ], starting with a letter or a digit"
         )));
     }
     let pot = chosen.pot;
@@ -1432,6 +1433,8 @@ args = ["--example-settings", "~/.example-work/settings.json"]
         );
         // Claude Code takes full names nothing lists, so only the form counts.
         assert!(model_check(&machine, "claude-work", "claude-example-9").is_ok());
+        // A full name as Claude Code takes it on Vertex AI.
+        assert!(model_check(&machine, "claude-work", "claude-example-4-5@20251001").is_ok());
     }
 
     #[test]

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use tokendealer::config::{self, TEXT_HANDOVER_BLOCK, TEXT_MISMATCH, TEXT_UNKNOWN_POT};
 
-use common::{Bench, Client, Event, POTS, Ran, command_word};
+use common::{Bench, Client, Event, POTS, Ran, command_word, path_note};
 
 /// What every line of context starts with.
 const CONTEXT: &str = "[tokendealer] ";
@@ -87,7 +87,8 @@ fn handover_reason(client: Client) -> String {
         ("allowed", allowed),
         ("program", program.as_str()),
     ];
-    format!("{REFUSAL}{}", config::fill(TEXT_HANDOVER_BLOCK, &values))
+    let text = config::fill(TEXT_HANDOVER_BLOCK, &values);
+    format!("{REFUSAL}{text}{}", path_note())
 }
 
 /// The context a hook answer hands to the assistant of `client`.

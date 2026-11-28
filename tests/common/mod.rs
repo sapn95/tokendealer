@@ -94,6 +94,16 @@ pub fn command_word() -> String {
     }
 }
 
+/// What a text of the hook adds when no plain word names this program: the
+/// note that `tokendealer` has to be on `PATH`. Nothing where there is one,
+/// as on Linux and macOS, where the path of the binary is plain.
+pub fn path_note() -> &'static str {
+    match tokendealer::commandline::plain_words(&program()) {
+        Ok(words) if words.len() == 1 => "",
+        _ => tokendealer::dealer::NOT_ON_PATH,
+    }
+}
+
 /// The clients, as the tests speak to their hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Client {

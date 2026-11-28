@@ -77,7 +77,7 @@ fn has_drive_letter(path: &str) -> bool {
 
 /// What [`shown_word`] shows on Windows in place of a path that no quoting
 /// keeps safe in every shell there.
-pub const PLACEHOLDER: &str = "<path>";
+pub(super) const PLACEHOLDER: &str = "<path>";
 
 /// Quote one argument for a command line that `shell` will read.
 ///
@@ -98,7 +98,7 @@ pub const PLACEHOLDER: &str = "<path>";
 ///
 /// Empty text is never plain: left as it is, the argument would vanish from
 /// the command line.
-pub fn quote_arg(text: &str, shell: Shell) -> Result<String> {
+pub(super) fn quote_arg(text: &str, shell: Shell) -> Result<String> {
     if is_plain(text, shell) {
         Ok(text.to_string())
     } else {

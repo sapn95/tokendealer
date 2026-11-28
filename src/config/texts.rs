@@ -55,7 +55,7 @@ pub const TEXT_ACCESS_FULL: &str = "full. You may change files and run commands.
 /// The sentences tokendealer says, so that wording can change without a
 /// release. Each has a default and a fixed set of placeholders in braces; the
 /// constants above name them. A text that uses a placeholder it does not have
-/// is refused by [`Config::parse`], and [`fill`] puts the values in.
+/// is refused by [`Config::parse`](super::Config::parse), and [`fill`] puts the values in.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Texts {

@@ -20,7 +20,7 @@ pub(super) const MAX_NAME_CHARS: usize = 32;
 /// The longest piece of the file that an error message repeats.
 pub(super) const MAX_QUOTED_CHARS: usize = 48;
 
-/// The placeholders `settings.template` may use; see [`DEFAULT_TEMPLATE`].
+/// The placeholders `settings.template` may use; see [`DEFAULT_TEMPLATE`](super::DEFAULT_TEMPLATE).
 pub(super) const TEMPLATE_PLACEHOLDERS: [&str; 3] = ["task", "cwd", "access"];
 
 impl Config {
@@ -65,10 +65,10 @@ impl Settings {
             ));
         }
         if self.run_timeout_secs == 0 {
-            return invalid("settings.run_timeout_secs is 0; it must be at least 1".to_string());
+            return invalid("settings.run_timeout_secs is 0; it must be at least 1");
         }
         if !self.template.contains("{task}") {
-            return invalid("settings.template does not contain {task}".to_string());
+            return invalid("settings.template does not contain {task}");
         }
         check_placeholders("settings.template", &self.template, &TEMPLATE_PLACEHOLDERS)?;
         self.texts.check()?;
@@ -83,8 +83,8 @@ impl Settings {
 }
 
 /// A violation of a configuration rule, as the error every check returns.
-pub(super) fn invalid(problem: String) -> Result<()> {
-    Err(Error::Config(problem))
+pub(super) fn invalid<T>(problem: impl Into<String>) -> Result<T> {
+    Err(Error::Config(problem.into()))
 }
 
 /// Check that every name is well-formed and occurs once. `kind` says what is

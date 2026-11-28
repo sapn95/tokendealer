@@ -75,7 +75,7 @@ impl Config {
     /// Every violation is reported with the name of the offending entry. Text
     /// that does not have the shape of a configuration is reported with its
     /// line and the kind of thing that was expected, and never with a value
-    /// from the file; see [`shape_error`].
+    /// from the file; see the `shape` module.
     pub fn parse(text: &str) -> Result<Config> {
         let mut config: Config = toml::from_str(text).map_err(|error| shape_error(text, &error))?;
         config.check()?;

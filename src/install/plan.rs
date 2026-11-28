@@ -57,10 +57,7 @@ pub fn command_plan(
     exe: &Path,
     remove: bool,
 ) -> Result<Option<FilePlan>> {
-    let path = client_dir
-        .join("skills")
-        .join(COMMAND_NAME)
-        .join("SKILL.md");
+    let path = command_path(client_dir);
     // A file that cannot be read as text, too large or not UTF-8, is not one
     // install wrote, so it counts as someone else's and stops nothing else.
     let Ok(before) = read_text(&path) else {
@@ -101,18 +98,24 @@ fn is_our_command(text: &str) -> bool {
     text.lines().any(|line| line.trim_end() == COMMAND_MARKER)
 }
 
-/// The `/td` command file in `client_dir` when it is there and belongs to
-/// someone else, which [`command_plan`] leaves alone.
-pub fn foreign_command(client_dir: &Path) -> Result<Option<PathBuf>> {
-    let path = client_dir
+/// Where the `/td` command file of a client directory lives.
+fn command_path(client_dir: &Path) -> PathBuf {
+    client_dir
         .join("skills")
         .join(COMMAND_NAME)
-        .join("SKILL.md");
+        .join("SKILL.md")
+}
+
+/// The `/td` command file in `client_dir` when it is there and belongs to
+/// someone else, which [`command_plan`] leaves alone. A file that cannot be
+/// read as text counts as someone else's.
+pub(super) fn foreign_command(client_dir: &Path) -> Option<PathBuf> {
+    let path = command_path(client_dir);
     let foreign = match read_text(&path) {
         Ok(text) => text.is_some_and(|text| !is_our_command(&text)),
         Err(_) => true,
     };
-    Ok(foreign.then_some(path))
+    foreign.then_some(path)
 }
 
 /// The `/td` command files of `client` that belong to someone else.
@@ -120,7 +123,7 @@ pub fn foreign_commands(world: &World, client: ClientKind) -> Result<Vec<PathBuf
     let adapter = (world.clients)(client);
     let mut found = Vec::new();
     for dir in adapter.client_dirs(world.config, &world.dirs.home) {
-        found.extend(foreign_command(&dir)?);
+        found.extend(foreign_command(&dir));
     }
     Ok(found)
 }
@@ -144,33 +147,14 @@ pub(super) fn command_file(
     } else {
         Shell::Posix
     };
-    // The program stands in inline code of a Markdown file, which a backtick
-    // ends and a line break cuts in two.
-    if exe.to_string_lossy().contains(['`', '\n', '\r']) {
-        return Err(Error::Usage(format!(
-            "the program path {} holds a backtick or a line break and cannot be written into \
-             the /{COMMAND_NAME} command; install tokendealer in another directory",
-            exe.display()
-        )));
-    }
+    refuse_unwritable_program(exe)?;
     let program = quote_program(exe, shell)?;
     let names = if profiles.is_empty() {
         "none is configured yet".to_string()
     } else {
         profiles.join(", ")
     };
-    // A program that had to be quoted would need quoting in YAML as well, and
-    // whether Claude Code matches a rule on a quoted command is not known:
-    // such a file goes without the rule, and the client asks once.
-    let plain = program == exe.display().to_string();
-    let extra = if client == ClientKind::ClaudeCode && plain {
-        format!(
-            "argument-hint: \"[<profile> | unset]\"\nallowed-tools: Bash({program} status), \
-             Bash({program} profile set:*), Bash({program} profile unset:*)\n"
-        )
-    } else {
-        String::new()
-    };
+    let extra = allowed_tools(client, exe, &program);
     Ok(format!(
         "---\n\
          name: {COMMAND_NAME}\n\
@@ -196,4 +180,35 @@ pub(super) fn command_file(
          \n\
          If the command fails, show its error line as it is.\n"
     ))
+}
+
+/// Refuse a program path that cannot stand in the Markdown of the command
+/// file. The program stands in inline code, which a backtick ends and a line
+/// break cuts in two.
+fn refuse_unwritable_program(exe: &Path) -> Result<()> {
+    if exe.to_string_lossy().contains(['`', '\n', '\r']) {
+        return Err(Error::Usage(format!(
+            "the program path {} holds a backtick or a line break and cannot be written into \
+             the /{COMMAND_NAME} command; install tokendealer in another directory",
+            exe.display()
+        )));
+    }
+    Ok(())
+}
+
+/// The front matter lines that let Claude Code run the two commands of `/td`
+/// without asking; empty for every other client.
+///
+/// A program that had to be quoted would need quoting in YAML as well, and
+/// whether Claude Code matches a rule on a quoted command is not known: such
+/// a file goes without the rule, and the client asks once.
+fn allowed_tools(client: ClientKind, exe: &Path, program: &str) -> String {
+    let plain = exe.to_str() == Some(program);
+    if client != ClientKind::ClaudeCode || !plain {
+        return String::new();
+    }
+    format!(
+        "argument-hint: \"[<profile> | unset]\"\nallowed-tools: Bash({program} status), \
+         Bash({program} profile set:*), Bash({program} profile unset:*)\n"
+    )
 }

@@ -237,7 +237,7 @@ pub fn resolve(
     by_rule(config, cwd, remotes, paths)
         .or_else(|| session_pin(config, session))
         .or_else(|| dir_pin(config, pins, &normalize(cwd), cfg!(windows)))
-        .or_else(|| default(config))
+        .or_else(|| default_profile(config))
 }
 
 /// The profile the rules of the configuration give a session in `cwd`, with
@@ -360,7 +360,7 @@ fn parent(dir: &str) -> Option<&str> {
 }
 
 /// The configured default, which answers when nothing else did.
-fn default(config: &Config) -> Option<Resolved> {
+fn default_profile(config: &Config) -> Option<Resolved> {
     let name = config.settings.default_profile.as_ref()?;
     config.has_profile(name).then(|| Resolved {
         profile: name.clone(),

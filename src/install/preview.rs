@@ -19,11 +19,11 @@ pub(super) const HIDDEN_LINE: &str = "…\n";
 /// refuses when that is no longer true.
 ///
 /// Of a file that stays, only the lines that change and three lines around
-/// each change are shown; see [`diff`]. A settings file holds more than
+/// each change are shown; see [`diff`](super::diff::diff). A settings file holds more than
 /// hooks, and what stands at its head or its tail is nobody's business.
 ///
 /// A value that may be a secret is not shown even where it stands next to a
-/// change or on a changed line: every line is printed as [`masked`] has it.
+/// change or on a changed line: every line is printed as `masked` has it.
 /// A preview ends up in a terminal's scrollback and in the transcript of an
 /// assistant that ran `install`. Only the printed text is changed; the plan,
 /// and so the file, keep every value.
@@ -50,7 +50,7 @@ pub(super) fn is_removal(plan: &FilePlan) -> bool {
     plan.content.is_empty() && !plan.backup
 }
 
-/// The [`diff`] of two texts with every line printed as [`masked`] has it.
+/// The [`diff`](super::diff::diff) of two texts with every line printed as `masked` has it.
 /// The texts are compared as they are, so a line is kept, removed or added
 /// by what it really holds, and only then is each line replaced by its
 /// masked form. Compared the other way round, two lines that differ in a

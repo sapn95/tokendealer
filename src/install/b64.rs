@@ -1,7 +1,7 @@
 //! Base64url, so that a command can be carried through a command line.
 
 /// Text as base64url without padding (RFC 4648 section 5). The result is made
-/// of `A-Z a-z 0-9 - _` only, which every [`Shell`] reads as it is: this is
+/// of `A-Z a-z 0-9 - _` only, which every [`Shell`](super::shell::Shell) reads as it is: this is
 /// how a status line command is carried through a command line without any
 /// quoting.
 pub fn b64_encode(text: &str) -> String {

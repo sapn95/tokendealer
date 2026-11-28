@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use crate::clients::answer::spoken;
-use crate::clients::payload::{read_object, text_or_absent};
+use crate::clients::payload::{command_or_absent, read_object, text_or_absent, tool_of};
 use crate::clients::{ClientKind, Decision, Event, EventKind, HookOutput};
 use crate::error::Result;
 
@@ -13,7 +13,8 @@ use crate::error::Result;
 const UNREADABLE: &str = "kiro sent a hook payload that is not a JSON object";
 
 /// What a hook payload says that tokendealer uses. Every other member, the
-/// prompt and the tool input first of all, is skipped by the parser unread.
+/// prompt first of all, and every member of the tool input but `command`, is
+/// skipped by the parser unread.
 #[derive(Deserialize)]
 struct Payload {
     /// The client's id for the session.
@@ -25,6 +26,12 @@ struct Payload {
     /// The name of the event.
     #[serde(default, deserialize_with = "text_or_absent")]
     hook_event_name: Option<String>,
+    /// The tool a `PreToolUse` event is about.
+    #[serde(default, deserialize_with = "text_or_absent")]
+    tool_name: Option<String>,
+    /// The command line of that tool, when its input has one as text.
+    #[serde(default, rename = "tool_input", deserialize_with = "command_or_absent")]
+    command: Option<String>,
 }
 
 /// Turn a hook payload into an event. The event is named by
@@ -37,6 +44,7 @@ pub(super) fn parse_event(event_arg: Option<&str>, payload: &str) -> Result<Even
         kind: name.map_or(EventKind::Other, event_kind),
         session_id: payload.session_id,
         cwd: payload.cwd.map(PathBuf::from),
+        tool: tool_of(payload.tool_name, payload.command),
     })
 }
 

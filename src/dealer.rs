@@ -15,6 +15,7 @@
 //! words.
 
 mod brief;
+mod handover;
 mod hook;
 mod notices;
 mod outside;
@@ -34,14 +35,16 @@ pub use self::brief::brief;
 pub use self::hook::handle;
 pub use self::pins::{pin_dir, pin_session, require_profile, unpin_dir, unpin_session};
 pub use self::readings::readings;
-pub use self::resolve::{path_rules, session_profile};
+pub use self::resolve::{effective_in, path_rules, project_for_run, session_profile};
 pub use self::session::{SessionPot, calling_session, session_pot};
 
 pub(crate) use self::notices::with_own;
 pub(crate) use self::outside::is_outside;
 pub(crate) use self::pins::source_name;
 pub(crate) use self::readings::{keep_reading, keep_status_reading, source_ctx, stored_reading};
-pub(crate) use self::resolve::{has_include, resolved_dir, shown_profile, skipped_for_owner};
+pub(crate) use self::resolve::{
+    has_include, resolved_dir, resolved_home_of, shown_profile, skipped_for_owner,
+};
 pub(crate) use self::text::pot_ids;
 pub(crate) use self::unprofiled::session_flag;
 
@@ -110,6 +113,26 @@ pub struct World<'a> {
     pub max_bytes: Option<u64>,
     /// The current time.
     pub now: Unix,
+}
+
+impl<'a> World<'a> {
+    /// The same world with another configuration: the one that holds for a
+    /// directory, see [`crate::project::effective`].
+    pub fn with_config<'b>(&'b self, config: &'b Config) -> World<'b>
+    where
+        'a: 'b,
+    {
+        World {
+            config,
+            store: self.store,
+            dirs: self.dirs,
+            env: self.env,
+            clients: self.clients,
+            program: self.program,
+            max_bytes: self.max_bytes,
+            now: self.now,
+        }
+    }
 }
 
 /// Whether a process with the environment `env` runs inside a handed-over

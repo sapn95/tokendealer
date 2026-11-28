@@ -10,6 +10,7 @@ use crate::git;
 use crate::paths::Env;
 use crate::process;
 use crate::profile::PathRule;
+use crate::project::Found;
 use crate::render;
 
 mod accounts;
@@ -109,6 +110,9 @@ impl Check {
 /// - for the directory `cwd`: whether a repository around it has an
 ///   `[include]` or `[includeIf]` section. A `remotes` rule reads only the
 ///   `url` keys of `.git/config` itself, so that is a note;
+/// - for the directory `cwd`: the project file that applies there and what it
+///   sets, one that is passed over for its owner or its mode, or one that is
+///   not valid, which fails ([`crate::project`]);
 /// - for the directory `cwd`, on Unix: whether a repository around it is
 ///   passed over because its files belong to another user than the home
 ///   directory, or because the owner of the home directory cannot be read.
@@ -132,7 +136,40 @@ pub fn report(world: &World, cwd: &Path) -> Vec<Check> {
     }
     checks.extend(include_check(world, cwd));
     checks.extend(owner_check(world, cwd));
+    checks.extend(project_check(world, cwd));
     checks
+}
+
+/// What is found of a project file for the directory `cwd`: nothing to say
+/// without one. One that applies is said with the keys it sets, one that is
+/// not read is a note with the reason, and one that may be read and is not
+/// valid is a failure with the line, because its settings do not hold and
+/// `run` refuses.
+fn project_check(world: &World, cwd: &Path) -> Option<Check> {
+    let dir = dealer::resolved_dir(cwd);
+    let effective = dealer::effective_in(world, &dir);
+    Some(match effective.found {
+        Found::Nothing => return None,
+        Found::Applied { file, changes } => {
+            let sets = if changes.is_empty() {
+                "sets nothing".to_string()
+            } else {
+                changes.join(", ")
+            };
+            Check::passed(format!(
+                "the project file {} applies: {sets}",
+                file.display()
+            ))
+        }
+        Found::Ignored { file, why } => Check::note(format!(
+            "the project file {} is not read: {why}",
+            file.display()
+        )),
+        Found::Broken { file, message } => Check::failed(format!(
+            "the project file {} is not valid, so none of it applies and run refuses: {message}",
+            file.display()
+        )),
+    })
 }
 
 /// A note when a repository around `cwd` includes other config files. A

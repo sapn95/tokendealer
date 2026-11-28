@@ -21,10 +21,15 @@ pub(super) const HOOKS_DIR: &str = "hooks";
 /// What the hook file is for, in one line for the user.
 const WHAT: &str = "hooks that let Kiro call tokendealer";
 
-/// Whether the configuration can ask for a refusal. Only then is the tool
-/// hook worth its price: it starts a process before every tool call.
+/// Whether the configuration can ask for a refusal, by `block` or by
+/// `handover`. Only then is the tool hook worth its price: it starts a
+/// process before every tool call.
 fn can_refuse(settings: &Settings) -> bool {
-    settings.unknown_profile == UnknownProfile::Block || settings.on_mismatch == OnMismatch::Block
+    settings.unknown_profile == UnknownProfile::Block
+        || matches!(
+            settings.on_mismatch,
+            OnMismatch::Block | OnMismatch::Handover
+        )
 }
 
 /// The content of the hook file: a session-start and a prompt hook that run

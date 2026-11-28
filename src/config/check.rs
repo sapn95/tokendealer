@@ -58,7 +58,7 @@ impl Settings {
     /// `{task}` would hand over nothing, a placeholder nobody fills in would
     /// be said as it stands, and an `env_clear` entry that is no name and no
     /// prefix would clear nothing.
-    pub(super) fn check(&self) -> Result<()> {
+    pub(crate) fn check(&self) -> Result<()> {
         if let Some(percent) = self.warn_at.iter().find(|p| !(1..=99).contains(*p)) {
             return invalid(format!(
                 "settings.warn_at holds {percent}; each value must be 1 to 99"
@@ -72,6 +72,12 @@ impl Settings {
         }
         check_placeholders("settings.template", &self.template, &TEMPLATE_PLACEHOLDERS)?;
         self.texts.check()?;
+        if let Some(tool) = self.handover_tools.iter().find(|tool| !valid_tool(tool)) {
+            return invalid(format!(
+                "settings.handover_tools has {}; {TOOL_RULE}",
+                quote(tool)
+            ));
+        }
         match self.env_clear.iter().find(|entry| !valid_pattern(entry)) {
             Some(entry) => invalid(format!(
                 "settings.env_clear has {}; {PATTERN_RULE}",
@@ -118,6 +124,16 @@ pub(super) fn valid_name(name: &str) -> bool {
 /// Whether a name may start with `c`: a lower-case ASCII letter or a digit.
 fn is_name_start(c: char) -> bool {
     c.is_ascii_lowercase() || c.is_ascii_digit()
+}
+
+/// What an entry of `handover_tools` has to be, for the message that refuses
+/// one.
+pub(super) const TOOL_RULE: &str = "an entry is the name a client gives a tool: 1 to 128 characters, no space or control character";
+
+/// Whether `name` may stand in `handover_tools`.
+pub(super) fn valid_tool(name: &str) -> bool {
+    let printable = |c: char| !c.is_whitespace() && !c.is_control();
+    (1..=128).contains(&name.chars().count()) && name.chars().all(printable)
 }
 
 /// Whether `name` can be the name of an environment variable on every system.

@@ -61,7 +61,10 @@ The first answer wins, in this order:
 1. A rule. Profiles are tried in the order written, each with its `remotes`
    and then its `paths`, so the stricter one goes first.
 2. A pin on the session.
-3. A pin on the directory, or on the nearest pinned directory above it.
+3. A pin on the directory, or on the nearest pinned directory above it. The
+   `profile` of a [project file](configuration.md#a-project-file) counts as a
+   pin on its own directory. The nearest answer wins, and where a pin and the
+   file are on one directory, the pin does.
 4. `settings.default_profile`, when it is set.
 
 ```mermaid
@@ -125,12 +128,14 @@ decides what a hook does:
   cannot refuse a prompt. There it goes through with a notice that every tool
   call is refused until you pin a profile in a terminal, and the tool calls
   are refused. That needs a tool hook, which `install` writes only while a
-  setting says `block`. Run `install <client> --apply` again after switching,
-  and `doctor` says so if you forget.
+  setting says `block` (or `on_mismatch` says `handover`). Run `install
+  <client> --apply` again after switching, and `doctor` says so if you forget.
 - `ignore` does nothing.
 
-`settings.on_mismatch` (`warn`, `block` or `ignore`) is the same choice for a
-session that has a profile and draws from a pot that profile may not use.
+`settings.on_mismatch` (`warn`, `block`, `handover` or `ignore`) is the same
+choice for a session that has a profile and draws from a pot that profile may
+not use. `handover` tells the session on every prompt and refuses every tool
+call that does not hand the task over; see [handover.md](handover.md).
 Which pot a session draws from is told by the client's directory (`home`) and
 by the pot's `when_env`, and for Kiro by `when_env` alone.
 

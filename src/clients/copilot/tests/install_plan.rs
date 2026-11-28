@@ -129,6 +129,13 @@ fn blocking_on_a_mismatch_adds_the_tool_hook() {
 }
 
 #[test]
+fn handing_over_on_a_mismatch_adds_the_tool_hook() {
+    let settings = "[settings]\non_mismatch = \"handover\"\n";
+    let plans = install(&config(settings), home());
+    assert_eq!(hooked(&plans[0]), ["userPromptSubmitted", "preToolUse"]);
+}
+
+#[test]
 fn every_event_the_hook_file_names_is_read_back_as_that_event() {
     let settings = "[settings]\non_mismatch = \"block\"\n";
     let plans = install(&config(settings), home());

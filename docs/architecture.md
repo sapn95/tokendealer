@@ -92,6 +92,8 @@ flowchart TD
 | `store` | The state directory: small JSON files, written whole, with one lock. Two kinds of state: readings and scan caches that can come back, and pins that cannot. |
 | `time` | Seconds since the Unix epoch, in UTC, without a calendar library. A month is a UTC calendar month. |
 | `profile` | Which profile a session or a directory belongs to. A rule beats a pin, and a pin beats the default. |
+| `project` | The `.tokendealer.toml` of a directory tree: where it is found, whether it is trusted, and the configuration that holds in that directory ([ADR 0008](adr/0008-project-files-may-tighten-and-never-widen.md)). |
+| `commandline` | A small lexer that says whether a shell command is nothing but one program with arguments. `handover` mode uses it. |
 | `quota` | What a pot has left, and how urgently the rest should be used. |
 | `rank` | The order in which pots should be used. |
 | `dealer` | What tokendealer decides when a client fires a hook. Nothing here returns an error. |

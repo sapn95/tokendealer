@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use super::World;
 use crate::clients::ClientKind;
 use crate::config::Config;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::git;
 use crate::paths;
 use crate::profile::{self, PathRules, Resolved};
+use crate::project::{self, Effective, Found};
 use crate::store::Session;
 
 /// A directory from an event, a request or the command line in the one
@@ -52,8 +53,32 @@ pub fn session_profile(
     session: Option<(ClientKind, &str)>,
     cwd: &Path,
 ) -> Result<Option<Resolved>> {
-    let (profile, _) = profile_in(world, session, &resolved_dir(cwd))?;
+    let dir = resolved_dir(cwd);
+    let effective = effective_in(world, &dir);
+    let (profile, _) = profile_in(&world.with_config(&effective.config), session, &dir)?;
     Ok(profile)
+}
+
+/// The configuration for a session working in the resolved directory `dir`:
+/// the one of the world, adjusted by the project file of the tree where there
+/// is one that applies; see [`crate::project::effective`]. Every place that
+/// reads a setting for a directory goes through this, so that none of them
+/// disagrees with the others.
+pub fn effective_in<'a>(world: &World<'a>, dir: &Path) -> Effective<'a> {
+    project::effective(world.config, dir, &resolved_home(world))
+}
+
+/// [`effective_in`] for `run`, which fails closed: a project file that may be
+/// read and is not valid is an error, where a hook goes on without it. A file
+/// that is not read for its owner or its mode is no error, it is as if it
+/// were not there: it could only tighten, and a file that cannot be trusted
+/// does not get to.
+pub fn project_for_run<'a>(world: &World<'a>, cwd: &Path) -> Result<Effective<'a>> {
+    let effective = effective_in(world, &resolved_dir(cwd));
+    match &effective.found {
+        Found::Broken { message, .. } => Err(Error::Config(message.clone())),
+        _ => Ok(effective),
+    }
 }
 
 /// [`session_profile`] for a directory that is resolved already, together
@@ -104,8 +129,13 @@ pub(crate) fn skipped_for_owner(world: &World, cwd: &Path) -> Option<git::OwnerS
 }
 
 /// The home directory as [`crate::paths::resolve_dir`] spells it.
-fn resolved_home(world: &World) -> PathBuf {
-    let home = &world.dirs.home;
+pub(crate) fn resolved_home(world: &World) -> PathBuf {
+    resolved_home_of(&world.dirs.home)
+}
+
+/// `home` as [`crate::paths::resolve_dir`] spells it, for a command that has
+/// no world.
+pub(crate) fn resolved_home_of(home: &Path) -> PathBuf {
     paths::resolve_dir(home, home)
 }
 
@@ -121,8 +151,10 @@ pub(crate) fn shown_profile(
     cwd: &Path,
 ) -> Option<Resolved> {
     let dir = resolved_dir(cwd);
-    match profile_in(world, session, &dir) {
+    let effective = effective_in(world, &dir);
+    let world = world.with_config(&effective.config);
+    match profile_in(&world, session, &dir) {
         Ok((profile, _)) => profile,
-        Err(_) => ruled(world, &dir),
+        Err(_) => ruled(&world, &dir),
     }
 }

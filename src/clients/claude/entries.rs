@@ -4,12 +4,14 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use super::hooks::{PROMPT_SUBMIT, SESSION_START};
+use super::hooks::{PRE_TOOL_USE, PROMPT_SUBMIT, SESSION_START};
 use crate::error::{Error, Result};
 use crate::install;
 
-/// The events `install` hooks into. A tool hook is not among them: this
-/// client can refuse the prompt itself.
+/// The events `install` always hooks into. The tool hook is not among them:
+/// this client can refuse a prompt itself, so a hook before every tool call,
+/// which starts a process each time, is written only where a setting needs
+/// it; see [`put_hooks`].
 const HOOK_EVENTS: [&str; 2] = [SESSION_START, PROMPT_SUBMIT];
 
 /// Seconds the client waits for one of our hooks.
@@ -39,11 +41,15 @@ fn wrong_shape(path: &Path, member: &str) -> Error {
     ))
 }
 
-/// Put our entry into the list of every event in [`HOOK_EVENTS`]. Lists of
-/// other events and entries of other tools stay as they are.
+/// Put our entry into the list of every event in [`HOOK_EVENTS`], and into
+/// the list of the tool event when `tool_hook` is set; without it our entry
+/// leaves that list, so that switching a setting back and installing again
+/// takes the hook out. Lists of other events and entries of other tools stay
+/// as they are.
 pub(super) fn put_hooks(
     settings: &mut Map<String, Value>,
     command: &str,
+    tool_hook: bool,
     path: &Path,
 ) -> Result<()> {
     let hooks = settings
@@ -60,6 +66,29 @@ pub(super) fn put_hooks(
             return Err(wrong_shape(path, &format!("{HOOKS}.{event}")));
         };
         replace_ours(entries, Some(hook_entry(command)));
+    }
+    put_tool_hook(hooks, command, tool_hook, path)
+}
+
+/// Put our entry into the list of the tool event, or take it out of there
+/// when `wanted` is not set. A list that this leaves empty is removed, and
+/// one that was empty before is not ours to tidy up.
+fn put_tool_hook(
+    hooks: &mut Map<String, Value>,
+    command: &str,
+    wanted: bool,
+    path: &Path,
+) -> Result<()> {
+    if wanted {
+        let entries = hooks
+            .entry(PRE_TOOL_USE)
+            .or_insert_with(|| Value::Array(Vec::new()));
+        let Some(entries) = entries.as_array_mut() else {
+            return Err(wrong_shape(path, &format!("{HOOKS}.{PRE_TOOL_USE}")));
+        };
+        replace_ours(entries, Some(hook_entry(command)));
+    } else if hooks.get_mut(PRE_TOOL_USE).is_some_and(emptied_of_ours) {
+        hooks.shift_remove(PRE_TOOL_USE);
     }
     Ok(())
 }

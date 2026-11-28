@@ -63,7 +63,8 @@ The keys of `[settings]`, with their defaults:
 | --- | --- | --- |
 | `unknown_profile` | What a hook does when no rule and no pin names a profile: `ask`, `block` or `ignore` | `ask` |
 | `default_profile` | A profile to assume in that case. It wins over `unknown_profile`. | not set |
-| `on_mismatch` | What a hook does when a session runs on a pot its profile may not use: `warn`, `block` or `ignore` | `warn` |
+| `on_mismatch` | What a hook does when a session runs on a pot its profile may not use: `warn`, `block`, `handover` or `ignore` | `warn` |
+| `handover_tools` | The tools a session on the wrong pot may still use when `on_mismatch` is `handover`, by the names its client gives them | `["AskUserQuestion", "TodoWrite"]` |
 | `brief` | Open each session with a short overview of the pots | `true` |
 | `warn_at` | Say so once when the session's own pot has used this many percent of a window. Each value is 1 to 99. | `[80, 95]` |
 | `run_timeout_secs` | Seconds a handed-over task may run, at least 1 | `900` |
@@ -72,19 +73,63 @@ The keys of `[settings]`, with their defaults:
 | `env_clear` | Variables taken away from every handed-over task | `AWS_*`, `ANTHROPIC_*`, `CLAUDE_CODE_USE_*`, `GOOGLE_*`, `GCLOUD_PROJECT`, `CLOUDSDK_*`, `AZURE_*`, `GH_*`, `GITHUB_ENTERPRISE_TOKEN` |
 | `template` | The wrapper around a handed-over task. It must contain `{task}`. | see `examples/config.toml` |
 
-[handover.md](handover.md) explains `max_mode`, `run_metered`, `env_clear` and
-`template`. [profiles.md](profiles.md) explains `unknown_profile`,
-`default_profile` and `on_mismatch`.
+[handover.md](handover.md) explains `max_mode`, `run_metered`, `env_clear`,
+`template`, and the `handover` value of `on_mismatch` with `handover_tools`.
+[profiles.md](profiles.md) explains `unknown_profile`, `default_profile` and
+`on_mismatch`.
+
+An entry of `handover_tools` is one word of 1 to 128 characters. The default
+holds two tools that do nothing outside the conversation: `AskUserQuestion`
+puts a question to you, and `TodoWrite` keeps the assistant's own to-do list.
+Neither reads or writes a file, starts a process or reaches a network. Kiro
+and Copilot name their tools otherwise, so a session of theirs lists its own.
 
 ## Wording is configuration
 
 The sentences tokendealer says live in `[settings.texts]`. Each has
 placeholders of its own, and one it does not have is an error that
 `tokendealer config check` names. The keys are `ask`, `block`, `block_notice`,
-`mismatch`, `unknown_pot`, `threshold`, `handover`, `access_read`,
-`access_write` and `access_full`. The defaults are in `examples/config.toml`.
+`mismatch`, `unknown_pot`, `threshold`, `handover`, `handover_block`,
+`access_read`, `access_write` and `access_full`. The defaults are in `examples/config.toml`.
 [ADR 0007](adr/0007-rules-and-wording-are-configuration.md) says why rules and
 wording are not in the code.
+
+## A project file
+
+A file named `.tokendealer.toml` changes a few settings for the sessions of
+one directory tree. Write a commented one into the current directory with:
+
+```sh
+tokendealer config init --project
+```
+
+The nearest file at or above a session's directory applies. The search stops
+before your home directory and before the root, so a file in either is never
+read. These are the only keys:
+
+| Key | Meaning |
+| --- | --- |
+| `profile` | The tree belongs to this profile. It acts like a pin on the directory of the file, and a rule of the global configuration still beats it ([profiles.md](profiles.md)). The profile must exist in the global configuration. |
+| `[settings]` `on_mismatch`, `unknown_profile`, `brief`, `warn_at`, `handover_tools` | Replace the global value for this tree. |
+| `[settings]` `max_mode` | Only equal to or lower than the global value. A project may tighten and never widen. |
+
+Anything else is an error that names the file and the line: pots, profiles,
+rules, homes, `args`, `env`, `require`, `texts` and the rest of the settings.
+A cloned repository is not to be trusted, and texts reach the model's
+context ([ADR 0008](adr/0008-project-files-may-tighten-and-never-widen.md)).
+`examples/project.toml` shows every allowed key.
+
+On Unix the file is only read when it belongs to the owner of your home
+directory and neither group nor others can write to it. Otherwise it is
+ignored, and `tokendealer doctor` and `tokendealer config check` say why. A
+file that may be read and is not valid is ignored by the hooks and refused by
+`run` and `doctor`. `tokendealer config check` and `tokendealer doctor` also
+name the file that applies in the current directory and the keys it sets.
+
+`install` reads the global configuration only. If a project file sets
+`on_mismatch = "handover"` and the global one does not, the assistant is told
+on every prompt, and tool calls are refused only where the tool hook is
+installed.
 
 ## Names
 

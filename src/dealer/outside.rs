@@ -35,12 +35,7 @@ pub(super) fn outside_text(
     }
     let texts = &world.config.settings.texts;
     let because = profile.because();
-    // Best first, judged on stored readings, so that the list says where to
-    // turn and not only what the configuration holds.
-    let pots = world.config.pots_for(&profile.profile);
-    let ranked = rank::rank(&pots, &stored_readings(world, &pots), world.now);
-    let in_order: Vec<&Pot> = ranked.iter().map(|entry| entry.pot).collect();
-    let allowed = pot_ids(&in_order);
+    let allowed = allowed_pots(world, profile);
     let mut values = vec![
         ("profile", profile.profile.as_str()),
         ("because", &because),
@@ -58,6 +53,16 @@ pub(super) fn outside_text(
             said(&texts.unknown_pot, &values)
         }
     })
+}
+
+/// The ids of the pots `profile` may use, best first, as a text lists them.
+/// Best first is judged on stored readings, so that the list says where to
+/// turn and not only what the configuration holds.
+pub(super) fn allowed_pots(world: &World, profile: &Resolved) -> String {
+    let pots = world.config.pots_for(&profile.profile);
+    let ranked = rank::rank(&pots, &stored_readings(world, &pots), world.now);
+    let in_order: Vec<&Pot> = ranked.iter().map(|entry| entry.pot).collect();
+    pot_ids(&in_order)
 }
 
 /// The key under which a mismatch warning is remembered: once per profile and

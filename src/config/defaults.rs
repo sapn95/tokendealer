@@ -50,3 +50,12 @@ pub const DEFAULT_ENV_CLEAR: [&str; 9] = [
     // itself.
     "GITHUB_ENTERPRISE_TOKEN",
 ];
+
+/// The tools a session outside its profile may use when `on_mismatch` is
+/// `handover`. Both do nothing outside the conversation: `AskUserQuestion`
+/// puts a question to the user, which is how the assistant can tell them to
+/// switch, and `TodoWrite` keeps the assistant's own to-do list. Neither
+/// reads or writes a file, starts a process or reaches a network. Other
+/// clients name their tools otherwise, so a Kiro or Copilot session lists its
+/// own.
+pub const DEFAULT_HANDOVER_TOOLS: [&str; 2] = ["AskUserQuestion", "TodoWrite"];

@@ -11,7 +11,7 @@ use super::jsonc::parse_settings;
 use crate::clients::hook_files::platform_shell;
 use crate::clients::pots::pot_dirs;
 use crate::clients::{ClientKind, FilePlan};
-use crate::config::Config;
+use crate::config::{Config, OnMismatch, Settings};
 use crate::error::Result;
 use crate::install;
 
@@ -27,19 +27,33 @@ pub(super) struct Commands {
     pub(super) hook: String,
     /// What the client runs for its status line, without a chain.
     pub(super) status: String,
+    /// Whether the hook also runs before every tool call.
+    pub(super) tool_hook: bool,
 }
 
 /// The command lines for `exe`, quoted for the shell the client runs them
 /// in: a POSIX shell, and `cmd.exe` on Windows, where which shell the client
 /// uses has not been measured. The platform is passed in so that a test on any
 /// system can check both.
-pub(super) fn commands(exe: &Path, windows: bool) -> Result<Commands> {
+///
+/// With `tool_hook` the hook also runs before every tool call, which only
+/// `on_mismatch = "handover"` asks for.
+pub(super) fn commands(exe: &Path, windows: bool, tool_hook: bool) -> Result<Commands> {
     let shell = platform_shell(windows);
     let program = install::quote_program(exe, shell)?;
     Ok(Commands {
         hook: install::hook_command(exe, shell, ClientKind::ClaudeCode, None)?,
         status: format!("{program} statusline"),
+        tool_hook,
     })
+}
+
+/// Whether the configuration needs a hook before every tool call. Only
+/// `handover` does: Claude Code can refuse a prompt itself, so `block` needs
+/// no tool hook, while `handover` lets the prompt through and refuses the
+/// tool calls.
+fn wants_tool_hook(settings: &Settings) -> bool {
+    settings.on_mismatch == OnMismatch::Handover
 }
 
 /// The distinct directories of the configured Claude Code pots, in the order
@@ -68,7 +82,7 @@ fn planned_content(path: &Path, before: Option<&str>, ours: Option<&Commands>) -
     let mut settings = original.clone();
     match ours {
         Some(commands) => {
-            put_hooks(&mut settings, &commands.hook, path)?;
+            put_hooks(&mut settings, &commands.hook, commands.tool_hook, path)?;
             put_status_line(&mut settings, &commands.status, path)?;
         }
         None => {
@@ -97,7 +111,7 @@ pub(super) fn plans(
     let ours = if remove {
         None
     } else {
-        Some(commands(exe, windows)?)
+        Some(commands(exe, windows, wants_tool_hook(&config.settings))?)
     };
     let mut plans = Vec::new();
     for dir in settings_dirs(config, home, windows) {

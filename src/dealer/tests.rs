@@ -10,7 +10,7 @@ use super::fixtures::{
 use super::session::env_holds;
 use super::text::{block, said};
 use super::*;
-use crate::clients::{ClientKind, Decision, Event, EventKind};
+use crate::clients::{ClientKind, Decision, Event, EventKind, Tool};
 use crate::config::{self, Config, Pot};
 use crate::error::{Error, Result};
 use crate::install;
@@ -83,6 +83,7 @@ fn event(client: ClientKind, kind: EventKind, cwd: &Path) -> Event {
         kind,
         session_id: Some(SESSION.to_string()),
         cwd: Some(cwd.to_path_buf()),
+        tool: None,
     }
 }
 
@@ -251,11 +252,13 @@ fn work_by_remote() -> Resolved {
 mod brief;
 mod context_events;
 mod handover;
+mod handover_mode;
 mod hook;
 mod linked_rules;
 mod mismatch;
 mod notices;
 mod pins;
+mod project;
 mod readings;
 mod resolve;
 mod session_pot;

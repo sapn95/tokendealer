@@ -109,7 +109,7 @@ fn what_config_init_writes_is_a_configuration_config_check_accepts() {
     let root = tempfile::tempdir().unwrap();
     let dirs = dirs_below(root.path());
     init(&dirs, NAME).unwrap();
-    assert_eq!(check(&dirs).unwrap().code, 0);
+    assert_eq!(check(&dirs, root.path()).unwrap().code, 0);
 }
 
 #[test]

@@ -98,6 +98,7 @@ The decisions a reviewer would question are in [docs/adr](adr):
 | [0005](adr/0005-the-order-of-pots-follows-pressure.md) | The order of pots follows pressure |
 | [0006](adr/0006-the-text-of-a-prompt-is-never-stored.md) | The text of a prompt is never stored |
 | [0007](adr/0007-rules-and-wording-are-configuration.md) | Rules and wording are configuration |
+| [0008](adr/0008-project-files-may-tighten-and-never-widen.md) | Project files may tighten and never widen |
 
 ## Security
 

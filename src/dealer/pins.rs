@@ -107,6 +107,7 @@ pub(crate) fn source_name(source: &Source) -> String {
         Source::Path { pattern } => format!("the paths rule {pattern:?}"),
         Source::SessionPin => "the pin of the session".to_string(),
         Source::DirPin(_) => "a pin on the directory".to_string(),
+        Source::Project(_) => "the project file".to_string(),
         Source::Default => "settings.default_profile".to_string(),
     }
 }

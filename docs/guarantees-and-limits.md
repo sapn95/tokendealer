@@ -19,8 +19,9 @@ budget), and a profile is a context that must not mix with another, such as
 - Hooks never stand in the way. Any error and any panic end in exit code
   0, and a watchdog ends the hook after 1.5 seconds. An answer that is being
   written then gets up to 500 ms more, so the end is not exact. A hook only
-  refuses when you configured `block` and the rule applies. It decides
-  without the state directory: where that cannot be read or made, a rule still gives the
+  refuses when you configured `block` or `handover` and the rule applies. It
+  decides without the state directory: where that cannot be read or made, a
+  rule still gives the
   profile, and without a rule `unknown_profile` applies, never the default
   profile. The status line shows the same: the profile of the rule, and `?`
   where no rule answers.
@@ -44,6 +45,28 @@ an assistant can run `env -u CLAUDE_CODE_SESSION_ID tokendealer run --profile
 private` from a directory that has no profile. The `allowed-tools` entry of
 the `/td` command lets Claude Code run `profile set` with any arguments
 without asking, so the assistant can pin a profile wherever no rule answers.
+
+## Handover mode and project files
+
+- `on_mismatch = "handover"` is a guard rail like the rest. It refuses tool
+  calls that are not a plain call of this program. It does not stop an
+  assistant that is allowed a tool from `handover_tools` from misusing that
+  tool, so the default list holds only two tools that touch nothing.
+- The lexer that reads a shell command is for POSIX quoting. On Windows a
+  path with backslashes is read as escapes, so a command that names this
+  program by such a path is refused. The bare `tokendealer` works.
+  A command that starts a program through another one, such as `env
+  tokendealer run`, is refused too.
+- A client that cannot refuse a tool call gets the context only. Today all
+  three can.
+- A project file can tighten `max_mode` and can also switch guards off for its
+  own tree, for example with `on_mismatch = "ignore"`. It cannot add a rule,
+  a pot or a text, and it cannot move a directory out of the profile a rule
+  gives it ([ADR 0008](adr/0008-project-files-may-tighten-and-never-widen.md)).
+  Read a project file after a `git clone`, as you would a `Makefile`.
+- A project file is judged by the owner of the home directory and by its mode,
+  on Unix only. Where the home directory belongs to another user, no project
+  file is read.
 
 ## Known limits
 
@@ -102,5 +125,6 @@ without asking, so the assistant can pin a profile wherever no rule answers.
 The reasons are in the decision records: [ADR 0001](adr/0001-official-surfaces-only.md),
 [0002](adr/0002-no-daemon-no-port-no-network.md),
 [0003](adr/0003-hooks-fail-open-the-hand-over-fails-closed.md),
-[0004](adr/0004-a-rule-beats-a-pin.md) and
-[0006](adr/0006-the-text-of-a-prompt-is-never-stored.md).
+[0004](adr/0004-a-rule-beats-a-pin.md),
+[0006](adr/0006-the-text-of-a-prompt-is-never-stored.md) and
+[0008](adr/0008-project-files-may-tighten-and-never-widen.md).

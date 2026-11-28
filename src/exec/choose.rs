@@ -53,7 +53,10 @@ pub(super) fn choose_with<'a>(
                 .to_string(),
         );
     }
-    check_mode(world.config, request.mode)?;
+    // The project file of the task's tree may have lowered the mode. One that
+    // cannot be read stops the task: `run` fails closed.
+    let project = dealer::project_for_run(world, &request.cwd)?;
+    check_mode(&project.config, request.mode)?;
     let profile = task_profile(world, request)?;
     let pot = match &request.pot {
         Some(id) => named_pot(world, id, &profile)?,
@@ -83,11 +86,7 @@ fn check_mode(config: &Config, mode: RunMode) -> Result<()> {
 
 /// A mode as the command line and the configuration spell it.
 pub(crate) fn mode_name(mode: RunMode) -> &'static str {
-    match mode {
-        RunMode::Read => "read",
-        RunMode::Write => "write",
-        RunMode::Full => "full",
-    }
+    mode.as_str()
 }
 
 /// Step 3 of [`choose`]: the profile a task runs under.

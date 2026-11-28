@@ -3,9 +3,10 @@
 
 use std::path::Path;
 
-use crate::config::{self, Config, Cost, OnMismatch, Pot, Settings, UnknownProfile};
+use crate::config::{self, Config, Cost, Pot, Settings};
 use crate::exec;
 use crate::profile::{PathRule, PathRules};
+use crate::project::Found;
 use crate::render;
 
 /// What `config check` prints: the profiles with their rules, the pots with
@@ -30,6 +31,38 @@ pub(super) fn config_report(file: &Path, config: &Config, rules: &PathRules) -> 
         "settings that differ from the defaults",
         changed_settings(&config.settings),
     ));
+    lines
+        .iter()
+        .map(|line| format!("{}\n", render::printable(line)))
+        .collect()
+}
+
+/// What `config check` says about the project file of the current directory:
+/// one line, and the keys the file sets under it; nothing where there is no
+/// file, so that the report of a configuration without one stays as it was.
+/// Nothing but names and the values of the allowed settings is printed: a
+/// project file is a stranger's text.
+pub(super) fn project_report(found: &Found) -> String {
+    let lines = match found {
+        Found::Nothing => Vec::new(),
+        Found::Ignored { file, why } => {
+            vec![format!(
+                "project file: {} is not read: {why}",
+                file.display()
+            )]
+        }
+        Found::Broken { file, message } => {
+            vec![format!(
+                "project file: {} is not valid: {message}",
+                file.display()
+            )]
+        }
+        Found::Applied { file, changes } => {
+            let head = format!("project file: {} applies", file.display());
+            let sets = changes.iter().map(|change| format!("  {change}"));
+            std::iter::once(head).chain(sets).collect()
+        }
+    };
     lines
         .iter()
         .map(|line| format!("{}\n", render::printable(line)))
@@ -148,14 +181,12 @@ fn setting_list(settings: &Settings) -> Vec<Setting> {
     vec![
         short(
             "unknown_profile",
-            unknown_name(settings.unknown_profile).to_string(),
+            settings.unknown_profile.as_str().to_string(),
         ),
         short("default_profile", default_profile.to_string()),
-        short(
-            "on_mismatch",
-            mismatch_name(settings.on_mismatch).to_string(),
-        ),
+        short("on_mismatch", settings.on_mismatch.as_str().to_string()),
         short("brief", settings.brief.to_string()),
+        short("handover_tools", settings.handover_tools.join(", ")),
         short("warn_at", format!("{:?}", settings.warn_at)),
         short("run_timeout_secs", settings.run_timeout_secs.to_string()),
         short("max_mode", exec::mode_name(settings.max_mode).to_string()),
@@ -169,26 +200,9 @@ fn setting_list(settings: &Settings) -> Vec<Setting> {
         long("texts.unknown_pot", &texts.unknown_pot),
         long("texts.threshold", &texts.threshold),
         long("texts.handover", &texts.handover),
+        long("texts.handover_block", &texts.handover_block),
         long("texts.access_read", &texts.access_read),
         long("texts.access_write", &texts.access_write),
         long("texts.access_full", &texts.access_full),
     ]
-}
-
-/// `unknown_profile` as the configuration spells it.
-fn unknown_name(setting: UnknownProfile) -> &'static str {
-    match setting {
-        UnknownProfile::Ask => "ask",
-        UnknownProfile::Block => "block",
-        UnknownProfile::Ignore => "ignore",
-    }
-}
-
-/// `on_mismatch` as the configuration spells it.
-fn mismatch_name(setting: OnMismatch) -> &'static str {
-    match setting {
-        OnMismatch::Warn => "warn",
-        OnMismatch::Block => "block",
-        OnMismatch::Ignore => "ignore",
-    }
 }

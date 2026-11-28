@@ -100,8 +100,9 @@ impl Client for Kiro {
         true
     }
 
-    /// The payload is read into a struct of exactly `session_id`, `cwd` and
-    /// `hook_event_name`; the prompt and the tool input are skipped unread. A
+    /// The payload is read into a struct of exactly `session_id`, `cwd`,
+    /// `hook_event_name`, `tool_name` and the `command` of `tool_input`; the
+    /// prompt and the other members of the tool input are skipped unread. A
     /// member of another type, or one that is empty, counts as absent.
     ///
     /// The event is named by `hook_event_name`; `event_arg` is only used when
@@ -250,7 +251,8 @@ impl Client for Kiro {
     /// configured Kiro pots, or of the default directory when there is none,
     /// with a `SessionStart` and a `UserPromptSubmit` hook that run
     /// `<exe> hook kiro`. A `PreToolUse` hook is added only when
-    /// `unknown_profile` or `on_mismatch` is `block`, because it runs before
+    /// `unknown_profile` is `block` or `on_mismatch` is `block` or
+    /// `handover`, because it runs before
     /// every tool call.
     ///
     /// The command is quoted for a POSIX shell, and for `cmd.exe` on Windows,

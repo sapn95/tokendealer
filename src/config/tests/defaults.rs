@@ -10,6 +10,7 @@ fn a_file_with_only_a_version_gets_the_default_settings_and_nothing_else() {
         settings: Settings::default(),
         profiles: Vec::new(),
         pots: Vec::new(),
+        project: None,
     };
     assert_eq!(config, expected);
 }
@@ -62,6 +63,7 @@ fn every_setting_can_be_set() {
         default_profile: Some("work".to_string()),
         on_mismatch: OnMismatch::Ignore,
         brief: false,
+        handover_tools: Settings::default().handover_tools,
         warn_at: vec![50],
         run_timeout_secs: 60,
         template: "Do this: {task}".to_string(),

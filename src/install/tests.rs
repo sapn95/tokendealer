@@ -185,6 +185,7 @@ fn echoed_plan(home: &Path, exe: &Path, remove: bool) -> FilePlan {
         settings: Settings::default(),
         profiles: Vec::new(),
         pots: Vec::new(),
+        project: None,
     };
     let dirs = Dirs {
         home: home.to_path_buf(),

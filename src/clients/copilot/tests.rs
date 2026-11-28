@@ -11,6 +11,7 @@ use super::reading::{SESSION_STATE, scan_key};
 use super::scan::EVENT_LOG;
 use super::state::{Cache, LogState};
 use super::*;
+use crate::clients::Tool;
 use crate::clients::pots::same_dir;
 use crate::config::{Config, Pot};
 use crate::error::Error;
@@ -77,6 +78,7 @@ fn event(kind: EventKind) -> Event {
         kind,
         session_id: Some(SESSION.to_string()),
         cwd: Some(PathBuf::from("/home/example-user/src/example")),
+        tool: None,
     }
 }
 
@@ -291,3 +293,4 @@ mod reading;
 mod run_plan;
 mod scan;
 mod session;
+mod tool;

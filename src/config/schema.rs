@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use crate::clients::{ClientKind, RunMode};
 
-use super::defaults::{DEFAULT_ENV_CLEAR, DEFAULT_TEMPLATE};
+use super::defaults::{DEFAULT_ENV_CLEAR, DEFAULT_HANDOVER_TOOLS, DEFAULT_TEMPLATE};
 use super::texts::Texts;
 
 /// The whole configuration file.
@@ -24,6 +24,10 @@ pub struct Config {
     /// Pots in the order that breaks ties.
     #[serde(default, rename = "pot")]
     pub pots: Vec<Pot>,
+    /// The project file this configuration was adjusted by. Never read from
+    /// the file; `None` for the configuration as it is loaded.
+    #[serde(skip)]
+    pub project: Option<ProjectScope>,
 }
 
 /// Behaviour switches, each with a default.
@@ -38,6 +42,10 @@ pub struct Settings {
     pub on_mismatch: OnMismatch,
     /// Whether a session opens with an overview of the pots.
     pub brief: bool,
+    /// The tools a session outside its profile may still use when
+    /// `on_mismatch` is `handover`: the names the client gives them. Shell
+    /// calls that run this program are allowed as well, whatever this says.
+    pub handover_tools: Vec<String>,
     /// Percent used at which the session's own pot is mentioned once.
     pub warn_at: Vec<u8>,
     /// Seconds a handed-over task may run.
@@ -57,6 +65,19 @@ pub struct Settings {
     pub texts: Texts,
 }
 
+/// Where a configuration is read from, for the commands that say so. Not part
+/// of the file: [`crate::project::effective`] sets it on the copy of a
+/// configuration that a project file has adjusted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectScope {
+    /// The project file, as it is shown to people.
+    pub file: String,
+    /// The directory the file lies in, in [`crate::paths::normalize`]d form.
+    pub dir: String,
+    /// The profile the file gives its tree, if it names one.
+    pub profile: Option<String>,
+}
+
 impl Default for Settings {
     /// What holds when the file has no `[settings]` or leaves a key out:
     /// ask, warn, brief, and a hand-over that may only read and never goes
@@ -67,6 +88,10 @@ impl Default for Settings {
             default_profile: None,
             on_mismatch: OnMismatch::Warn,
             brief: true,
+            handover_tools: DEFAULT_HANDOVER_TOOLS
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
             warn_at: vec![80, 95],
             run_timeout_secs: 900,
             template: DEFAULT_TEMPLATE.to_string(),
@@ -90,6 +115,17 @@ pub enum UnknownProfile {
     Ignore,
 }
 
+impl UnknownProfile {
+    /// The value as the configuration spells it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::Block => "block",
+            Self::Ignore => "ignore",
+        }
+    }
+}
+
 /// What a hook does when a session runs on a pot its profile may not use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -100,6 +136,21 @@ pub enum OnMismatch {
     Block,
     /// Do nothing.
     Ignore,
+    /// Say it on every prompt, and refuse every tool call except the ones
+    /// that hand the task over; see `texts.handover_block`.
+    Handover,
+}
+
+impl OnMismatch {
+    /// The value as the configuration spells it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Warn => "warn",
+            Self::Block => "block",
+            Self::Ignore => "ignore",
+            Self::Handover => "handover",
+        }
+    }
 }
 
 /// A named context such as `work` or `private`, with the rules that select it.

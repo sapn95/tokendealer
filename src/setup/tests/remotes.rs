@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use super::support::Fake;
-use crate::setup::{MAX_GROUPS, RemoteGroup, scan};
+use crate::setup::{MAX_GROUPS, RemoteGroup, scan, scan_counting};
 
 /// A repository at `dir` (below the home directory) with these remote URLs.
 fn repo(fake: &Fake, dir: &str, urls: &[&str]) {
@@ -250,4 +250,27 @@ fn a_scan_stops_after_the_directories_it_may_visit() {
     );
     // The walk gives up before the last directory; it neither fails nor hangs.
     assert!(groups(&fake, "src").is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_that_cannot_be_listed_is_counted_and_the_rest_still_scanned() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::new();
+    repo(&fake, "src/open/a", &["https://git.example.com/team/a.git"]);
+    let closed = fake.make("src/closed");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    let (groups, unreadable) = scan_counting(&fake.home().join("src"), &fake.home());
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+    let keys: Vec<String> = groups.into_iter().map(|group| group.key).collect();
+    assert_eq!(keys, ["git.example.com/team"]);
+    assert_eq!(unreadable, 1);
+}
+
+#[test]
+fn a_scan_that_read_everything_counts_nothing_left_out() {
+    let fake = Fake::new();
+    repo(&fake, "src/a", &["https://git.example.com/team/a.git"]);
+    let (_, unreadable) = scan_counting(&fake.home().join("src"), &fake.home());
+    assert_eq!(unreadable, 0);
 }

@@ -39,8 +39,16 @@ pub struct RemoteGroup {
 /// The remotes of the repositories below `dir`, grouped by host and owner,
 /// the biggest group first.
 pub fn scan(dir: &Path, home: &Path) -> Vec<RemoteGroup> {
+    scan_counting(dir, home).0
+}
+
+/// [`scan`], and how many directories could not be listed and so were left
+/// out, so that a caller can say the scan is incomplete instead of offering
+/// fewer groups as if that were all there is.
+pub fn scan_counting(dir: &Path, home: &Path) -> (Vec<RemoteGroup>, usize) {
+    let (repos, unreadable) = repositories(dir, home);
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for repo in repositories(dir, home) {
+    for repo in repos {
         let keys: BTreeSet<String> = repo.iter().map(|remote| group_key(remote)).collect();
         for key in keys {
             *counts.entry(key).or_default() += 1;
@@ -56,7 +64,7 @@ pub fn scan(dir: &Path, home: &Path) -> Vec<RemoteGroup> {
         .collect();
     groups.sort_by(|a, b| b.repos.cmp(&a.repos).then_with(|| a.key.cmp(&b.key)));
     groups.truncate(MAX_GROUPS);
-    groups
+    (groups, unreadable)
 }
 
 /// The group a remote belongs to: its host and, when the path has a repository
@@ -72,9 +80,10 @@ fn group_key(remote: &str) -> String {
 }
 
 /// The remotes of every repository at or below `dir`, one list per
-/// repository that has any.
-fn repositories(dir: &Path, home: &Path) -> Vec<Vec<String>> {
+/// repository that has any, and how many directories could not be listed.
+fn repositories(dir: &Path, home: &Path) -> (Vec<Vec<String>>, usize) {
     let mut found = Vec::new();
+    let mut unreadable = 0;
     let mut queue: Vec<(PathBuf, usize)> = vec![(dir.to_path_buf(), 0)];
     let mut visited = 0;
     while let Some((current, depth)) = queue.pop() {
@@ -90,25 +99,26 @@ fn repositories(dir: &Path, home: &Path) -> Vec<Vec<String>> {
             continue;
         }
         if depth < MAX_DEPTH {
-            queue.extend(
-                children(&current)
-                    .into_iter()
-                    .map(|child| (child, depth + 1)),
-            );
+            let Some(dirs) = children(&current) else {
+                unreadable += 1;
+                continue;
+            };
+            queue.extend(dirs.into_iter().map(|child| (child, depth + 1)));
         }
     }
-    found
+    (found, unreadable)
 }
 
 /// The directories directly inside `dir` that a scan goes into: no link, no
 /// hidden directory and none of [`SKIPPED`]. Sorted, so that a scan that
-/// stops at its limit stops at the same place every time.
-fn children(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
+/// stops at its limit stops at the same place every time. `None` when `dir`
+/// or one of its entries cannot be read, so the scan is known to be
+/// incomplete; the entries that could be read are still not offered then.
+fn children(dir: &Path) -> Option<Vec<PathBuf>> {
+    let entries = fs::read_dir(dir).ok()?;
+    let entries: Vec<fs::DirEntry> = entries.collect::<Result<_, _>>().ok()?;
     let mut dirs: Vec<PathBuf> = entries
-        .filter_map(std::result::Result::ok)
+        .into_iter()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .filter(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -118,5 +128,5 @@ fn children(dir: &Path) -> Vec<PathBuf> {
         .collect();
     dirs.sort();
     dirs.reverse();
-    dirs
+    Some(dirs)
 }

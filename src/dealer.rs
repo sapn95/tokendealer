@@ -1322,6 +1322,10 @@ paths = ["~/src/*"]
     }
 
     impl Client for Fake {
+        fn client_dirs(&self, _config: &Config, _home: &Path) -> Vec<PathBuf> {
+            Vec::new()
+        }
+
         fn kind(&self) -> ClientKind {
             self.kind
         }

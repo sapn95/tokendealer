@@ -1144,6 +1144,11 @@ impl Client for Copilot {
         }
     }
 
+    /// See [`Client::client_dirs`].
+    fn client_dirs(&self, config: &Config, home: &Path) -> Vec<PathBuf> {
+        hook_dirs(config, home)
+    }
+
     /// One [`HOOK_FILE`] in `hooks/` of each distinct directory of the
     /// configured Copilot pots, or of the default directory when there is
     /// none. It holds a `userPromptSubmitted` hook that runs

@@ -298,6 +298,12 @@ pub trait Client: Sync {
     /// [`crate::exec::plan`], which clears every account variable first.
     fn exec_plan(&self, pot: &Pot, mode: RunMode, prompt: &str, home: &Path) -> ExecPlan;
 
+    /// The client's own directories, one per distinct directory of its
+    /// configured pots, or the default one when it has none: where its hook
+    /// files go, and where `install` writes the `/td` chat command below
+    /// `skills` ([`crate::install::command_plan`]).
+    fn client_dirs(&self, config: &Config, home: &Path) -> Vec<PathBuf>;
+
     /// The hook files this client needs so that `exe hook …` is called, one
     /// set per distinct directory of the client's configured pots, or for the
     /// default directory when it has none. `exe` is the program's path; the

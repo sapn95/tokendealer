@@ -174,26 +174,34 @@ pub enum ProfileAction {
     Set {
         /// The profile
         name: String,
-        /// The directory to pin; the current one when neither this nor --session is given
-        #[arg(long, conflicts_with = "session")]
+        /// The directory to pin; the current one when neither this nor a session is given
+        #[arg(long, conflicts_with_all = ["session", "this_session"])]
         dir: Option<PathBuf>,
         /// The client session to pin; needs --client
         #[arg(long, requires = "client", value_parser = session_id)]
         session: Option<String>,
-        /// The client the session belongs to
-        #[arg(long, value_enum, requires = "session")]
+        /// The session of the chat this runs in, read from the client's
+        /// session variable; with --client, from that client's variable only
+        #[arg(long, conflicts_with = "session")]
+        this_session: bool,
+        /// The client the session belongs to; needs --session or --this-session
+        #[arg(long, value_enum)]
         client: Option<ClientKind>,
     },
     /// Remove the pin of a directory, or of one client session
     Unset {
-        /// The directory; the current one when neither this nor --session is given
-        #[arg(long, conflicts_with = "session")]
+        /// The directory; the current one when neither this nor a session is given
+        #[arg(long, conflicts_with_all = ["session", "this_session"])]
         dir: Option<PathBuf>,
         /// The client session whose pin goes; needs --client
         #[arg(long, requires = "client", value_parser = session_id)]
         session: Option<String>,
-        /// The client the session belongs to
-        #[arg(long, value_enum, requires = "session")]
+        /// The session of the chat this runs in, read from the client's
+        /// session variable; with --client, from that client's variable only
+        #[arg(long, conflicts_with = "session")]
+        this_session: bool,
+        /// The client the session belongs to; needs --session or --this-session
+        #[arg(long, value_enum)]
         client: Option<ClientKind>,
     },
 }
@@ -1080,20 +1088,74 @@ fn profile_command(world: &World, cwd: &Path, action: &ProfileAction) -> Result<
             name,
             dir,
             session,
+            this_session,
             client,
-        } => match session.as_deref().zip(*client) {
-            Some((id, client)) => pin_session(world, client, id, name),
+        } => match session_target(world, session.as_deref(), *client, *this_session)? {
+            Some((client, id)) => pin_session(world, client, &id, name),
             None => pin_dir(world, dir.as_deref().unwrap_or(cwd), name),
         },
         ProfileAction::Unset {
             dir,
             session,
+            this_session,
             client,
-        } => match session.as_deref().zip(*client) {
-            Some((id, client)) => unpin_session(world, client, id),
+        } => match session_target(world, session.as_deref(), *client, *this_session)? {
+            Some((client, id)) => unpin_session(world, client, &id),
             None => unpin_dir(world, dir.as_deref().unwrap_or(cwd)),
         },
     }
+}
+
+/// The session a `profile set` or `profile unset` is about, or `None` for a
+/// directory. `--this-session` reads the id from the session variable of the
+/// client named with `--client`, or of the first client that has one set; it
+/// is what the `/td` command of a chat runs, so the chat need not know its id.
+fn session_target(
+    world: &World,
+    session: Option<&str>,
+    client: Option<ClientKind>,
+    this_session: bool,
+) -> Result<Option<(ClientKind, String)>> {
+    if this_session {
+        let found = match client {
+            Some(kind) => (world.clients)(kind)
+                .session_env()
+                .and_then(|name| (world.env)(name))
+                .map(|id| (kind, id)),
+            None => ClientKind::ALL.into_iter().find_map(|kind| {
+                let name = (world.clients)(kind).session_env()?;
+                let id = (world.env)(name).filter(|id| session_id(id).is_ok())?;
+                Some((kind, id))
+            }),
+        };
+        let Some((kind, id)) = found.filter(|(_, id)| session_id(id).is_ok()) else {
+            return Err(Error::Usage(no_session_here(world, client)));
+        };
+        return Ok(Some((kind, id)));
+    }
+    match (session, client) {
+        (Some(id), Some(kind)) => Ok(Some((kind, id.to_string()))),
+        (None, Some(kind)) => Err(Error::Usage(format!(
+            "--client {kind} needs --session <id> or --this-session"
+        ))),
+        _ => Ok(None),
+    }
+}
+
+/// Why `--this-session` found no session: the variables it read, none of
+/// which holds a usable id. Their values are never printed.
+fn no_session_here(world: &World, client: Option<ClientKind>) -> String {
+    let kinds: Vec<ClientKind> = client.map_or_else(|| ClientKind::ALL.to_vec(), |kind| vec![kind]);
+    let names: Vec<String> = kinds
+        .into_iter()
+        .filter_map(|kind| (world.clients)(kind).session_env())
+        .map(|name| format!("`{name}`"))
+        .collect();
+    format!(
+        "--this-session found no session here: {} holds no session id; \
+         run it inside a chat, or name the session with --session",
+        names.join(", ")
+    )
 }
 
 /// `profile show`: the profile and why, as `work (directory matches
@@ -1317,6 +1379,13 @@ fn install_command(
     let mut text = String::new();
     for plan in &plans {
         text.push_str(&install::preview(plan));
+    }
+    for path in install::foreign_commands(world, client)? {
+        text.push_str(&format!(
+            "{}: a /{} command of another author; left alone\n",
+            path.display(),
+            install::COMMAND_NAME
+        ));
     }
     if !apply {
         if plans.iter().any(changes) {

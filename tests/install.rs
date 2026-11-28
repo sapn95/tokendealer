@@ -117,8 +117,11 @@ fn an_install_with_apply_writes_a_hook_file_that_calls_this_program() {
         let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         let command = expected_hook_command(client);
         assert!(texts_of(&written).contains(&command), "{written}");
-        let last = *common::lines(&applied.out).last().unwrap();
-        assert_eq!(last, format!("{}: written", file.display()));
+        let line = format!("{}: written", file.display());
+        assert!(
+            common::lines(&applied.out).contains(&line.as_str()),
+            "{applied:?}"
+        );
     }
 }
 
@@ -132,8 +135,11 @@ fn a_second_apply_changes_nothing() {
         let again = install(&bench, client, &["--apply"]);
         assert_eq!(fs::read(&file).unwrap(), first);
         assert_eq!(files_below(&bench.home()), files);
-        let last = *common::lines(&again.out).last().unwrap();
-        assert_eq!(last, format!("{}: unchanged", file.display()));
+        let line = format!("{}: unchanged", file.display());
+        assert!(
+            common::lines(&again.out).contains(&line.as_str()),
+            "{again:?}"
+        );
     }
 }
 
@@ -190,8 +196,11 @@ fn remove_with_apply_takes_the_hooks_out_again() {
         let removed = install(&bench, client, &["--remove", "--apply"]);
         let file = hook_file(&bench, client);
         assert!(!file.exists(), "{client:?}");
-        let last = *common::lines(&removed.out).last().unwrap();
-        assert_eq!(last, format!("{}: removed", file.display()));
+        let line = format!("{}: removed", file.display());
+        assert!(
+            common::lines(&removed.out).contains(&line.as_str()),
+            "{removed:?}"
+        );
     }
 }
 
@@ -273,10 +282,13 @@ fn an_install_into_a_settings_file_keeps_what_others_put_there() {
 fn an_install_into_a_settings_file_says_where_the_backup_is() {
     let bench = bench_with_settings();
     let applied = install(&bench, Client::Claude, &["--apply"]);
-    let last = *common::lines(&applied.out).last().unwrap();
     let file = hook_file(&bench, Client::Claude);
-    let (_, backup) = last.split_once(": written, backup at ").unwrap();
-    assert!(backup.starts_with(&file.display().to_string()), "{last}");
+    let line = common::lines(&applied.out)
+        .into_iter()
+        .find_map(|line| line.strip_prefix(&format!("{}: written, backup at ", file.display())))
+        .unwrap();
+    let backup = line;
+    assert!(backup.starts_with(&file.display().to_string()), "{line}");
     assert_eq!(fs::read_to_string(backup).unwrap(), other_settings());
 }
 
@@ -756,4 +768,102 @@ fn doctor_starts_no_client() {
     let bench = healthy_bench();
     bench.call(&["doctor"]).run();
     assert_eq!(bench.note("kiro-cli", "args"), None);
+}
+
+/// Where `install` writes the `/td` chat command of a client.
+fn command_file(bench: &Bench, client: Client) -> PathBuf {
+    let dir = match client {
+        Client::Claude => ".claude",
+        Client::Kiro => ".kiro",
+        Client::Copilot => ".copilot",
+    };
+    bench
+        .home()
+        .join(dir)
+        .join("skills")
+        .join("td")
+        .join("SKILL.md")
+}
+
+#[test]
+fn an_install_writes_the_td_command_that_pins_the_open_chat() {
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        let applied = install(&bench, client, &["--apply"]);
+        let file = command_file(&bench, client);
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("---\nname: td\n"), "{text}");
+        assert!(
+            text.contains(tokendealer::install::COMMAND_MARKER),
+            "{text}"
+        );
+        let pin = format!(
+            "profile set <name> --client {} --this-session",
+            client.name()
+        );
+        assert!(text.contains(&pin), "{text}");
+        assert!(text.contains("work, private"), "{text}");
+        let line = format!("{}: written", file.display());
+        assert!(
+            common::lines(&applied.out).contains(&line.as_str()),
+            "{applied:?}"
+        );
+        let doctor = bench.call(&["doctor"]).run();
+        let in_place = format!(
+            "ok {}: the /td command is in place in {}",
+            client.name(),
+            file.display()
+        );
+        assert!(
+            common::lines(&doctor.out).contains(&in_place.as_str()),
+            "{doctor:?}"
+        );
+    }
+}
+
+#[test]
+fn a_removal_takes_the_td_command_and_its_folder_away() {
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        install(&bench, client, &["--apply"]);
+        install(&bench, client, &["--remove", "--apply"]);
+        let file = command_file(&bench, client);
+        assert!(!file.exists(), "{client:?}");
+        assert!(!file.parent().unwrap().exists(), "{client:?}");
+    }
+}
+
+#[test]
+fn a_td_command_of_another_author_is_left_alone_and_the_hooks_go_in() {
+    let foreign = "---\nname: td\n---\nSomeone else's command. It quotes the marker: \
+                   <!-- Written by `tokendealer install`; run it again rather than editing \
+                   this file. --> inside a line.\n";
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        let file = command_file(&bench, client);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, foreign).unwrap();
+        let applied = install(&bench, client, &["--apply"]);
+        let notice = format!(
+            "{}: a /td command of another author; left alone",
+            file.display()
+        );
+        assert!(
+            common::lines(&applied.out).contains(&notice.as_str()),
+            "{applied:?}"
+        );
+        assert!(hook_file(&bench, client).exists(), "{client:?}");
+        let doctor = bench.call(&["doctor"]).run();
+        let note = format!(
+            "-- {}: {} is a /td command of another author, so tokendealer's is not there",
+            client.name(),
+            file.display()
+        );
+        assert!(
+            common::lines(&doctor.out).contains(&note.as_str()),
+            "{doctor:?}"
+        );
+        install(&bench, client, &["--remove", "--apply"]);
+        assert_eq!(fs::read_to_string(&file).unwrap(), foreign);
+    }
 }

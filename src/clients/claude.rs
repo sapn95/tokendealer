@@ -1047,6 +1047,11 @@ impl Client for Claude {
         }
     }
 
+    /// See [`Client::client_dirs`].
+    fn client_dirs(&self, config: &Config, home: &Path) -> Vec<PathBuf> {
+        settings_dirs(config, home, cfg!(windows))
+    }
+
     /// One `settings.json` per distinct directory of the configured Claude
     /// pots, or for the default directory when there is none. Two spellings
     /// of one directory are one, compared as in [`Client::owns_session`].

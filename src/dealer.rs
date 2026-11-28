@@ -254,7 +254,7 @@ fn profile_in(
         Some((client, id)) => world.store.session(client, id)?,
         None => None,
     };
-    let remotes = git::remotes(cwd);
+    let remotes = remotes(world, cwd);
     let rules = path_rules(world.config, &world.dirs.home);
     let profile = profile::resolve(world.config, &pins, record.as_ref(), cwd, &remotes, &rules);
     Ok((profile, record))
@@ -264,7 +264,32 @@ fn profile_in(
 /// no default, and so nothing of the state directory.
 fn ruled(world: &World, cwd: &Path) -> Option<Resolved> {
     let rules = path_rules(world.config, &world.dirs.home);
-    profile::by_rule(world.config, cwd, &git::remotes(cwd), &rules)
+    profile::by_rule(world.config, cwd, &remotes(world, cwd), &rules)
+}
+
+/// The remotes of the repositories around the resolved directory `cwd`, see
+/// [`crate::git::remotes`]. The home directory is resolved the way `cwd` was,
+/// so that the two compare.
+pub(crate) fn remotes(world: &World, cwd: &Path) -> Vec<String> {
+    git::remotes(cwd, &resolved_home(world))
+}
+
+/// Whether a repository around the resolved directory `cwd` has a config
+/// file with an include section; see [`crate::git::has_include`].
+pub(crate) fn has_include(world: &World, cwd: &Path) -> bool {
+    git::has_include(cwd, &resolved_home(world))
+}
+
+/// Why a repository around the resolved directory `cwd` is passed over for
+/// its owner; see [`crate::git::skipped_for_owner`].
+pub(crate) fn skipped_for_owner(world: &World, cwd: &Path) -> Option<git::OwnerSkip> {
+    git::skipped_for_owner(cwd, &resolved_home(world))
+}
+
+/// The home directory as [`crate::paths::resolve_dir`] spells it.
+fn resolved_home(world: &World) -> PathBuf {
+    let home = &world.dirs.home;
+    paths::resolve_dir(home, home)
 }
 
 /// The profile to show for a session working in `cwd`: what
@@ -1233,6 +1258,10 @@ pub(crate) mod fixtures {
     /// besides its session id.
     pub(crate) const CLAUDE_EXTRA_ENV: &str = "EXAMPLE_CLAUDE_CHANNEL";
 
+    /// The variable of the stand-in for Copilot that lifts the limits of a
+    /// mode.
+    pub(crate) const COPILOT_ALLOW_ENV: &str = "EXAMPLE_COPILOT_ALLOW";
+
     /// The account variable of the stand-in for Copilot.
     pub(crate) const COPILOT_ACCOUNT_ENV: &str = "EXAMPLE_COPILOT_ACCOUNT";
 
@@ -1361,6 +1390,15 @@ paths = ["~/src/*"]
         fn session_extras(&self) -> &'static [&'static str] {
             if self.kind == ClientKind::ClaudeCode {
                 &[CLAUDE_EXTRA_ENV]
+            } else {
+                &[]
+            }
+        }
+
+        /// Only the stand-in for Copilot has a variable that lifts a mode.
+        fn mode_env(&self) -> &'static [&'static str] {
+            if self.kind == ClientKind::Copilot {
+                &[COPILOT_ALLOW_ENV]
             } else {
                 &[]
             }

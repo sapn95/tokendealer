@@ -20,12 +20,18 @@ const CONFIG_LIMIT: u64 = 1024 * 1024;
 /// no system has paths anywhere near this long.
 const POINTER_LIMIT: u64 = 16 * 1024;
 
+/// The longest remote URL that is kept, in characters. A remote is shown to
+/// the user and to the assistant, and no real one comes near this.
+const MAX_REMOTE_CHARS: usize = 200;
+
 /// The top directory of the working tree that contains `dir`: the nearest
 /// ancestor (or `dir` itself) whose `.git` entry leads to a git directory.
 /// An entry that leads nowhere, such as an empty directory of that name, is
 /// passed over, as git passes over it. The search stops after 64 levels.
-pub fn repo_root(dir: &Path) -> Option<PathBuf> {
-    roots(dir).next()
+/// `home` is the user's home directory, in the spelling `dir` has; which
+/// repositories it rules out is said at [`remotes`].
+pub fn repo_root(dir: &Path, home: &Path) -> Option<PathBuf> {
+    roots(dir, home, Owner::of(home)).next()
 }
 
 /// Every remote of every repository around `dir`, normalized with
@@ -40,9 +46,62 @@ pub fn repo_root(dir: &Path) -> Option<PathBuf> {
 /// `.git` may be a directory, or a file with a `gitdir:` line as worktrees and
 /// submodules have; in a worktree the remotes come from the `commondir`. Each
 /// config file is read up to 1 MiB, and only `url` keys of `[remote "…"]`
-/// sections count.
-pub fn remotes(dir: &Path) -> Vec<String> {
-    let unique: BTreeSet<String> = roots(dir)
+/// sections count. `[include]`, `[includeIf]` and `insteadOf` are not
+/// followed.
+///
+/// Some repositories are not asked, because somebody else may have put them
+/// there; see [`roots`]. `home` is the user's home directory, in the spelling
+/// `dir` has.
+pub fn remotes(dir: &Path, home: &Path) -> Vec<String> {
+    remotes_owned_by(dir, home, Owner::of(home))
+}
+
+/// Whether a repository around `dir` that [`remotes`] asks has an
+/// `[include]` or `[includeIf]` section in the config file it reads. The
+/// remotes of an included file are not read, so `doctor` says so.
+pub fn has_include(dir: &Path, home: &Path) -> bool {
+    roots(dir, home, Owner::of(home))
+        .filter_map(|root| config_text(&root))
+        .any(|config| includes(&config))
+}
+
+/// Why [`remotes`] passes over a repository around `dir` on Unix, when it
+/// does so for its owner: its files belong to another user than `home`, or
+/// the owner of `home` cannot be read. `None` when every repository around
+/// `dir` is asked, and always off Unix. `doctor` says so, because a
+/// `remotes` rule then cannot match there.
+pub fn skipped_for_owner(dir: &Path, home: &Path) -> Option<OwnerSkip> {
+    skipped_by(dir, home, Owner::of(home))
+}
+
+/// [`skipped_for_owner`] with the owner handed in, for a test.
+fn skipped_by(dir: &Path, home: &Path, owner: Owner) -> Option<OwnerSkip> {
+    let skipped = candidates(dir, home)
+        .any(|candidate| is_root(candidate, Owner::anyone()) && !is_root(candidate, owner));
+    if !skipped {
+        return None;
+    }
+    #[cfg(unix)]
+    if owner.uid == Uid::Unknown {
+        return Some(OwnerSkip::HomeOwnerUnknown);
+    }
+    Some(OwnerSkip::OtherUser)
+}
+
+/// Why a repository was passed over for its owner; see
+/// [`skipped_for_owner`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerSkip {
+    /// Its files belong to another user than the home directory.
+    OtherUser,
+    /// The owner of the home directory cannot be read.
+    HomeOwnerUnknown,
+}
+
+/// [`remotes`] with the owner every repository must have handed in, so that
+/// a test can name an owner the files do not have.
+fn remotes_owned_by(dir: &Path, home: &Path, owner: Owner) -> Vec<String> {
+    let unique: BTreeSet<String> = roots(dir, home, owner)
         .filter_map(|root| config_text(&root))
         .flat_map(|config| remote_urls(&config))
         .filter_map(|url| normalize_remote(&url))
@@ -53,32 +112,141 @@ pub fn remotes(dir: &Path) -> Vec<String> {
 /// The top directory of every working tree around `dir`, the nearest first:
 /// `dir` and its ancestors, as far as [`MAX_LEVELS`] reaches, that are the
 /// root of a repository.
-fn roots(dir: &Path) -> impl Iterator<Item = PathBuf> + '_ {
-    dir.ancestors()
-        .take(MAX_LEVELS)
-        .filter(|candidate| is_root(candidate))
+///
+/// Three kinds of repository are passed over, because another user of the
+/// machine could have put them there, and a `.git` that decides the profile
+/// of every directory below it would then be theirs to write:
+///
+/// - one whose root is above `home`, when `dir` lies inside `home`;
+/// - one at the root of a file system or a drive, such as `/.git` or
+///   `C:\.git`;
+/// - on Unix, one whose `.git`, git directory, common directory or config
+///   file belongs to another user than `home` does. Where the owner of
+///   `home` cannot be read, no repository counts.
+fn roots<'a>(dir: &'a Path, home: &'a Path, owner: Owner) -> impl Iterator<Item = PathBuf> + 'a {
+    candidates(dir, home)
+        .filter(move |candidate| is_root(candidate, owner))
         .map(Path::to_path_buf)
 }
 
+/// The directories [`roots`] looks at: `dir` and its ancestors within
+/// [`MAX_LEVELS`], none above `home` when `dir` lies inside it, and no root
+/// of a file system or a drive.
+fn candidates<'a>(dir: &'a Path, home: &'a Path) -> impl Iterator<Item = &'a Path> + 'a {
+    let in_home = dir.starts_with(home);
+    dir.ancestors()
+        .take(MAX_LEVELS)
+        .take_while(move |candidate| !in_home || candidate.starts_with(home))
+        .filter(|candidate| !is_volume_root(candidate))
+}
+
+/// Whether `path` is the root of a file system or of a drive: `/`, `C:\`,
+/// `\\server\share\`. Every user of the machine can reach it, and some can
+/// write it.
+fn is_volume_root(path: &Path) -> bool {
+    path.parent().is_none()
+}
+
 /// Whether `candidate` is the top of a working tree: its `.git` entry leads
-/// to a git directory. The name alone is not enough. Anybody can create an
-/// empty `.git` in a subdirectory, git itself looks past it, and so must
-/// this, or the subdirectory would lose the remotes of its repository.
-fn is_root(candidate: &Path) -> bool {
-    git_dir(candidate).is_some_and(|git_dir| is_git_dir(&git_dir))
+/// to a git directory, and everything on the way belongs to `owner`. The
+/// name alone is not enough. Anybody can create an empty `.git` in a
+/// subdirectory, git itself looks past it, and so must this, or the
+/// subdirectory would lose the remotes of its repository.
+fn is_root(candidate: &Path, owner: Owner) -> bool {
+    if !owner.owns(&candidate.join(".git")) {
+        return false;
+    }
+    git_dir(candidate).is_some_and(|git_dir| is_git_dir(&git_dir, owner))
 }
 
 /// Whether `git_dir` holds what every git directory has and this module
 /// reads: a `HEAD`, and the config file, which for a linked worktree lies in
-/// the common directory.
-fn is_git_dir(git_dir: &Path) -> bool {
-    is_readable_file(&git_dir.join("HEAD")) && is_readable_file(&common_dir(git_dir).join("config"))
+/// the common directory. The git directory, the common directory and the
+/// config file have to belong to `owner`.
+fn is_git_dir(git_dir: &Path, owner: Owner) -> bool {
+    let common = common_dir(git_dir);
+    let config = common.join("config");
+    [git_dir, &common, &config]
+        .into_iter()
+        .all(|path| owner.owns(path))
+        && is_readable_file(&git_dir.join("HEAD"))
+        && is_readable_file(&config)
 }
 
 /// Whether `path` is a regular file that can be opened for reading. A
 /// directory, a pipe or a device of that name does not count.
 fn is_readable_file(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|entry| entry.is_file()) && fs::File::open(path).is_ok()
+}
+
+/// The user a repository has to belong to: the owner of the home directory.
+/// Only Unix is asked; elsewhere every file passes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Owner {
+    /// The user id a file must have.
+    #[cfg(unix)]
+    uid: Uid,
+}
+
+/// Which user id [`Owner`] stands for.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Uid {
+    /// This one.
+    Of(u32),
+    /// None: the owner of the home directory cannot be read.
+    Unknown,
+    /// Every one, for telling why a repository was passed over.
+    Anyone,
+}
+
+impl Owner {
+    /// The owner of `home`.
+    #[cfg(unix)]
+    fn of(home: &Path) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        let uid = fs::metadata(home).map_or(Uid::Unknown, |meta| Uid::Of(meta.uid()));
+        Self { uid }
+    }
+
+    /// Everybody: off Unix the owner of a file is not asked.
+    #[cfg(not(unix))]
+    fn of(_home: &Path) -> Self {
+        Self {}
+    }
+
+    /// Everybody: every file belongs to this owner.
+    #[cfg(unix)]
+    fn anyone() -> Self {
+        Self { uid: Uid::Anyone }
+    }
+
+    /// Everybody, as everywhere off Unix.
+    #[cfg(not(unix))]
+    fn anyone() -> Self {
+        Self {}
+    }
+
+    /// Whether `path` belongs to this owner: the entry itself, and where it
+    /// is a symbolic link, what it leads to as well. A path that cannot be
+    /// read belongs to nobody but [`Uid::Anyone`].
+    #[cfg(unix)]
+    fn owns(self, path: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let uid = match self.uid {
+            Uid::Of(uid) => uid,
+            Uid::Unknown => return false,
+            Uid::Anyone => return true,
+        };
+        let owned = |meta: fs::Metadata| meta.uid() == uid;
+        fs::symlink_metadata(path).is_ok_and(owned) && fs::metadata(path).is_ok_and(owned)
+    }
+
+    /// Always true: off Unix the owner of a file is not asked.
+    #[cfg(not(unix))]
+    fn owns(self, _path: &Path) -> bool {
+        true
+    }
 }
 
 /// Reduce a remote URL to `host/path`: lower-case host, no scheme, no user or
@@ -107,11 +275,18 @@ pub fn normalize_remote(url: &str) -> Option<String> {
     }
     let host = host_of(authority)?;
     let path = repository_path(path);
-    Some(if path.is_empty() {
+    let remote = if path.is_empty() {
         host
     } else {
         format!("{host}/{path}")
-    })
+    };
+    // The result is shown to the user and to the assistant, and free text
+    // could talk to the assistant. No real host and path has a blank or
+    // anything outside this set; the brackets are those of an IPv6 address.
+    // It is checked after the user and the password are gone, which may
+    // hold any character.
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "._~:/@%+-[]".contains(c);
+    (remote.chars().count() <= MAX_REMOTE_CHARS && remote.chars().all(is_plain)).then_some(remote)
 }
 
 /// The text of the config file that holds the remotes of the repository
@@ -171,6 +346,23 @@ fn read_bounded(path: &Path, limit: u64) -> Option<String> {
         bytes.truncate(whole_lines);
     }
     Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Whether a git config file has an `[include]` or an `[includeIf "…"]`
+/// section, in whatever case git accepts.
+fn includes(config: &str) -> bool {
+    let config = config.strip_prefix('\u{feff}').unwrap_or(config);
+    let headers = config
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix('['));
+    headers.map(str::trim_start).any(|header| {
+        let name_end = header
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(header.len());
+        header.get(..name_end).is_some_and(|name| {
+            name.eq_ignore_ascii_case("include") || name.eq_ignore_ascii_case("includeif")
+        })
+    })
 }
 
 /// The value of every `url` key in a `[remote "…"]` section of a git config
@@ -443,7 +635,7 @@ mod tests {
         let nested = root.join("src").join("deep");
         repository(&root, config_with(&[("origin", ORIGIN)]));
         fs::create_dir_all(&nested).unwrap();
-        assert_eq!(repo_root(&nested), Some(root));
+        assert_eq!(repo_root(&nested, tmp.path()), Some(root));
     }
 
     #[test]
@@ -451,7 +643,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("repo");
         repository(&root, config_with(&[("origin", ORIGIN)]));
-        assert_eq!(repo_root(&root), Some(root));
+        assert_eq!(repo_root(&root, tmp.path()), Some(root));
     }
 
     #[test]
@@ -462,7 +654,7 @@ mod tests {
         repository(&outer, config_with(&[("origin", ORIGIN)]));
         repository(&inner, config_with(&[]));
         fs::create_dir_all(inner.join("src")).unwrap();
-        assert_eq!(repo_root(&inner.join("src")), Some(inner));
+        assert_eq!(repo_root(&inner.join("src"), tmp.path()), Some(inner));
     }
 
     #[test]
@@ -472,7 +664,7 @@ mod tests {
         repository(&main, config_with(&[("origin", ORIGIN)]));
         worktree(&main, &tree, "../..\n");
         fs::create_dir_all(tree.join("src")).unwrap();
-        assert_eq!(repo_root(&tree.join("src")), Some(tree));
+        assert_eq!(repo_root(&tree.join("src"), tmp.path()), Some(tree));
     }
 
     #[test]
@@ -480,7 +672,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let plain = tmp.path().join("notes");
         fs::create_dir_all(&plain).unwrap();
-        assert_eq!(repo_root(&plain), None);
+        assert_eq!(repo_root(&plain, tmp.path()), None);
     }
 
     #[test]
@@ -493,8 +685,8 @@ mod tests {
         let last_seen = (0..63).fold(root.clone(), |dir, _| dir.join("d"));
         let too_deep = last_seen.join("d");
         fs::create_dir_all(&too_deep).unwrap();
-        assert_eq!(repo_root(&last_seen), Some(root));
-        assert_eq!(repo_root(&too_deep), None);
+        assert_eq!(repo_root(&last_seen, tmp.path()), Some(root));
+        assert_eq!(repo_root(&too_deep, tmp.path()), None);
     }
 
     #[test]
@@ -504,7 +696,7 @@ mod tests {
         let nested = root.join("src");
         repository(&root, config_with(&[("origin", ORIGIN)]));
         fs::create_dir_all(nested.join(".git")).unwrap();
-        assert_eq!(repo_root(&nested), Some(root));
+        assert_eq!(repo_root(&nested, tmp.path()), Some(root));
     }
 
     #[test]
@@ -514,7 +706,7 @@ mod tests {
         let nested = root.join("src");
         repository(&root, config_with(&[("origin", ORIGIN)]));
         write(&nested.join(".git").join("config"), config_with(&[]));
-        assert_eq!(repo_root(&nested), Some(root));
+        assert_eq!(repo_root(&nested, tmp.path()), Some(root));
     }
 
     #[test]
@@ -524,7 +716,7 @@ mod tests {
         let nested = root.join("src");
         repository(&root, config_with(&[("origin", ORIGIN)]));
         write(&nested.join(".git").join("HEAD"), "ref: refs/heads/main\n");
-        assert_eq!(repo_root(&nested), Some(root));
+        assert_eq!(repo_root(&nested, tmp.path()), Some(root));
     }
 
     #[test]
@@ -535,7 +727,7 @@ mod tests {
         repository(&root, config_with(&[("origin", ORIGIN)]));
         write(&nested.join(".git").join("config"), config_with(&[]));
         fs::create_dir_all(nested.join(".git").join("HEAD")).unwrap();
-        assert_eq!(repo_root(&nested), Some(root));
+        assert_eq!(repo_root(&nested, tmp.path()), Some(root));
     }
 
     #[test]
@@ -545,7 +737,7 @@ mod tests {
         let nested = root.join("src");
         repository(&root, config_with(&[("origin", ORIGIN)]));
         write(&nested.join(".git"), "gitdir: ../missing\n");
-        assert_eq!(repo_root(&nested), Some(root));
+        assert_eq!(repo_root(&nested, tmp.path()), Some(root));
     }
 
     #[test]
@@ -555,7 +747,7 @@ mod tests {
         let nested = root.join("src");
         repository(&root, config_with(&[("origin", ORIGIN)]));
         fs::create_dir_all(nested.join(".git")).unwrap();
-        assert_eq!(remotes(&nested), [ORIGIN_SHORT]);
+        assert_eq!(remotes(&nested, tmp.path()), [ORIGIN_SHORT]);
     }
 
     #[test]
@@ -565,8 +757,8 @@ mod tests {
         let inner = outer.join("vendor").join("inner");
         repository(&outer, config_with(&[("origin", ORIGIN)]));
         repository(&inner, config_with(&[]));
-        assert_eq!(repo_root(&inner), Some(inner.clone()));
-        assert_eq!(remotes(&inner), [ORIGIN_SHORT]);
+        assert_eq!(repo_root(&inner, tmp.path()), Some(inner.clone()));
+        assert_eq!(remotes(&inner, tmp.path()), [ORIGIN_SHORT]);
     }
 
     #[test]
@@ -582,7 +774,7 @@ mod tests {
             normalize_remote(ORIGIN).unwrap(),
         ];
         expected.sort();
-        assert_eq!(remotes(&inner.join("src")), expected);
+        assert_eq!(remotes(&inner.join("src"), tmp.path()), expected);
     }
 
     #[test]
@@ -595,8 +787,8 @@ mod tests {
         let last_seen = (0..63).fold(root.clone(), |dir, _| dir.join("d"));
         let too_deep = last_seen.join("d");
         fs::create_dir_all(&too_deep).unwrap();
-        assert_eq!(remotes(&last_seen), [ORIGIN_SHORT]);
-        assert_eq!(remotes(&too_deep), Vec::<String>::new());
+        assert_eq!(remotes(&last_seen, tmp.path()), [ORIGIN_SHORT]);
+        assert_eq!(remotes(&too_deep, tmp.path()), Vec::<String>::new());
     }
 
     #[test]
@@ -606,7 +798,7 @@ mod tests {
         let nested = root.join("src").join("deep");
         repository(&root, config_with(&[("origin", ORIGIN)]));
         fs::create_dir_all(&nested).unwrap();
-        assert_eq!(remotes(&nested), [ORIGIN_SHORT]);
+        assert_eq!(remotes(&nested, tmp.path()), [ORIGIN_SHORT]);
     }
 
     #[test]
@@ -624,7 +816,7 @@ mod tests {
             .collect();
         assert!(!expected.is_sorted());
         expected.sort();
-        assert_eq!(remotes(tmp.path()), expected);
+        assert_eq!(remotes(tmp.path(), tmp.path()), expected);
     }
 
     #[test]
@@ -635,7 +827,7 @@ mod tests {
             ("origin-https", "https://git.example.com/team/repo.git"),
         ];
         repository(tmp.path(), config_with(&listed));
-        assert_eq!(remotes(tmp.path()), [ORIGIN_SHORT]);
+        assert_eq!(remotes(tmp.path(), tmp.path()), [ORIGIN_SHORT]);
     }
 
     #[test]
@@ -643,20 +835,20 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let listed = [("origin", ORIGIN), ("backup", "/srv/backup/repo.git")];
         repository(tmp.path(), config_with(&listed));
-        assert_eq!(remotes(tmp.path()), [ORIGIN_SHORT]);
+        assert_eq!(remotes(tmp.path(), tmp.path()), [ORIGIN_SHORT]);
     }
 
     #[test]
     fn a_repository_without_a_remote_has_no_remotes() {
         let tmp = tempfile::tempdir().unwrap();
         repository(tmp.path(), config_with(&[]));
-        assert_eq!(remotes(tmp.path()), Vec::<String>::new());
+        assert_eq!(remotes(tmp.path(), tmp.path()), Vec::<String>::new());
     }
 
     #[test]
     fn a_directory_outside_any_repository_has_no_remotes() {
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(remotes(tmp.path()), Vec::<String>::new());
+        assert_eq!(remotes(tmp.path(), tmp.path()), Vec::<String>::new());
     }
 
     #[test]
@@ -666,7 +858,7 @@ mod tests {
         repository(&main, config_with(&[("origin", ORIGIN)]));
         worktree(&main, &tree, "../..\n");
         fs::create_dir_all(tree.join("src")).unwrap();
-        assert_eq!(remotes(&tree.join("src")), [ORIGIN_SHORT]);
+        assert_eq!(remotes(&tree.join("src"), tmp.path()), [ORIGIN_SHORT]);
     }
 
     #[test]
@@ -675,7 +867,7 @@ mod tests {
         let (main, tree) = (tmp.path().join("main"), tmp.path().join("feature"));
         repository(&main, config_with(&[("origin", ORIGIN)]));
         worktree(&main, &tree, &format!("{}\n", main.join(".git").display()));
-        assert_eq!(remotes(&tree), [ORIGIN_SHORT]);
+        assert_eq!(remotes(&tree, tmp.path()), [ORIGIN_SHORT]);
     }
 
     #[test]
@@ -701,7 +893,10 @@ mod tests {
             normalize_remote(ORIGIN).unwrap(),
         ];
         expected.sort();
-        assert_eq!(remotes(&parent.join("lib").join("src")), expected);
+        assert_eq!(
+            remotes(&parent.join("lib").join("src"), tmp.path()),
+            expected
+        );
     }
 
     #[test]
@@ -710,17 +905,17 @@ mod tests {
         let (main, tree) = (tmp.path().join("main"), tmp.path().join("feature"));
         repository(&main, config_with(&[("origin", ORIGIN)]));
         worktree(&main, &tree, "../..\n");
-        assert_eq!(remotes(&tree), [ORIGIN_SHORT]);
+        assert_eq!(remotes(&tree, tmp.path()), [ORIGIN_SHORT]);
         // What is left of a worktree after its main repository was deleted.
         fs::remove_dir_all(&main).unwrap();
-        assert_eq!(remotes(&tree), Vec::<String>::new());
+        assert_eq!(remotes(&tree, tmp.path()), Vec::<String>::new());
     }
 
     #[test]
     fn a_git_file_without_a_gitdir_line_gives_no_remotes() {
         let tmp = tempfile::tempdir().unwrap();
         write(&tmp.path().join(".git"), "not a pointer\n");
-        assert_eq!(remotes(tmp.path()), Vec::<String>::new());
+        assert_eq!(remotes(tmp.path(), tmp.path()), Vec::<String>::new());
     }
 
     #[test]
@@ -730,7 +925,7 @@ mod tests {
         let mut config = b"[user]\n\tname = Ex\xE4mple\n".to_vec();
         config.extend_from_slice(config_with(&[("origin", ORIGIN)]).as_bytes());
         repository(tmp.path(), config);
-        assert_eq!(remotes(tmp.path()), [ORIGIN_SHORT]);
+        assert_eq!(remotes(tmp.path(), tmp.path()), [ORIGIN_SHORT]);
     }
 
     #[test]
@@ -746,7 +941,7 @@ mod tests {
         ]
         .concat();
         repository(tmp.path(), config);
-        assert_eq!(remotes(tmp.path()), [ORIGIN_SHORT]);
+        assert_eq!(remotes(tmp.path(), tmp.path()), [ORIGIN_SHORT]);
     }
 
     #[test]
@@ -758,7 +953,7 @@ mod tests {
         let config = format!("#{}\n{tail}", "x".repeat(limit - tail.len() - 2));
         assert_eq!(config.len(), limit);
         repository(tmp.path(), config);
-        assert_eq!(remotes(tmp.path()), [ORIGIN_SHORT]);
+        assert_eq!(remotes(tmp.path(), tmp.path()), [ORIGIN_SHORT]);
     }
 
     #[test]
@@ -775,7 +970,7 @@ mod tests {
             Some(true)
         );
         repository(tmp.path(), config);
-        assert_eq!(remotes(tmp.path()), Vec::<String>::new());
+        assert_eq!(remotes(tmp.path(), tmp.path()), Vec::<String>::new());
     }
 
     #[test]
@@ -1207,5 +1402,155 @@ mod tests {
             normalize_remote("https://git.example.com/team/\u{1b}[31mrepo"),
             None
         );
+    }
+
+    #[test]
+    fn a_remote_with_a_blank_or_an_unusual_character_is_refused() {
+        let refused = [
+            "https://git.example.com/team/repo name.git",
+            "https://git.example.com/team/repo\tname.git",
+            "git@git.example.com:team/`touch example`.git",
+            "git@git.example.com:team/$(example).git",
+            "https://git.example.com/team/repo?ignore=all",
+            "https://git.example.com/team/rëpo.git",
+            "https://git.example.com/team/re\u{202e}po.git",
+        ];
+        for url in refused {
+            assert_eq!(normalize_remote(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_remote_longer_than_200_characters_is_refused() {
+        let start = "git.example.com/";
+        let fits = format!("{start}{}", "a".repeat(MAX_REMOTE_CHARS - start.len()));
+        let too_long = format!("{fits}a");
+        assert_eq!(normalize_remote(&format!("https://{fits}")), Some(fits));
+        assert_eq!(normalize_remote(&format!("https://{too_long}")), None);
+    }
+
+    #[test]
+    fn a_password_with_unusual_characters_does_not_drop_the_remote() {
+        for url in [
+            "https://example-user:pa!ss@git.example.com/team/repo.git",
+            "https://example-user:pa ss$(x)`y`@git.example.com/team/repo.git",
+        ] {
+            assert_eq!(
+                normalize_remote(url).as_deref(),
+                Some(ORIGIN_SHORT),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_repository_above_home_is_not_asked_from_inside_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let notes = home.join("notes");
+        repository(tmp.path(), config_with(&[("origin", ORIGIN)]));
+        fs::create_dir_all(&notes).unwrap();
+        assert_eq!(remotes(&notes, &home), Vec::<String>::new());
+        assert_eq!(repo_root(&notes, &home), None);
+    }
+
+    #[test]
+    fn a_repository_above_home_is_asked_from_outside_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let elsewhere = tmp.path().join("elsewhere");
+        repository(tmp.path(), config_with(&[("origin", ORIGIN)]));
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&elsewhere).unwrap();
+        assert_eq!(remotes(&elsewhere, &home), [ORIGIN_SHORT]);
+    }
+
+    #[test]
+    fn a_repository_at_home_itself_is_asked_from_inside_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let notes = home.join("notes");
+        repository(&home, config_with(&[("origin", ORIGIN)]));
+        fs::create_dir_all(&notes).unwrap();
+        assert_eq!(remotes(&notes, &home), [ORIGIN_SHORT]);
+    }
+
+    #[test]
+    fn the_root_of_a_file_system_never_holds_a_repository() {
+        assert!(is_volume_root(Path::new("/")));
+        assert!(!is_volume_root(Path::new("/home")));
+        if cfg!(windows) {
+            assert!(is_volume_root(Path::new("C:\\")));
+            assert!(!is_volume_root(Path::new("C:\\work")));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_repository_of_another_user_is_not_asked() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("repo");
+        repository(&root, config_with(&[("origin", ORIGIN)]));
+        let mine = fs::metadata(tmp.path()).unwrap().uid();
+        let other = Owner {
+            uid: Uid::Of(mine.wrapping_add(1)),
+        };
+        assert_eq!(
+            remotes_owned_by(&root, tmp.path(), other),
+            Vec::<String>::new()
+        );
+        let me = Owner { uid: Uid::Of(mine) };
+        assert_eq!(remotes_owned_by(&root, tmp.path(), me), [ORIGIN_SHORT]);
+        let nested = root.join("src");
+        assert_eq!(
+            skipped_by(&nested, tmp.path(), other),
+            Some(OwnerSkip::OtherUser)
+        );
+        assert_eq!(skipped_by(&nested, tmp.path(), me), None);
+        let unknown = Owner { uid: Uid::Unknown };
+        assert_eq!(
+            skipped_by(&nested, tmp.path(), unknown),
+            Some(OwnerSkip::HomeOwnerUnknown)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn without_an_owner_of_home_no_repository_is_asked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("repo");
+        repository(&root, config_with(&[("origin", ORIGIN)]));
+        let missing = tmp.path().join("no-such-home");
+        assert_eq!(Owner::of(&missing), Owner { uid: Uid::Unknown });
+        assert_eq!(remotes(&root, &missing), Vec::<String>::new());
+    }
+
+    #[test]
+    fn include_sections_are_seen() {
+        assert!(includes("[include]\n\tpath = ~/example.inc\n"));
+        assert!(includes(
+            "[core]\n\tbare = false\n[includeIf \"gitdir:~/work/\"]\n\tpath = x\n"
+        ));
+        assert!(includes("  [Include]\n"));
+        assert!(includes("\u{feff}[INCLUDEIF \"onbranch:main\"]\n"));
+        assert!(!includes(&config_with(&[("origin", ORIGIN)])));
+        assert!(!includes("[includes]\n"));
+        assert!(!includes("\tpath = [include]\n"));
+    }
+
+    #[test]
+    fn a_repository_with_an_include_is_reported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("repo");
+        let config = format!(
+            "{}[include]\n\tpath = ~/example.inc\n",
+            config_with(&[("origin", ORIGIN)])
+        );
+        repository(&root, config);
+        assert!(has_include(&root.join("src"), tmp.path()));
+        let plain = tmp.path().join("plain");
+        repository(&plain, config_with(&[("origin", ORIGIN)]));
+        assert!(!has_include(&plain, tmp.path()));
     }
 }

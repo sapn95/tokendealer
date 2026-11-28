@@ -6,7 +6,6 @@ rust-version = "1.100"
 description = "Knows what each coding-assistant subscription has left, keeps work and private apart, and hands tasks to the official CLIs"
 license = "MIT"
 repository = "https://github.com/sapn95/tokendealer"
-homepage = "https://github.com/sapn95/tokendealer"
 readme = "README.md"
 keywords = ["cli", "quota", "hooks", "claude-code", "copilot"]
 categories = ["command-line-utilities", "development-tools"]

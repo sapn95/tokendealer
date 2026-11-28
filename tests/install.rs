@@ -574,7 +574,7 @@ fn doctor_names_an_account_variable_no_pot_expects_and_never_its_value() {
 #[test]
 fn doctor_accepts_an_account_variable_that_a_pot_passes_on() {
     let pot = "[[pot]]\nid = \"kiro-work\"\nclient = \"kiro\"\nprofiles = [\"work\"]\n\
-               env_pass = [\"KIRO_*\"]\n";
+               env_pass = [\"KIRO_API_*\"]\n";
     let bench = Bench::new("", pot);
     let doctor = bench.call(&["doctor"]).env("KIRO_API_KEY", MARKER).run();
     let line = "ok kiro: no account variable is set that no pot expects";

@@ -63,6 +63,22 @@ hides nothing. But `.git/config` lies in the repository the assistant works
 in, and a program that can run commands can rewrite it. The rule then sees
 another remote or none.
 
+A `.git` that another user of the machine put there must not decide the
+profile of the directories below it. So for a directory inside the home
+directory, a repository whose top lies above the home directory is not
+asked. A `.git` in `/` or in the root of a drive, such as `C:\.git`, is
+never asked. On Unix a repository is asked only when its `.git`, the git
+directory and the common directory it leads to, and its config file belong
+to the owner of the home directory; where that owner cannot be read, no
+repository is asked. Only the literal `url` keys of the config file count.
+`[include]`, `[includeIf]` and `insteadOf` are not followed, and `doctor`
+notes a repository that has an include section. A remote with a blank, with a
+character outside `A-Z a-z 0-9 . _ ~ : / @ % + -` and the brackets of an IPv6
+address, or longer than 200 characters is dropped, because a remote is shown
+to the assistant. That is judged on the host and path, after any user and
+password are gone. `doctor` notes a repository that is passed over for its
+owner, with the reason.
+
 ## What was rejected
 
 The pin wins. One command would then move a repository of the employer into
@@ -91,6 +107,12 @@ after asking.
 A `remotes` rule is as good as the `.git/config` it reads. It sorts
 repositories by where they come from and does not hold against a program that
 rewrites the remote. What has to stay apart needs a `paths` rule.
+
+A repository that is shared between users of one machine, or one that a
+directory inside the home directory only reaches through a checkout above
+the home directory, gives no remotes. Nor does any repository where the home
+directory belongs to another user, as in some containers. Its directories fall through to a
+`paths` rule, a pin or the default.
 
 The order of the profiles in the file carries weight. The first profile with a
 matching rule wins, so a repository with a remote on each side belongs to the

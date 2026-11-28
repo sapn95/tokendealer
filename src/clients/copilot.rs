@@ -132,8 +132,12 @@ const ACCOUNT_ENV: [&str; 13] = [
     "COPILOT_PROVIDER_API_KEY_COMMAND",
     "COPILOT_PROVIDER_BEARER_TOKEN",
     "COPILOT_PROVIDERS_CONFIG",
-    "COPILOT_ALLOW_ALL",
+    ALLOW_ALL_ENV,
 ];
+
+/// The variable that lets every tool run without asking; see
+/// [`Client::mode_env`].
+const ALLOW_ALL_ENV: &str = "COPILOT_ALLOW_ALL";
 
 /// The client's name for the start of a session.
 const SESSION_START: &str = "sessionStart";
@@ -972,6 +976,12 @@ impl Client for Copilot {
     /// compared in a running session.
     fn session_env(&self) -> Option<&'static str> {
         Some(SESSION_ENV)
+    }
+
+    /// `COPILOT_ALLOW_ALL`, which allows "all tools to run automatically
+    /// without confirmation"; see [`ACCOUNT_ENV`].
+    fn mode_env(&self) -> &'static [&'static str] {
+        &[ALLOW_ALL_ENV]
     }
 
     /// `COPILOT_HOME`.
@@ -2651,11 +2661,11 @@ mod tests {
 
     #[test]
     fn the_arguments_of_the_pot_come_last_with_the_home_directory_filled_in() {
-        let pot = pot("args = [\"--model\", \"example-model\", \"--add-dir\", \"~/shared\"]");
+        let pot = pot("args = [\"--model\", \"example-model\", \"--agent\", \"~/shared\"]");
         let plan = Copilot.exec_plan(&pot, RunMode::Full, PROMPT, home());
         let shared = home().join("shared").to_string_lossy().into_owned();
         let tail: Vec<&str> = plan.args.iter().skip(3).map(String::as_str).collect();
-        assert_eq!(tail, ["--model", "example-model", "--add-dir", &shared]);
+        assert_eq!(tail, ["--model", "example-model", "--agent", &shared]);
     }
 
     #[test]

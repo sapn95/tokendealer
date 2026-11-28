@@ -2261,11 +2261,11 @@ mod tests {
 
     #[test]
     fn the_pots_own_arguments_come_last_with_the_home_directory_filled_in() {
-        let pot = pot("args = [\"--model\", \"example-model\", \"--add-dir\", \"~/shared\"]");
+        let pot = pot("args = [\"--model\", \"example-model\", \"--settings\", \"~/shared\"]");
         let plan = Claude.exec_plan(&pot, RunMode::Read, PROMPT, Path::new(HOME));
         let shared = Path::new(HOME).join("shared");
         let mut expected = words(READ_ARGS);
-        expected.extend(words("--model example-model --add-dir"));
+        expected.extend(words("--model example-model --settings"));
         expected.push(shared.to_string_lossy().into_owned());
         assert_eq!(plan.args, expected);
     }
@@ -2353,16 +2353,8 @@ mod tests {
     #[test]
     fn on_windows_two_spellings_that_differ_in_case_are_one_directory() {
         let pots = [
-            pot_toml(
-                "claude-work",
-                "claude-code",
-                "home = \"C:/Users/example-user/.claude-work\"",
-            ),
-            pot_toml(
-                "claude-other",
-                "claude-code",
-                "home = \"c:/users/example-user/.Claude-Work\"",
-            ),
+            pot_toml("claude-work", "claude-code", "home = \"~/.claude-work\""),
+            pot_toml("claude-other", "claude-code", "home = \"~/.Claude-Work\""),
         ];
         let config = config(&pots.concat());
         let home = Path::new("C:/Users/example-user");

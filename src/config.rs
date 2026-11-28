@@ -11,8 +11,9 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::clients::{ClientKind, RunMode};
+use crate::clients::{self, ClientKind, RunMode};
 use crate::error::{Error, Result};
+use crate::paths;
 
 /// A commented configuration to start from, written by `tokendealer config
 /// init` and printed by `tokendealer config example`.
@@ -675,6 +676,9 @@ impl Pot {
         self.check_variables()?;
         self.check_own_variables()?;
         self.check_unset_variables()?;
+        self.check_always_absent()?;
+        self.check_home()?;
+        self.check_args()?;
         self.check_read_tools()?;
         self.check_proof(config)
     }
@@ -735,7 +739,7 @@ impl Pot {
     /// only client whose hand-over takes such a list.
     fn check_read_tools(&self) -> Result<()> {
         if self.read_tools.is_empty() {
-            return self.check_kiro_args();
+            return Ok(());
         }
         if self.client != ClientKind::Kiro {
             return self.invalid(format!(
@@ -743,7 +747,6 @@ impl Pot {
                 self.client
             ));
         }
-        self.check_kiro_args()?;
         match self.read_tools.iter().find(|tool| !valid_read_tool(tool)) {
             Some(tool) => self.invalid(format!(
                 "read_tools has {}; an entry is one MCP tool, written @server/tool, \
@@ -754,22 +757,98 @@ impl Pot {
         }
     }
 
-    /// Keep the engine and the trusted tools of a Kiro task where the mode and
-    /// `read_tools` put them: an `args` entry that names one of those flags,
-    /// also as `--flag=value`, is refused.
-    fn check_kiro_args(&self) -> Result<()> {
-        if self.client != ClientKind::Kiro {
+    /// Keep a handed-over task where its mode puts it. A pot's `args` may
+    /// only carry the flags of [`allowed_flags`], each followed by its value,
+    /// as `--flag value` or `--flag=value`. Every other entry is refused: a
+    /// flag that is not listed, a value that is missing, empty or starts with
+    /// `-`, and a word that is no value of a flag before it. Claude Code's
+    /// `--settings` names a file; a value that starts with `{` is inline
+    /// JSON, which could grant anything, and is refused as well.
+    fn check_args(&self) -> Result<()> {
+        let allowed = allowed_flags(self.client);
+        let mut args = self.args.iter();
+        while let Some(arg) = args.next() {
+            if !arg.starts_with('-') {
+                return self.invalid(format!(
+                    "args has {}, which is no value of a flag before it; {}",
+                    shown("entry", arg),
+                    allowed_text(allowed)
+                ));
+            }
+            let (flag, inline) = match arg.split_once('=') {
+                Some((flag, value)) => (flag, Some(value)),
+                None => (arg.as_str(), None),
+            };
+            if !allowed.contains(&flag) {
+                return self.invalid(format!(
+                    "args has the flag {}; {}",
+                    quote(flag),
+                    allowed_text(allowed)
+                ));
+            }
+            let value = inline.or_else(|| args.next().map(String::as_str));
+            let Some(value) = value.filter(|value| !value.is_empty() && !value.starts_with('-'))
+            else {
+                return self.invalid(format!(
+                    "args has the flag {} without a value; it takes one, and a value does not \
+                     start with -",
+                    quote(flag)
+                ));
+            };
+            if flag == "--settings" && value.trim_start().starts_with('{') {
+                return self.invalid(
+                    "args has --settings with inline JSON; it takes the path of a settings file"
+                        .to_string(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuse a `home` that is not an absolute path once a leading `~` is
+    /// the home directory. A relative one would name another directory in
+    /// every place a task is started from, and one the assistant can write.
+    fn check_home(&self) -> Result<()> {
+        let Some(home) = &self.home else {
+            return Ok(());
+        };
+        let below_home = home == "~" || home.starts_with("~/") || home.starts_with("~\\");
+        if below_home || paths::is_absolute(home, cfg!(windows)) {
             return Ok(());
         }
-        let ours = |arg: &str| {
-            let flag = arg.split_once('=').map_or(arg, |(flag, _)| flag);
-            KIRO_FLAGS_OF_OURS.contains(&flag)
+        self.invalid(format!(
+            "home is {}, which is not an absolute path; write it from the root or from ~/",
+            quote(home)
+        ))
+    }
+
+    /// Refuse a variable in `when_env`, `env` or `env_pass` that no
+    /// handed-over task may start with: one that lifts the limits of a mode,
+    /// such as `COPILOT_ALLOW_ALL`, or one through which a session names
+    /// itself or reaches the programs it starts; see
+    /// [`crate::clients::always_absent`]. An `env_pass` prefix that covers
+    /// one is refused too. Names are compared without regard to ASCII case,
+    /// as Windows compares them.
+    fn check_always_absent(&self) -> Result<()> {
+        let absent = clients::always_absent(clients::client);
+        let covers = |entry: &str, name: &str| match entry.strip_suffix('*') {
+            Some(prefix) => name
+                .get(..prefix.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(prefix)),
+            None => entry.eq_ignore_ascii_case(name),
         };
-        match self.args.iter().find(|arg| ours(arg)) {
-            Some(arg) => self.invalid(format!(
-                "args has {}; the engine and the trusted tools of a Kiro task follow from \
-                 the mode and read_tools",
-                shown("entry", arg)
+        let env_pass = self.env_pass.iter().map(|entry| ("env_pass", entry));
+        let mut entries = self.names().chain(env_pass);
+        let found = entries.find_map(|(table, entry)| {
+            let name = absent.iter().find(|name| covers(entry, name))?;
+            Some((table, entry, *name))
+        });
+        match found {
+            Some((table, entry, name)) => self.invalid(format!(
+                "{table} names {}, which covers {name}; a handed-over task always starts \
+                 without it, because it lifts the limits of the mode or names the calling \
+                 session",
+                quote(entry)
             )),
             None => Ok(()),
         }
@@ -904,16 +983,35 @@ fn valid_variable(name: &str) -> bool {
     !name.is_empty() && !name.contains(['=', '\0'])
 }
 
-/// Flags that a Kiro pot's `args` may not carry: they would pick another
-/// engine or trust tools past the mode and `read_tools`.
-const KIRO_FLAGS_OF_OURS: [&str; 6] = [
-    "--v2",
-    "--v3",
-    "--agent-engine",
-    "--trust-tools",
-    "--trust-all-tools",
-    "--legacy-ui",
-];
+/// The flags a Claude Code pot's `args` may carry, each with a value:
+/// another model, a fallback model, and a settings file. Everything else
+/// could widen what the mode allows: permissions, tools, directories, MCP
+/// servers, plugins or agents.
+const CLAUDE_FLAGS: [&str; 3] = ["--model", "--fallback-model", "--settings"];
+
+/// The flags a Copilot pot's `args` may carry, each with a value.
+const COPILOT_FLAGS: [&str; 2] = ["--model", "--agent"];
+
+/// The flags a Kiro pot's `args` may carry, each with a value. An agent file
+/// can grant tools of its own; what it grants is the pot owner's choice.
+const KIRO_FLAGS: [&str; 2] = ["--agent", "--model"];
+
+/// The flags a pot of `client` may put into its `args`.
+fn allowed_flags(client: ClientKind) -> &'static [&'static str] {
+    match client {
+        ClientKind::ClaudeCode => &CLAUDE_FLAGS,
+        ClientKind::Kiro => &KIRO_FLAGS,
+        ClientKind::Copilot => &COPILOT_FLAGS,
+    }
+}
+
+/// What a refusal of `args` says the pot may carry instead.
+fn allowed_text(allowed: &[&str]) -> String {
+    format!(
+        "args may only carry {}, each with a value",
+        allowed.join(", ")
+    )
+}
 
 /// Whether text names exactly one MCP tool as Kiro writes it: `@`, a server
 /// name, `/`, a tool name, each of ASCII letters, digits, `_`, `-` and `.`.
@@ -2086,6 +2184,187 @@ profiles = ["private"]
         assert!(error.contains("only a kiro pot takes it"), "{error}");
     }
 
+    /// A configuration with one pot of `client` for the profile `work`, with
+    /// these lines of its own.
+    fn one_pot(client: &str, lines: &str) -> String {
+        format!(
+            "version = 1\n[[profile]]\nname = \"work\"\npaths = [\"/srv/work/*\"]\n\
+             [[pot]]\nid = \"p\"\nclient = \"{client}\"\nprofiles = [\"work\"]\n{lines}\n"
+        )
+    }
+
+    /// The refusal of a pot of `client` whose `args` are these TOML strings.
+    fn args_refusal(client: &str, args: &str) -> String {
+        let text = one_pot(client, &format!("args = [{args}]"));
+        Config::parse(&text).unwrap_err().to_string()
+    }
+
+    /// Whether a pot of `client` with these `args` is accepted.
+    fn args_accepted(client: &str, args: &str) -> bool {
+        Config::parse(&one_pot(client, &format!("args = [{args}]"))).is_ok()
+    }
+
+    #[test]
+    fn a_claude_code_pot_may_only_pass_a_model_a_fallback_model_and_a_settings_file() {
+        for flag in [
+            "--dangerously-skip-permissions",
+            "--permission-mode",
+            "--allowedTools",
+            "--add-dir",
+            "--mcp-config",
+            "--plugin-dir",
+            "--agents",
+            "--permission-prompt-tool",
+        ] {
+            let error = args_refusal("claude-code", &format!("\"{flag}\", \"x\""));
+            let expected = format!("args has the flag \"{flag}\"; args may only carry");
+            assert!(error.contains(&expected), "{flag}: {error}");
+        }
+        let error = args_refusal("claude-code", "\"--permission-mode=bypassPermissions\"");
+        assert!(error.contains("the flag \"--permission-mode\";"), "{error}");
+        assert!(!error.contains("bypassPermissions"), "{error}");
+        assert!(args_accepted(
+            "claude-code",
+            "\"--model\", \"example-model\", \"--fallback-model=example-small\", \
+             \"--settings\", \"~/example.json\""
+        ));
+    }
+
+    #[test]
+    fn claude_code_settings_given_as_inline_json_are_refused() {
+        for args in [
+            "\"--settings\", \"{\\\"permissions\\\": {}}\"",
+            "\"--settings={}\"",
+            "\"--settings\", \" {}\"",
+        ] {
+            let error = args_refusal("claude-code", args);
+            assert!(error.contains("inline JSON"), "{args}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_copilot_pot_may_only_pass_a_model_and_an_agent() {
+        for flag in [
+            "--add-dir",
+            "--additional-mcp-config",
+            "--plugin-dir",
+            "--allow-all-urls",
+            "--allow-url=example.com",
+            "--available-tools=shell",
+            "--no-sandbox",
+            "--trust-folder",
+            "--enable-all-github-mcp-tools",
+            "--mode=autopilot",
+            "--config-dir",
+            "--allow-all-tools",
+            "--yolo",
+        ] {
+            let error = args_refusal("copilot", &format!("\"{flag}\""));
+            assert!(error.contains("args has the flag"), "{flag}: {error}");
+        }
+        assert!(args_accepted(
+            "copilot",
+            "\"--model\", \"example-model\", \"--agent=example\""
+        ));
+    }
+
+    #[test]
+    fn a_kiro_pot_may_only_pass_an_agent_and_a_model() {
+        for flag in ["-a", "--trust-all-tools", "--v3", "--agent-engine=v3", "-m"] {
+            let error = args_refusal("kiro", &format!("\"{flag}\""));
+            assert!(error.contains("args has the flag"), "{flag}: {error}");
+        }
+        assert!(args_accepted(
+            "kiro",
+            "\"--agent\", \"~/agents/example.json\", \"--model=auto\""
+        ));
+    }
+
+    #[test]
+    fn a_flag_of_args_needs_a_value_that_is_no_flag() {
+        for args in [
+            "\"--model\"",
+            "\"--model=\"",
+            "\"--model\", \"--agent\", \"x\"",
+            "\"--model\", \"-a\"",
+            "\"--model=-a\"",
+        ] {
+            let error = args_refusal("kiro", args);
+            assert!(error.contains("without a value"), "{args}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_word_in_args_that_is_no_value_of_a_flag_is_refused() {
+        for args in ["\"example\"", "\"--model\", \"auto\", \"example\""] {
+            let error = args_refusal("kiro", args);
+            assert!(
+                error.contains("which is no value of a flag before it"),
+                "{args}: {error}"
+            );
+        }
+        assert!(args_accepted("kiro", ""));
+    }
+
+    #[test]
+    fn a_pot_may_not_set_or_pass_a_variable_that_lifts_a_mode_or_names_a_session() {
+        let lines = [
+            "env = { COPILOT_ALLOW_ALL = \"true\" }",
+            "env = { copilot_allow_all = \"true\" }",
+            "when_env = { COPILOT_ALLOW_ALL = \"true\" }",
+            "env_pass = [\"COPILOT_ALLOW_ALL\"]",
+            "env_pass = [\"COPILOT_*\"]",
+            "env_pass = [\"COPILOT_AGENT_SESSION_ID\"]",
+            "env_pass = [\"CLAUDE_CODE_SESSION_ID\"]",
+            "env_pass = [\"CLAUDE_CODE_*\"]",
+            "env_pass = [\"claude_pid\"]",
+            "env = { KIRO_SESSION_ID = \"example\" }",
+            "env_pass = [\"KIRO_*\"]",
+        ];
+        for line in lines {
+            let error = Config::parse(&one_pot("kiro", line))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains("a handed-over task always starts without it"),
+                "{line}: {error}"
+            );
+        }
+        for line in [
+            "env_pass = [\"COPILOT_ALLOW\"]",
+            "env_pass = [\"KIRO_SESSION_IDS\"]",
+            "env = { CLAUDE_CODE_SESSION = \"x\" }",
+        ] {
+            assert!(Config::parse(&one_pot("kiro", line)).is_ok(), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_pot_home_that_is_not_absolute_is_refused() {
+        for home in [
+            "example-home",
+            ".claude-work",
+            "~example-user/.claude",
+            "./x",
+        ] {
+            let text = one_pot("claude-code", &format!("home = \"{home}\""));
+            let error = Config::parse(&text).unwrap_err().to_string();
+            assert!(
+                error.contains("which is not an absolute path"),
+                "{home}: {error}"
+            );
+        }
+        let absolute = if cfg!(windows) {
+            "C:\\\\Users\\\\example-user\\\\.claude-work"
+        } else {
+            "/srv/example/.claude-work"
+        };
+        for home in ["~", "~/.claude-work", absolute] {
+            let text = one_pot("claude-code", &format!("home = \"{home}\""));
+            assert!(Config::parse(&text).is_ok(), "{home}");
+        }
+    }
+
     #[test]
     fn a_template_without_the_task_is_refused() {
         let line = "template = \"Work in {cwd} with {access}.\"";
@@ -2839,7 +3118,7 @@ home = "~/.kiro-example"
 when_env = { EXAMPLE_MODE = "1" }
 env = { EXAMPLE_HOME = "~/example" }
 env_pass = ["EXAMPLE_REGION"]
-args = ["--example"]
+args = ["--agent", "example"]
 executor = true
 require = [{ file = "~/.kiro-example/login.json", contains = "example-user" }]
 "#;

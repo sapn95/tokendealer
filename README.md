@@ -44,8 +44,9 @@ tokendealer config init
 ```
 
 It creates the directory and the file and prints the path it wrote to,
-followed by `written; edit it, then run: tokendealer config check`. A file
-that is already there is not written over. The place is
+followed by `written; edit it, then run: tokendealer config check`. On Unix
+the file is readable by you alone, and so is a directory it had to create. A
+file that is already there is not written over. The place is
 `~/.config/tokendealer/config.toml`, on Windows
 `%APPDATA%\tokendealer\config.toml`, and it moves with `XDG_CONFIG_HOME` or
 with `TOKENDEALER_CONFIG`; `tokendealer config path` prints it.
@@ -85,10 +86,12 @@ refused, because writing it again would lose them, and a file that changed
 between the preview and the write is not touched.
 
 The diff prints lines as they are, so a value that stands next to a change is
-shown with it. Two kinds of value are left out, because that is where tokens
-are kept: every text inside an `env` object and the value of `apiKeyHelper`
-are printed as `"…"`. That holds for the preview and for what `--apply`
-prints. The file is written with every value as it was.
+shown with it. Three kinds of value are left out, because that is where tokens
+are kept: every text inside an `env` object, the value of `apiKeyHelper` and
+the `command` of `statusLine` are printed as `"…"`. The last one covers
+tokendealer's own status line command too, because it carries the command it
+replaced. That holds for the preview and for what `--apply` prints. The file
+is written with every value as it was.
 
 From then on a session that has a profile opens with a short overview, which
 a Copilot session gets with its first prompt. Without a profile the session
@@ -153,11 +156,23 @@ paths = ["~/src/*"]
 `remotes` are globs on the `host/path` of a repository's remotes, whatever the
 case. The remotes of every repository around the directory count, so a nested
 clone or a submodule keeps those of the repository it lies in. They are read
-straight from `.git`, so no `git` is started. `paths` are globs on the
-directory a session runs in or on any directory above it. A rule written
-through a symbolic link matches the directory behind it, and `config check`
-says what it is matched as. `*` is any text, slashes included, and `?` is one
-character.
+straight from `.git`, so no `git` is started. A remote whose host and path,
+with any user and password taken away, hold a blank, a character other than
+letters, digits, `._~:/@%+-` and the brackets of an IPv6 address, or more
+than 200 characters is dropped and matches no rule.
+
+`paths` are globs on the directory a session runs in or on any directory
+above it. A rule written through a symbolic link matches the directory behind
+it, and `config check` says what it is matched as. `*` is any text, slashes
+included, and `?` is one character.
+
+Some repositories are not asked at all, because another user of the machine
+could have put them there. For a directory inside your home directory, a
+repository whose top lies above the home directory does not count. A `.git`
+in `/` or in the root of a drive, such as `C:\.git`, never counts. On Unix a
+repository counts only when its `.git`, the git directory it points to, the
+common directory and the config file belong to the owner of the home
+directory.
 
 Whether letter case counts in a `paths` rule follows the disk. On Windows it
 never does. Elsewhere tokendealer asks the disk, for the directory in front of
@@ -181,8 +196,9 @@ the assistant included ([ADR 0004](docs/adr/0004-a-rule-beats-a-pin.md)).
 
 The two kinds of rule do not rest on the same thing. A `paths` rule rests on
 the configuration file alone. A `remotes` rule is evaluated on what stands in
-`.git/config`, and a program that can run commands can rewrite that file. What
-has to stay apart needs a `paths` rule, in the profile that is written first.
+`.git/config` of a repository you own, and a program that can run commands
+as you can rewrite that file. What has to stay apart needs a `paths` rule, in
+the profile that is written first.
 
 ```sh
 tokendealer profile show                   # which profile applies here, and why
@@ -343,7 +359,8 @@ says so, with the pot and the client.
 
 `run` passes a task to the best pot of the current profile that can take one
 and prints the client's answer. The task follows `--`, or comes on standard
-input when there is none.
+input when there is none. A task on standard input may be up to 16 MiB long;
+a longer one is refused as a usage error.
 
 ```sh
 tokendealer run -- summarise the open TODOs in this repository
@@ -361,6 +378,20 @@ The mode says how much the task may do, and the default is `read`:
 
 `settings.max_mode` is `read` unless you raise it, and `run` refuses a higher
 `--mode`, so the third command above needs `max_mode = "write"`.
+
+A pot's `args` cannot widen the mode, because they may only carry a few
+flags, each with its value:
+
+- Claude Code: `--model`, `--fallback-model` and `--settings` with the path
+  of a settings file. A `--settings` value that starts with `{` is inline
+  JSON and is refused.
+- Kiro: `--agent` and `--model`.
+- Copilot: `--model` and `--agent`.
+
+A flag may be written as `--flag value` or as `--flag=value`, and a value
+must not start with `-`. `config check` refuses every other entry: another
+flag, a short flag, a flag without its value, and a word that is not the
+value of the flag before it.
 
 A Kiro task runs on the client's v2 engine. On `kiro-cli` 3.6.2 the v3 engine,
 started without a terminal, built its list of tools before the MCP servers
@@ -384,6 +415,11 @@ tokendealer cannot tell what a tool does, so list only tools that read. An
 entry without a tool name, with a wildcard or with a comma is refused, and so
 is `read_tools` on a pot of another client.
 
+A Kiro pot may name an agent file in its `args`, as in
+`args = ["--agent", "~/agents/example.json"]`. An agent file can grant tools
+of its own, and tokendealer does not read it. What it grants is the
+responsibility of whoever writes the pot.
+
 The client is found on `PATH` and started by its absolute path, without a
 shell, with the prompt on standard input. The task is wrapped in
 `settings.template`, which tells the client that nobody will answer questions,
@@ -399,7 +435,11 @@ does what `settings.env_clear` lists, by default `AWS_*`, `ANTHROPIC_*`,
 `GH_*` and `GITHUB_ENTERPRISE_TOKEN`. A token of one profile cannot ride along
 into the other that way. A pot gets a variable back by naming it in
 `env_pass`, or sets one with `env`; a Copilot pot that relies on
-`GH_CONFIG_DIR` has to say so.
+`GH_CONFIG_DIR` has to say so. Two kinds of variable cannot come back:
+`COPILOT_ALLOW_ALL`, and the variables through which a session names itself.
+`config check` refuses them in a pot's `when_env`, `env` and `env_pass`, and
+an `env_pass` prefix such as `COPILOT_*` that covers one of them as well. A
+pot's `home` has to be an absolute path or start with `~/`.
 [ADR 0001](docs/adr/0001-official-surfaces-only.md) has the command line of
 each client and the reason for each list.
 
@@ -509,7 +549,12 @@ adds to that month only what it used there.
   ([ADR 0003](docs/adr/0003-hooks-fail-open-the-hand-over-fails-closed.md)).
 
 It is a guard rail against mistakes and not a sandbox: a process that can run
-commands can start a client itself.
+commands can start a client itself. Profiles keep honest sessions apart. They
+do not hold against an assistant that runs commands to get around them. Such
+an assistant can run `env -u CLAUDE_CODE_SESSION_ID tokendealer run --profile
+private` from a directory that has no profile. The `allowed-tools` entry of
+the `/td` command lets Claude Code run `profile set` with any arguments
+without asking, so the assistant can pin a profile wherever no rule answers.
 
 ## Known limits
 
@@ -537,6 +582,17 @@ commands can start a client itself.
   is not known ([ADR 0001](docs/adr/0001-official-surfaces-only.md)).
 - **A hook can miss a refusal.** A payload above 16 MiB is answered with
   nothing, so a refusal that was due is lost for that one event.
+- **Only the literal remotes of `.git/config` count.** `[include]`,
+  `[includeIf]` and `insteadOf` are not followed, so a remote that only stands
+  in an included file, or the URL that `insteadOf` makes of one, is not what
+  a `remotes` rule sees. `doctor` adds a line that starts with `--` when the
+  repository of the current directory has an include section.
+- **A repository of another user gives no remotes.** On Unix a repository
+  counts only when its files belong to the owner of the home directory. Where
+  the home directory belongs to another user, as in some containers, no
+  `remotes` rule matches, and neither does one where that owner cannot be
+  read. `doctor` adds a line that starts with `--` and names the reason when
+  the repository of the current directory is passed over for it.
 - **No status line outside Claude Code.** A Kiro or Copilot session hears from
   tokendealer through its hooks only: the overview, and a notice when its own
   pot has used 80 or 95 percent of a window (`settings.warn_at`). A Copilot
@@ -544,7 +600,10 @@ commands can start a client itself.
   is said at the start of a session.
 - **Windows has not been used yet.** CI lints the code behind `cfg(windows)`
   and runs the tests there. Which shell Claude Code and Kiro run a hook in on
-  Windows is an assumption nobody has measured.
+  Windows is an assumption nobody has measured. A directory or program path
+  with `$`, a backtick or `%` in it is written as `<path>` in a command that a
+  hook shows, because no quoting is safe in `cmd.exe`, PowerShell and Git
+  Bash at once.
 - **A timed-out task may leave something behind.** What the client itself
   started can outlive it where the system offers no way to end a whole tree.
 

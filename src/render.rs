@@ -443,13 +443,37 @@ fn one_line(text: &str) -> String {
     kept.chain(['…']).collect()
 }
 
-/// `text` with every control character and line separator replaced by a
-/// space, so that text from a repository, a client or the system can neither
-/// start a line of its own nor steer a terminal. This is the one statement of
-/// the rule: every line a hook, a table, `doctor` or an error message writes
-/// goes through here.
+/// `text` with every control character, line separator, bidirectional
+/// control and invisible formatting character (zero-width characters, the
+/// soft hyphen, invisible operators, interlinear annotation marks, the tag
+/// characters and fillers that draw nothing) replaced by a space, so that text from a
+/// repository, a client or the system can neither start a line of its own,
+/// nor steer a terminal, nor show other text than it holds. This is the one
+/// statement of the rule: every line a hook, a table, `doctor` or an error
+/// message writes goes through here.
 pub(crate) fn printable(text: &str) -> String {
-    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    let breaks = |c: char| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{2028}'
+                    | '\u{2029}'
+                    | '\u{202a}'..='\u{202e}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{200e}'
+                    | '\u{200f}'
+                    | '\u{061c}'
+                    | '\u{200b}'..='\u{200d}'
+                    | '\u{2060}'..='\u{2064}'
+                    | '\u{206a}'..='\u{206f}'
+                    | '\u{00ad}'
+                    | '\u{180e}'
+                    | '\u{3164}'
+                    | '\u{fff9}'..='\u{fffb}'
+                    | '\u{feff}'
+                    | '\u{e0000}'..='\u{e007f}'
+            )
+    };
     text.chars()
         .map(|c| if breaks(c) { ' ' } else { c })
         .collect()
@@ -460,6 +484,45 @@ mod tests {
     use super::*;
     use crate::clients::ClientKind;
     use crate::profile::Source;
+
+    #[test]
+    fn bidi_controls_and_zero_width_characters_are_written_as_spaces() {
+        let hidden = [
+            '\u{202a}',
+            '\u{202b}',
+            '\u{202c}',
+            '\u{202d}',
+            '\u{202e}',
+            '\u{2066}',
+            '\u{2067}',
+            '\u{2068}',
+            '\u{2069}',
+            '\u{200b}',
+            '\u{200c}',
+            '\u{200d}',
+            '\u{2060}',
+            '\u{feff}',
+            '\u{200e}',
+            '\u{200f}',
+            '\u{061c}',
+            '\u{00ad}',
+            '\u{2061}',
+            '\u{2064}',
+            '\u{206a}',
+            '\u{206f}',
+            '\u{180e}',
+            '\u{3164}',
+            '\u{fff9}',
+            '\u{fffb}',
+            '\u{e0000}',
+            '\u{e0041}',
+            '\u{e007f}',
+        ];
+        for c in hidden {
+            assert_eq!(printable(&format!("a{c}b")), "a b", "{:04x}", u32::from(c));
+        }
+        assert_eq!(printable("rëpo \u{2014} ok"), "rëpo \u{2014} ok");
+    }
 
     /// The moment every test looks at the pots.
     const NOW: Unix = 1_800_000_000;

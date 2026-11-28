@@ -24,6 +24,12 @@ const UTF16_BE_MARK: [u8; 2] = [0xFE, 0xFF];
 /// Read the file as text, but no more than [`MAX_BYTES`] of it.
 pub(crate) fn read_bounded(file: &Path) -> Result<String> {
     let handle = File::open(file).map_err(|error| unreadable(file, &error))?;
+    read_bounded_from(handle, file)
+}
+
+/// [`read_bounded`] of a file that is open already, so that what was checked
+/// on the handle is what is read. `file` is the path to name in a message.
+pub(crate) fn read_bounded_from(handle: File, file: &Path) -> Result<String> {
     let mut bytes = Vec::new();
     // One byte more than allowed is asked for, to tell "full" from "too long".
     handle

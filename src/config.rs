@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::error::Result;
 
-pub(crate) use self::read::{in_file, read_bounded};
+pub(crate) use self::read::{in_file, read_bounded, read_bounded_from};
 pub(crate) use self::shape::shape_error;
 
 mod check;

@@ -1,6 +1,7 @@
 //! Merging a project file into the configuration, for one directory.
 
 use std::borrow::Cow;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use super::file::{self, ProjectSettings};
@@ -73,10 +74,11 @@ pub fn effective<'a>(config: &'a Config, dir: &Path, home: &Path) -> Effective<'
     let Some(file) = find::nearest(dir, home) else {
         return unchanged(Found::Nothing);
     };
-    if let Err(why) = find::trust(&file, home) {
-        return unchanged(Found::Ignored { file, why });
-    }
-    match adjusted(config, &file) {
+    let handle = match find::open_trusted(&file, home) {
+        Ok(handle) => handle,
+        Err(why) => return unchanged(Found::Ignored { file, why }),
+    };
+    match adjusted(config, &file, handle) {
         Ok((config, changes)) => Effective {
             config: Cow::Owned(config),
             found: Found::Applied { file, changes },
@@ -91,10 +93,10 @@ pub fn effective<'a>(config: &'a Config, dir: &Path, home: &Path) -> Effective<'
     }
 }
 
-/// A copy of `config` with what the project file `file` says, and a line for
-/// each key it sets.
-fn adjusted(config: &Config, file: &Path) -> Result<(Config, Vec<String>)> {
-    let parsed = file::read(file)?;
+/// A copy of `config` with what the project file `file` says, read from the
+/// `handle` that was checked, and a line for each key it sets.
+fn adjusted(config: &Config, file: &Path, handle: File) -> Result<(Config, Vec<String>)> {
+    let parsed = file::read(handle, file)?;
     let mut adjusted = config.clone();
     let mut changes = Vec::new();
     if let Some(name) = &parsed.profile {

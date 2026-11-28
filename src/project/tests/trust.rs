@@ -1,7 +1,12 @@
 //! Whose file may be read, and why a file is passed over.
 
 use super::*;
-use crate::project::find::trust;
+use crate::project::find::open_trusted;
+
+/// What judging `file` comes to, without the handle it would be read from.
+fn trust(file: &Path, home: &Path) -> Result<(), Untrusted> {
+    open_trusted(file, home).map(|_| ())
+}
 
 #[test]
 fn a_file_of_the_owner_that_only_the_owner_can_write_is_trusted() {
@@ -48,7 +53,41 @@ fn a_link_to_nowhere_is_not_trusted() {
     let tree = Tree::new();
     let link = tree.dir("home/repo").join(FILE_NAME);
     symlink(tree.root.join("missing"), &link).unwrap();
-    assert!(trust(&link, &tree.home()).is_err());
+    assert_eq!(trust(&link, &tree.home()), Err(Untrusted::Unreadable));
+}
+
+#[test]
+fn a_directory_is_no_file_to_read() {
+    let tree = Tree::new();
+    let dir = tree.dir("home/repo");
+    assert_eq!(trust(&dir, &tree.home()), Err(Untrusted::NotRegular));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_directory_is_no_file_to_read() {
+    use std::os::unix::fs::symlink;
+    let tree = Tree::new();
+    let link = tree.dir("home/repo").join(FILE_NAME);
+    symlink(tree.dir("home/elsewhere"), &link).unwrap();
+    assert_eq!(trust(&link, &tree.home()), Err(Untrusted::NotRegular));
+}
+
+#[cfg(unix)]
+#[test]
+fn what_is_read_is_the_file_that_was_checked_and_not_the_path_after_a_swap() {
+    use std::os::unix::fs::symlink;
+    let tree = Tree::new();
+    let dir = tree.dir("home/repo");
+    let file = tree.project(&dir, "profile = \"work\"\n");
+    let handle = open_trusted(&file, &tree.home()).unwrap();
+    // Another user, who can write to the directory, swaps the path for a link
+    // to a file that was never checked and says something else.
+    let other = tree.project(&tree.dir("home/other"), "profile = \"private\"\n");
+    fs::remove_file(&file).unwrap();
+    symlink(&other, &file).unwrap();
+    let parsed = crate::project::file::read(handle, &file).unwrap();
+    assert_eq!(parsed.profile.as_deref(), Some("work"));
 }
 
 /// Whether the file belongs to the user who owns `/`, so that a test of
@@ -124,6 +163,12 @@ fn a_writable_file_is_ignored_and_the_configuration_stays_as_it_is() {
 #[test]
 fn the_reasons_are_said_with_the_way_out() {
     let owner = Untrusted::Owner.to_string();
+    assert!(
+        Untrusted::Unreadable
+            .to_string()
+            .contains("cannot be opened")
+    );
+    assert!(Untrusted::NotRegular.to_string().contains("regular file"));
     let writable = Untrusted::Writable.to_string();
     assert!(owner.contains("does not belong to the owner of the home directory"));
     assert!(writable.contains("chmod go-w"));

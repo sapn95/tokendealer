@@ -6,6 +6,7 @@
 //! `git` is not on the hook's PATH.
 
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 mod config;
@@ -91,13 +92,14 @@ pub fn has_include(dir: &Path, home: &Path) -> bool {
         .any(|config| includes(&config))
 }
 
-/// Whether `path`, and on Unix what it leads to as well, belongs to the owner
-/// of `home`. This is the test a repository has to pass, and a project file
-/// is judged by it too ([`crate::project`]). Off Unix every path passes. A
-/// path that cannot be looked at, and a home directory whose owner cannot be
-/// read, do not pass.
-pub fn owned_like_home(path: &Path, home: &Path) -> bool {
-    Owner::of(home).owns(path)
+/// Whether the file that `file` is open on belongs to the owner of `home`.
+/// This is the test a repository has to pass, and a project file is judged by
+/// it too ([`crate::project`]). It is asked of the open file, not of its
+/// path, so that a path swapped for a link after it was opened cannot change
+/// the answer. Off Unix every file passes; a home directory whose owner
+/// cannot be read does not pass.
+pub fn open_owned_like_home(file: &fs::File, home: &Path) -> bool {
+    Owner::of(home).owns_open(file)
 }
 
 /// Why [`remotes`] passes over a repository around `dir` on Unix, when it

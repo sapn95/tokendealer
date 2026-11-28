@@ -90,7 +90,9 @@ clone can write.
 The check on the owner uses the owner of the home directory, as the
 repository check does, and not the user id of the process. Where the home
 directory belongs to somebody else, as in some containers, no project file is
-read.
+read. The file is opened once. Its type, owner and mode are taken from that
+open handle and the text is read from it, so a link swapped in after the check
+cannot lead the read somewhere that was not checked.
 
 `install` reads the global configuration only, and it writes the tool hook
 for every client that has one, whatever that configuration says. A project

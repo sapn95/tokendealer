@@ -1,0 +1,54 @@
+//! What clap accepts and refuses.
+
+use clap::Parser;
+
+use super::support::args;
+use crate::cli::args::{Cli, Command};
+use crate::cli::command;
+
+#[test]
+fn a_timeout_of_zero_seconds_is_a_usage_error() {
+    let line = args(&["tokendealer", "run", "--timeout", "0", "--", "Example"]);
+    let output = command(&line);
+    assert_eq!((output.code, output.stdout.as_str()), (2, ""), "{output:?}");
+    assert!(
+        output.stderr.contains("give it at least 1 second"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn a_timeout_that_is_no_number_is_a_usage_error() {
+    let line = args(&["tokendealer", "run", "--timeout", "soon", "--", "Example"]);
+    assert_eq!(command(&line).code, 2);
+}
+
+#[test]
+fn a_model_without_a_pot_is_a_usage_error() {
+    let line = args(&["tokendealer", "run", "--model", "auto", "--", "Example"]);
+    let refused = command(&line);
+    assert_eq!(refused.code, 2);
+    assert!(refused.stderr.contains("--pot"), "{}", refused.stderr);
+}
+
+#[test]
+fn a_timeout_of_one_second_is_taken() {
+    let line = args(&["tokendealer", "run", "--timeout", "1", "--", "Example"]);
+    let parsed = Cli::try_parse_from(line).unwrap();
+    let timeout = match parsed.command {
+        Command::Run(run) => run.timeout,
+        _ => None,
+    };
+    assert_eq!(timeout, Some(1));
+}
+
+#[test]
+fn the_help_of_next_says_which_pot_it_prints_and_that_run_asks_more() {
+    let line = args(&["tokendealer", "next", "--help"]);
+    let help = command(&line).stdout;
+    assert!(help.contains("first usable pot of the profile"), "{help}");
+    assert!(
+        help.contains("not always where `run` sends a task"),
+        "{help}"
+    );
+}

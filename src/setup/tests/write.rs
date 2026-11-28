@@ -51,7 +51,7 @@ fn a_file_that_already_holds_the_text_is_left_alone() {
     let planned = plan(&file, "same\n").unwrap();
     assert_eq!(
         decide(&mut ask, &planned, true, true).unwrap(),
-        Decision::Keep
+        Decision::Unchanged
     );
     assert!(ask.said.contains("already holds exactly this"));
 }

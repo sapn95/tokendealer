@@ -8,6 +8,7 @@
 use super::answers::{Answers, PotAnswer};
 use crate::config::{Config, Cost, OnMismatch, Unit, UnknownProfile};
 use crate::error::Result;
+use crate::render::printable;
 
 /// What the file starts with.
 const HEADER: &str = "\
@@ -101,7 +102,11 @@ fn profile_block(name: &str, remotes: &[String]) -> String {
 
 /// One `[[pot]]` table.
 fn pot_block(pot: &PotAnswer) -> String {
-    let mut text = format!("# {} in {}\n[[pot]]\n", pot.client, pot.found_at);
+    let mut text = format!(
+        "# {} in {}\n[[pot]]\n",
+        pot.client,
+        printable(&pot.found_at)
+    );
     text.push_str(&format!("id = {}\n", quote(&pot.id)));
     text.push_str(&format!("client = {}\n", quote(pot.client.as_str())));
     text.push_str(&format!("profiles = {}\n", list(&pot.profiles)));

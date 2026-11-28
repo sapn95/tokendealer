@@ -5,7 +5,7 @@
 //! the other commands.
 
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::args::SetupArgs;
 use super::install as install_command;
@@ -74,12 +74,19 @@ pub(super) fn run_in(scene: &Scene, ask: &mut dyn Ask, args: &SetupArgs) -> Resu
     } else {
         Decision::Keep
     };
-    if proceed == Decision::Keep {
-        ask.say("Nothing was written.");
-        return Ok(Output::default());
+    match proceed {
+        Decision::Keep => {
+            ask.say("Nothing was written.");
+            return Ok(Output::default());
+        }
+        // The file is as it should be; a hook install that failed last time
+        // still has to be retried, and the check still has to be said.
+        Decision::Unchanged => {}
+        Decision::Write => {
+            let outcome = setup::write(&plan, scene.now)?;
+            ask.say(install_command::outcome_line(&plan, &outcome).trim_end());
+        }
     }
-    let outcome = setup::write(&plan, scene.now)?;
-    ask.say(install_command::outcome_line(&plan, &outcome).trim_end());
     finish(ask, scene, &found)
 }
 
@@ -93,17 +100,19 @@ fn remote_groups(ask: &mut dyn Ask, scene: &Scene, args: &SetupArgs) -> Vec<Remo
         .parent()
         .map(|dir| setup::tilde(dir, &scene.dirs.home))
         .unwrap_or_default();
-    let named = match &args.scan {
-        Some(dir) => dir.to_string_lossy().into_owned(),
-        None => ask.line(
-            "Directory to read repository remotes from, for profile rules (- to skip)",
-            &default,
-        ),
+    let dir = match &args.scan {
+        Some(dir) => scan_dir(dir, scene),
+        None => {
+            let named = ask.line(
+                "Directory to read repository remotes from, for profile rules (- to skip)",
+                &default,
+            );
+            (!named.is_empty() && named != "-").then(|| resolve(&named, scene))
+        }
     };
-    if named.is_empty() || named == "-" {
+    let Some(dir) = dir else {
         return Vec::new();
-    }
-    let dir = resolve(&named, scene);
+    };
     if !dir.is_dir() {
         ask.say(&format!(
             "{} is not a directory; no remotes read.",
@@ -116,6 +125,17 @@ fn remote_groups(ask: &mut dyn Ask, scene: &Scene, args: &SetupArgs) -> Vec<Remo
         dir.display()
     ));
     setup::scan(&dir, &scene.dirs.home)
+}
+
+/// The directory `--scan` names, as it was given: a name that is not UTF-8
+/// is a directory like any other and is not changed on the way. `None` for
+/// the words that skip the scan.
+pub(super) fn scan_dir(given: &Path, scene: &Scene) -> Option<PathBuf> {
+    match given.to_str() {
+        Some("" | "-") => None,
+        Some(text) => Some(resolve(text, scene)),
+        None => Some(scene.cwd.join(given)),
+    }
 }
 
 /// The directory a person named: `~/` is the home directory, and a relative

@@ -84,6 +84,8 @@ impl fmt::Display for Untrusted {
 /// name and `doctor` can say so, instead of the search passing it by. So does
 /// a candidate that cannot be asked about for any reason but that nothing is
 /// there: [`open_trusted`] then names the reason ([`Untrusted::Unsearchable`]).
+/// A symbolic link counts as what it is, an entry, even when its target is
+/// missing ([`Untrusted::Unreadable`]).
 pub(super) fn nearest(dir: &Path, home: &Path) -> Option<PathBuf> {
     let home = paths::normalize(home);
     dir.ancestors()
@@ -91,10 +93,19 @@ pub(super) fn nearest(dir: &Path, home: &Path) -> Option<PathBuf> {
         .take_while(|above| above.parent().is_some())
         .take_while(|above| !paths::same_dir(&paths::normalize(above), &home, cfg!(windows)))
         .map(|above| above.join(FILE_NAME))
-        .find(|candidate| match fs::metadata(candidate) {
-            Ok(meta) => !meta.is_dir(),
-            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
-        })
+        .find(|candidate| is_candidate(candidate))
+}
+
+/// Whether something stands at `candidate` that the search has to stop at.
+/// The directory entry decides, not what it leads to: a symbolic link whose
+/// target is missing is a candidate, and [`open_trusted`] then reports it as
+/// [`Untrusted::Unreadable`], so it is not passed over as if no file were
+/// there. A directory, or a link to one, is no file.
+fn is_candidate(candidate: &Path) -> bool {
+    match fs::symlink_metadata(candidate) {
+        Ok(_) => fs::metadata(candidate).map_or(true, |meta| !meta.is_dir()),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// Open the project file `file` if it may be read, and hand back the handle
@@ -133,24 +144,38 @@ pub(super) fn open_trusted_using(
     Ok(handle)
 }
 
-/// `O_NONBLOCK` as the system headers of the targets that have been looked at
-/// define it, `None` for any other. The standard library has no name for it,
-/// and a dependency for one number is not worth it.
+/// `O_NONBLOCK` for an operating system and an architecture, as the system
+/// headers of the pairs that have been looked at define it, `None` for any
+/// other. The standard library has no name for it, and a dependency for one
+/// number is not worth it. The value is not the same on every architecture of
+/// one system: Linux has `0o4000` on the architectures listed here, but `0x80`
+/// on MIPS, `0x4000` on SPARC and `4` on Alpha, so an architecture that is not
+/// listed is not guessed. The BSDs and Apple systems have `0x0004` throughout.
 #[cfg(unix)]
-const O_NONBLOCK: Option<i32> = if cfg!(any(target_os = "linux", target_os = "android")) {
-    Some(0o4000)
-} else if cfg!(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-)) {
-    Some(0x0004)
-} else {
-    None
-};
+pub(super) fn o_nonblock_for(os: &str, arch: &str) -> Option<i32> {
+    const LINUX_ARCHITECTURES: [&str; 9] = [
+        "x86",
+        "x86_64",
+        "arm",
+        "aarch64",
+        "riscv64",
+        "s390x",
+        "powerpc",
+        "powerpc64",
+        "loongarch64",
+    ];
+    match os {
+        "linux" | "android" if LINUX_ARCHITECTURES.contains(&arch) => Some(0o4000),
+        "macos" | "ios" | "freebsd" | "openbsd" | "netbsd" | "dragonfly" => Some(0x0004),
+        _ => None,
+    }
+}
+
+/// `O_NONBLOCK` of the target this program was built for.
+#[cfg(unix)]
+fn o_nonblock() -> Option<i32> {
+    o_nonblock_for(std::env::consts::OS, std::env::consts::ARCH)
+}
 
 /// Open `file` for reading without waiting. A FIFO opened for reading blocks
 /// until somebody opens it for writing, and a hook that waits there would
@@ -163,7 +188,7 @@ const O_NONBLOCK: Option<i32> = if cfg!(any(target_os = "linux", target_os = "an
 /// [`Untrusted::Unsupported`].
 #[cfg(unix)]
 fn open_without_blocking(file: &Path) -> std::io::Result<File> {
-    open_with_flag(file, O_NONBLOCK)
+    open_with_flag(file, o_nonblock())
 }
 
 /// [`open_without_blocking`] with the value of `O_NONBLOCK` handed in, `None`

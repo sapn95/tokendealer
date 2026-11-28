@@ -77,7 +77,8 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   `config check` refuse until it can be read, because it might lower
   `max_mode`. A file that belongs to somebody else is only ignored. The
   file is opened without waiting, so a FIFO of that name is refused and
-  cannot hang a hook. A directory on the way up that cannot be searched is
+  cannot hang a hook. A link of that name that leads nowhere counts as a file
+  that cannot be opened, not as no file. A directory on the way up that cannot be searched is
   handled the same way, because it is not known whether a file is there.
 
 ## Known limits

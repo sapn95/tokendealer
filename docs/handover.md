@@ -140,16 +140,29 @@ Write the task in single quotes and leave out apostrophes. Put no backslash,
 backtick, dollar sign, quote or shell operator outside the quotes. Name the
 program as `tokendealer`.
 
+Allowed:
+
 ```sh
-tokendealer run -- 'summarise the open TODOs'                      # allowed
+tokendealer run -- 'summarise the open TODOs'
 tokendealer run --pot kiro-work --mode write -- 'Fix the build.
-Then run the tests.'                                               # allowed
-tokendealer run -- 'fix the test; then stop'                       # allowed, the ; is quoted
-tokendealer run -- "fix the test"                                  # refused, double quotes
-tokendealer run -- fix the test; rm -rf build                      # refused
-tokendealer run -- 'it's broken'                                   # refused, an apostrophe
-tokendealer run -- $(cat task.txt)                                 # refused
+Then run the tests.'
+tokendealer run -- 'fix the test; then stop'
 ```
+
+The `;` in the last command is inside the quotes, so it is text.
+
+Refused:
+
+```sh
+tokendealer run -- "fix the test"
+tokendealer run -- fix the test; rm -rf build
+tokendealer run -- 'it's broken'
+tokendealer run -- $(cat task.txt)
+```
+
+In order, they are refused for double quotes, a second command after `;`, an
+apostrophe in the task and a command substitution. Do not add a `# comment` to
+a command: the grammar refuses a `#` outside quotes.
 
 An apostrophe in the task has to be written another way, such as "does not"
 for "doesn't".
@@ -187,7 +200,7 @@ The mode says how much the task may do, and the default is `read`:
 | `full` | commands included | nothing added, the client's own settings apply | `--trust-all-tools` | `--allow-all-tools` |
 
 `settings.max_mode` is `read` unless you raise it, and `run` refuses a higher
-`--mode`, so the third command above needs `max_mode = "write"`. A
+`--mode`, so a `run --mode write` command needs `max_mode = "write"`. A
 [project file](configuration.md#a-project-file) can lower `max_mode` for its
 tree and never raise it. The limit of the session that hands a task over
 counts as well: when a session works in a tree whose project file lowers

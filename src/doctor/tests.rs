@@ -1,7 +1,10 @@
 use std::fs;
 use std::path::PathBuf;
 
+use super::accounts::dir_check;
+use super::hooks::hook_check;
 use super::*;
+use crate::clients::FilePlan;
 use crate::dealer::fixtures::{
     CLAUDE_ACCOUNT_ENV, CLAUDE_DIR_ENV, KIRO_ACCOUNT_ENV, Machine, NOW, reading, window,
 };

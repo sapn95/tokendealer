@@ -1,0 +1,43 @@
+[package]
+name = "tokendealer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Knows what each coding-assistant subscription has left, keeps work and private apart, and hands tasks to the official CLIs"
+license = "MIT"
+repository = "https://github.com/sapn95/tokendealer"
+readme = "README.md"
+keywords = ["cli", "quota", "hooks"]
+categories = ["command-line-utilities", "development-tools"]
+# Not on crates.io until the repository is public.
+publish = false
+
+[dependencies]
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+serde = { version = "1", features = ["derive"] }
+# preserve_order keeps the key order of a settings file that `install` rewrites.
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+# A hook that panics takes the client's prompt down with it, so the code paths
+# that can panic are spelled out instead of reached for.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+indexing_slicing = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,5 @@
+# CI builds with exactly this toolchain. A Homebrew or distribution cargo
+# ignores the file, so keep the local compiler on the same release.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]

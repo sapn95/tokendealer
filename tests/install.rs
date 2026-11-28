@@ -1,0 +1,654 @@
+//! End to end: `install`, `doctor` and `config`.
+//!
+//! Hook files are written into the home directory of the test and nowhere
+//! else. No test here starts a client, and one of them proves that `doctor`
+//! does not either.
+
+// Test code may fail loudly; that is what it is for.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+mod common;
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+use tokendealer::clients::ClientKind;
+use tokendealer::install::{Shell, hook_command};
+
+use common::{Bench, Client, MARKER, Ran, files_below, program};
+
+/// The hook or settings file `install` writes for a client, in the client's
+/// default directory. The path is put together component by component, as
+/// the binary does it: it is printed raw, with the separators of the
+/// platform.
+fn hook_file(bench: &Bench, client: Client) -> PathBuf {
+    let components: &[&str] = match client {
+        Client::Claude => &[".claude", "settings.json"],
+        Client::Kiro => &[".kiro", "hooks", "tokendealer.json"],
+        Client::Copilot => &[".copilot", "hooks", "tokendealer.json"],
+    };
+    let home = bench.home();
+    components.iter().fold(home, |path, part| path.join(part))
+}
+
+/// The command line a hook file of `client` must hold on this platform so
+/// that the client calls the built binary: the one the library writes for
+/// the shell that client runs its hooks in. Copilot's file names the event
+/// on the command line and carries one line per shell; the prompt event and
+/// the POSIX line stand for it here.
+fn expected_hook_command(client: Client) -> String {
+    let native = if cfg!(windows) {
+        Shell::Cmd
+    } else {
+        Shell::Posix
+    };
+    let (kind, shell, event) = match client {
+        Client::Claude => (ClientKind::ClaudeCode, native, None),
+        Client::Kiro => (ClientKind::Kiro, native, None),
+        Client::Copilot => (
+            ClientKind::Copilot,
+            Shell::Posix,
+            Some("userPromptSubmitted"),
+        ),
+    };
+    hook_command(&common::binary(), shell, kind, event).unwrap()
+}
+
+/// Every text a JSON document holds anywhere, as the client reads it: a
+/// hook file is JSON, so a path in it is escaped on the way in.
+fn texts_of(value: &Value) -> Vec<String> {
+    match value {
+        Value::String(text) => vec![text.clone()],
+        Value::Array(items) => items.iter().flat_map(texts_of).collect(),
+        Value::Object(members) => members.values().flat_map(texts_of).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Run `install` for a client with these flags.
+fn install(bench: &Bench, client: Client, flags: &[&str]) -> Ran {
+    let mut args = vec!["install", client.name()];
+    args.extend(flags);
+    let ran = bench.call(&args).run();
+    assert_eq!(ran.code, 0, "{ran:?}");
+    ran
+}
+
+/// The line `doctor` prints for a client whose hooks are in place in `file`.
+fn in_place_line(client: Client, file: &std::path::Path) -> String {
+    format!(
+        "ok {}: hooks are in place in {}",
+        client.name(),
+        file.display()
+    )
+}
+
+#[test]
+fn the_preview_of_an_install_shows_the_file_and_writes_nothing() {
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        let before = files_below(&bench.home());
+        let preview = install(&bench, client, &[]);
+        let file = hook_file(&bench, client);
+        assert!(
+            preview.out.starts_with(&file.display().to_string()),
+            "{preview:?}"
+        );
+        assert!(
+            preview.out.ends_with("run again with --apply to write\n"),
+            "{preview:?}"
+        );
+        assert_eq!(files_below(&bench.home()), before, "{client:?}");
+    }
+}
+
+#[test]
+fn an_install_with_apply_writes_a_hook_file_that_calls_this_program() {
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        let applied = install(&bench, client, &["--apply"]);
+        let file = hook_file(&bench, client);
+        let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let command = expected_hook_command(client);
+        assert!(texts_of(&written).contains(&command), "{written}");
+        let last = *common::lines(&applied.out).last().unwrap();
+        assert_eq!(last, format!("{}: written", file.display()));
+    }
+}
+
+#[test]
+fn a_second_apply_changes_nothing() {
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        install(&bench, client, &["--apply"]);
+        let file = hook_file(&bench, client);
+        let (first, files) = (fs::read(&file).unwrap(), files_below(&bench.home()));
+        let again = install(&bench, client, &["--apply"]);
+        assert_eq!(fs::read(&file).unwrap(), first);
+        assert_eq!(files_below(&bench.home()), files);
+        let last = *common::lines(&again.out).last().unwrap();
+        assert_eq!(last, format!("{}: unchanged", file.display()));
+    }
+}
+
+#[test]
+fn doctor_misses_the_hooks_before_an_install() {
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        let doctor = bench.call(&["doctor"]).run();
+        let missing = format!(
+            "!! {name}: {} is missing; run: {} install {name} --apply\n",
+            hook_file(&bench, client).display(),
+            program(),
+            name = client.name()
+        );
+        assert!(doctor.out.contains(&missing), "{doctor:?}");
+    }
+}
+
+#[test]
+fn doctor_reports_the_hooks_in_place_after_an_install() {
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        install(&bench, client, &["--apply"]);
+        let doctor = bench.call(&["doctor"]).run();
+        let line = in_place_line(client, &hook_file(&bench, client));
+        assert!(
+            common::lines(&doctor.out).contains(&line.as_str()),
+            "{doctor:?}"
+        );
+    }
+}
+
+#[test]
+fn doctor_counts_a_hook_file_that_a_changed_configuration_outdated_as_not_in_place() {
+    let bench = Bench::standard();
+    install(&bench, Client::Kiro, &["--apply"]);
+    // Refusing needs a tool hook, which the file written above does not have.
+    let config = fs::read_to_string(bench.config_file()).unwrap();
+    bench.write_config(&config.replace("[settings]", "[settings]\non_mismatch = \"block\""));
+    let doctor = bench.call(&["doctor"]).run();
+    let file = hook_file(&bench, Client::Kiro);
+    let outdated = format!(
+        "!! kiro: {} is not what install would write",
+        file.display()
+    );
+    assert!(doctor.out.contains(&outdated), "{doctor:?}");
+}
+
+#[test]
+fn remove_with_apply_takes_the_hooks_out_again() {
+    for client in [Client::Kiro, Client::Copilot] {
+        let bench = Bench::standard();
+        install(&bench, client, &["--apply"]);
+        let removed = install(&bench, client, &["--remove", "--apply"]);
+        let file = hook_file(&bench, client);
+        assert!(!file.exists(), "{client:?}");
+        let last = *common::lines(&removed.out).last().unwrap();
+        assert_eq!(last, format!("{}: removed", file.display()));
+    }
+}
+
+#[test]
+fn remove_with_apply_takes_our_entries_out_of_a_settings_file_of_claude_code() {
+    let bench = Bench::standard();
+    install(&bench, Client::Claude, &["--apply"]);
+    install(&bench, Client::Claude, &["--remove", "--apply"]);
+    let left = fs::read_to_string(hook_file(&bench, Client::Claude)).unwrap();
+    // The file is the client's own and stays; nothing of ours is in it.
+    assert_eq!(serde_json::from_str::<Value>(&left).unwrap(), json!({}));
+}
+
+#[test]
+fn the_preview_of_a_removal_removes_nothing() {
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        install(&bench, client, &["--apply"]);
+        let written = fs::read(hook_file(&bench, client)).unwrap();
+        install(&bench, client, &["--remove"]);
+        assert_eq!(fs::read(hook_file(&bench, client)).unwrap(), written);
+    }
+}
+
+#[test]
+fn a_removal_with_nothing_to_remove_says_so() {
+    let bench = Bench::standard();
+    let removed = install(&bench, Client::Kiro, &["--remove", "--apply"]);
+    assert_eq!(
+        removed.out,
+        "nothing to do: no hook file of kiro holds an entry of ours\n"
+    );
+}
+
+/// A settings file of Claude Code that holds another tool's hook, another
+/// status line and a setting of the user, in the layout `install` writes.
+fn other_settings() -> String {
+    let settings = json!({
+        "model": "example-model",
+        "hooks": {
+            "PreToolUse": [{
+                "matcher": "Bash",
+                "hooks": [{ "type": "command", "command": "example-guard --check" }],
+            }],
+        },
+        "statusLine": {
+            "type": "command",
+            "command": "example-statusline --short",
+            "padding": 1,
+        },
+    });
+    format!("{settings:#}\n")
+}
+
+/// A machine on which Claude Code already has the [`other_settings`].
+fn bench_with_settings() -> Bench {
+    let bench = Bench::standard();
+    bench.dir(".claude");
+    fs::write(hook_file(&bench, Client::Claude), other_settings()).unwrap();
+    bench
+}
+
+#[test]
+fn an_install_into_a_settings_file_keeps_what_others_put_there() {
+    let bench = bench_with_settings();
+    install(&bench, Client::Claude, &["--apply"]);
+    let written = fs::read_to_string(hook_file(&bench, Client::Claude)).unwrap();
+    let settings: Value = serde_json::from_str(&written).unwrap();
+    let before: Value = serde_json::from_str(&other_settings()).unwrap();
+    assert_eq!(settings["model"], before["model"]);
+    assert_eq!(
+        settings["hooks"]["PreToolUse"],
+        before["hooks"]["PreToolUse"]
+    );
+    assert_eq!(settings["statusLine"]["padding"], json!(1));
+}
+
+#[test]
+fn an_install_into_a_settings_file_says_where_the_backup_is() {
+    let bench = bench_with_settings();
+    let applied = install(&bench, Client::Claude, &["--apply"]);
+    let last = *common::lines(&applied.out).last().unwrap();
+    let file = hook_file(&bench, Client::Claude);
+    let (_, backup) = last.split_once(": written, backup at ").unwrap();
+    assert!(backup.starts_with(&file.display().to_string()), "{last}");
+    assert_eq!(fs::read_to_string(backup).unwrap(), other_settings());
+}
+
+#[test]
+fn removing_the_hooks_leaves_a_settings_file_with_other_content_as_it_was_before() {
+    let bench = bench_with_settings();
+    install(&bench, Client::Claude, &["--apply"]);
+    install(&bench, Client::Claude, &["--remove", "--apply"]);
+    let after = fs::read_to_string(hook_file(&bench, Client::Claude)).unwrap();
+    assert_eq!(after, other_settings());
+}
+
+/// A settings file of Claude Code that holds nothing but what may be a
+/// secret: a command that prints an API key, and an `env` object of two
+/// variables. Each value carries the [`MARKER`]. Whatever `install` adds
+/// lands behind the last line, so every value stands next to the change.
+fn secret_settings() -> String {
+    let settings = json!({
+        "apiKeyHelper": format!("example-helper --token {MARKER}-helper"),
+        "env": {
+            "EXAMPLE_TOKEN_A": format!("{MARKER}-aaa"),
+            "EXAMPLE_TOKEN_B": format!("{MARKER}-bbb"),
+        },
+    });
+    format!("{settings:#}\n")
+}
+
+/// A machine on which Claude Code already has the [`secret_settings`].
+fn bench_with_secrets() -> Bench {
+    let bench = Bench::standard();
+    bench.dir(".claude");
+    fs::write(hook_file(&bench, Client::Claude), secret_settings()).unwrap();
+    bench
+}
+
+#[test]
+fn the_preview_of_an_install_shows_no_value_of_env_and_no_api_key_helper() {
+    let bench = bench_with_secrets();
+    let preview = install(&bench, Client::Claude, &[]);
+    assert!(
+        preview.out.contains("\"EXAMPLE_TOKEN_B\": \"…\""),
+        "{preview:?}"
+    );
+    assert!(
+        !preview.out.contains(MARKER) && !preview.err.contains(MARKER),
+        "{preview:?}"
+    );
+}
+
+#[test]
+fn an_install_with_apply_prints_no_value_of_env_and_no_api_key_helper() {
+    let bench = bench_with_secrets();
+    let applied = install(&bench, Client::Claude, &["--apply"]);
+    assert!(
+        !applied.out.contains(MARKER) && !applied.err.contains(MARKER),
+        "{applied:?}"
+    );
+}
+
+#[test]
+fn the_preview_of_a_removal_shows_no_value_of_env_and_no_api_key_helper() {
+    let bench = bench_with_secrets();
+    install(&bench, Client::Claude, &["--apply"]);
+    let preview = install(&bench, Client::Claude, &["--remove"]);
+    assert!(
+        !preview.out.contains(MARKER) && !preview.err.contains(MARKER),
+        "{preview:?}"
+    );
+}
+
+#[test]
+fn an_install_writes_the_values_its_preview_hides_as_they_were() {
+    let bench = bench_with_secrets();
+    install(&bench, Client::Claude, &["--apply"]);
+    let written = fs::read_to_string(hook_file(&bench, Client::Claude)).unwrap();
+    let settings: Value = serde_json::from_str(&written).unwrap();
+    let before: Value = serde_json::from_str(&secret_settings()).unwrap();
+    assert_eq!(settings["env"], before["env"]);
+    assert_eq!(settings["apiKeyHelper"], before["apiKeyHelper"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_installed_status_line_runs_the_one_it_replaced_first() {
+    let bench = bench_with_settings();
+    bench.stand_in("example-statusline", "printf 'Example Model'");
+    install(&bench, Client::Claude, &["--apply"]);
+    let written = fs::read_to_string(hook_file(&bench, Client::Claude)).unwrap();
+    let settings: Value = serde_json::from_str(&written).unwrap();
+    let command = settings["statusLine"]["command"].as_str().unwrap();
+    // The settings file holds a command line for a shell; its words here
+    // hold nothing a shell would change.
+    let words: Vec<&str> = command.split(' ').collect();
+    assert_eq!(words[0], program());
+    let ran = bench.call(&words[1..]).input("{}").run();
+    assert_eq!(ran.out, "Example Model | ?\n");
+}
+
+#[test]
+fn config_example_piped_into_a_file_gives_a_configuration_that_config_check_accepts() {
+    let bench = Bench::bare();
+    let example = bench.call(&["config", "example"]).run();
+    bench.write_config(&example.out);
+    let check = bench.call(&["config", "check"]).run();
+    assert_eq!(check.code, 0, "{check:?}");
+    let first = format!("{}: ok", bench.config_file().display());
+    assert_eq!(common::lines(&check.out)[0], first);
+}
+
+#[test]
+fn config_init_writes_a_configuration_that_config_check_accepts() {
+    let bench = Bench::bare();
+    let init = bench.call(&["config", "init"]).run();
+    let written = format!(
+        "{}: written; edit it, then run: {} config check\n",
+        bench.config_file().display(),
+        program()
+    );
+    assert_eq!((init.out.as_str(), init.code), (written.as_str(), 0));
+    let check = bench.call(&["config", "check"]).run();
+    assert_eq!(check.code, 0, "{check:?}");
+}
+
+#[test]
+fn config_init_writes_what_config_example_prints() {
+    let bench = Bench::bare();
+    bench.call(&["config", "init"]).run();
+    let example = bench.call(&["config", "example"]).run();
+    assert_eq!(
+        fs::read_to_string(bench.config_file()).unwrap(),
+        example.out
+    );
+}
+
+#[test]
+fn config_init_does_not_write_over_a_configuration_that_is_there() {
+    let bench = Bench::standard();
+    let before = fs::read_to_string(bench.config_file()).unwrap();
+    let init = bench.call(&["config", "init"]).run();
+    assert_eq!((init.out.as_str(), init.code), ("", 4), "{init:?}");
+    assert_eq!(fs::read_to_string(bench.config_file()).unwrap(), before);
+}
+
+#[test]
+fn config_init_below_a_file_answers_with_the_file_that_is_in_the_way() {
+    let bench = Bench::bare();
+    let blocker = bench.home().join("example-file");
+    fs::write(&blocker, "").unwrap();
+    let config = blocker.join("config.toml");
+    let init = bench
+        .call(&["config", "init"])
+        .env("TOKENDEALER_CONFIG", &config.to_string_lossy())
+        .run();
+    let expected = format!(
+        "tokendealer: configuration: {} is a file, so no directory can be made there for {}; \
+         move the file away, or name another place for the configuration in \
+         TOKENDEALER_CONFIG\n",
+        blocker.display(),
+        config.display()
+    );
+    assert_eq!((init.err.as_str(), init.code), (expected.as_str(), 4));
+}
+
+#[test]
+fn config_check_lists_a_pot_with_its_label() {
+    let pot = "[[pot]]\nid = \"kiro-work\"\nclient = \"kiro\"\nprofiles = [\"work\"]\n\
+               label = \"Kiro (Example team)\"\n";
+    let bench = Bench::new("", pot);
+    let check = bench.call(&["config", "check"]).run();
+    let line = "  kiro-work (Kiro (Example team)): kiro, profiles work, flat";
+    assert!(common::lines(&check.out).contains(&line), "{check:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn config_check_says_what_a_rule_through_a_link_is_matched_as() {
+    let bench = Bench::bare();
+    let real = bench.dir("volume/work");
+    let link = bench.home().join("linked");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    bench.write_config(&format!(
+        "version = 1\n[[profile]]\nname = \"work\"\npaths = [\"{}/*\"]\n",
+        link.display()
+    ));
+    let check = bench.call(&["config", "check"]).run();
+    let line = format!(
+        "  work: paths {}/* (matched as {}/*)",
+        link.display(),
+        common::dir_text(&real)
+    );
+    assert!(
+        common::lines(&check.out).contains(&line.as_str()),
+        "{check:?}"
+    );
+}
+
+#[test]
+fn config_check_says_what_it_understood() {
+    let bench = Bench::new("on_mismatch = \"block\"\nwarn_at = [90]", common::POTS);
+    let check = bench.call(&["config", "check"]).run();
+    let expected = [
+        "profiles:",
+        "  work: remotes git.example.com/*; paths ~/work/*",
+        "  private: paths ~/src/*",
+        "pots:",
+        "  kiro-work: kiro, profiles work, flat",
+        "  claude-private: claude-code, profiles private, flat",
+        "  copilot-work: copilot, profiles work, flat",
+        "settings that differ from the defaults:",
+        "  on_mismatch = block",
+        "  warn_at = [90]",
+    ];
+    assert_eq!(common::lines(&check.out)[1..], expected);
+}
+
+#[test]
+fn config_check_never_prints_a_value_of_a_pots_env() {
+    let pot = format!(
+        "[[pot]]\nid = \"kiro-work\"\nclient = \"kiro\"\nprofiles = [\"work\"]\n\
+         env = {{ EXAMPLE_TOKEN = \"{MARKER}\" }}\n"
+    );
+    let bench = Bench::new("", &pot);
+    let check = bench.call(&["config", "check"]).run();
+    assert_eq!(check.code, 0, "{check:?}");
+    assert!(
+        !check.out.contains(MARKER) && !check.err.contains(MARKER),
+        "{check:?}"
+    );
+}
+
+#[test]
+fn config_check_of_a_file_that_does_not_parse_fails_with_exit_code_4() {
+    let bench = Bench::bare();
+    bench.write_config("version = 1\n[[pot]]\nid = ");
+    let check = bench.call(&["config", "check"]).run();
+    assert_eq!((check.out.as_str(), check.code), ("", 4), "{check:?}");
+}
+
+#[test]
+fn config_check_creates_no_state_directory() {
+    let bench = Bench::standard();
+    bench.call(&["config", "check"]).run();
+    assert!(!bench.state().exists());
+}
+
+#[test]
+fn config_path_prints_where_the_configuration_is_expected() {
+    let bench = Bench::bare();
+    let path = bench.call(&["config", "path"]).run();
+    assert_eq!(path.out, format!("{}\n", bench.config_file().display()));
+}
+
+#[test]
+fn doctor_exits_1_and_marks_what_is_missing() {
+    let bench = Bench::standard();
+    let doctor = bench.call(&["doctor"]).run();
+    assert_eq!(doctor.code, 1, "{doctor:?}");
+    assert!(
+        doctor.out.contains("!! kiro: kiro-cli is not on PATH\n"),
+        "{doctor:?}"
+    );
+    let marks = ["ok ", "-- ", "!! "];
+    let marked = |line: &&str| marks.iter().any(|mark| line.starts_with(mark));
+    assert!(common::lines(&doctor.out).iter().all(marked), "{doctor:?}");
+}
+
+#[test]
+fn doctor_names_an_account_variable_no_pot_expects_and_never_its_value() {
+    let bench = Bench::standard();
+    let doctor = bench.call(&["doctor"]).env("KIRO_API_KEY", MARKER).run();
+    assert!(
+        doctor
+            .out
+            .contains("!! kiro: KIRO_API_KEY set in this environment"),
+        "{doctor:?}"
+    );
+    assert!(
+        !doctor.out.contains(MARKER) && !doctor.err.contains(MARKER),
+        "{doctor:?}"
+    );
+}
+
+#[test]
+fn doctor_accepts_an_account_variable_that_a_pot_passes_on() {
+    let pot = "[[pot]]\nid = \"kiro-work\"\nclient = \"kiro\"\nprofiles = [\"work\"]\n\
+               env_pass = [\"KIRO_*\"]\n";
+    let bench = Bench::new("", pot);
+    let doctor = bench.call(&["doctor"]).env("KIRO_API_KEY", MARKER).run();
+    let line = "ok kiro: no account variable is set that no pot expects";
+    assert!(common::lines(&doctor.out).contains(&line), "{doctor:?}");
+}
+
+/// A Kiro pot with a limit of its own, the one pot of the machine.
+#[cfg(unix)]
+const KIRO_POT: &str = "[[pot]]\nid = \"kiro-work\"\nclient = \"kiro\"\nprofiles = [\"work\"]\n\
+                        limit = { amount = 1000, unit = \"credits\" }\n";
+
+/// A machine right after a correct install: the client is on `PATH` and
+/// its hooks are in place, and the client was never used, so no reading is
+/// stored.
+#[cfg(unix)]
+fn installed_bench() -> Bench {
+    let bench = Bench::new("", KIRO_POT);
+    bench.recording_stand_in("kiro-cli", "Example answer", 0);
+    install(&bench, Client::Kiro, &["--apply"]);
+    bench
+}
+
+/// A machine on which everything `doctor` looks at is in order: the client
+/// is on `PATH`, its hooks are installed, and a reading with a limit is
+/// stored.
+#[cfg(unix)]
+fn healthy_bench() -> Bench {
+    let bench = installed_bench();
+    // The client's logs exist and hold nothing yet: nothing is used.
+    bench.dir(".kiro/sessions");
+    bench.call(&["status", "--profile", "work"]).run();
+    bench
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_exits_0_right_after_an_install_while_no_reading_is_there() {
+    let bench = installed_bench();
+    let doctor = bench.call(&["doctor"]).run();
+    assert_eq!(doctor.code, 0, "{doctor:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_notes_a_pot_without_a_reading_on_a_line_that_starts_with_two_dashes() {
+    let bench = installed_bench();
+    let doctor = bench.call(&["doctor"]).run();
+    let note = format!(
+        "-- pot kiro-work: no reading yet; use the client once, then run: {} status",
+        program()
+    );
+    assert!(
+        common::lines(&doctor.out).contains(&note.as_str()),
+        "{doctor:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_exits_1_on_a_pins_file_that_cannot_be_read() {
+    let bench = healthy_bench();
+    fs::write(bench.state().join("pins.json"), "{garbage").unwrap();
+    let doctor = bench.call(&["doctor"]).run();
+    assert_eq!(doctor.code, 1, "{doctor:?}");
+    assert!(
+        doctor
+            .out
+            .contains("!! directory pins cannot be read, so status and run refuse: "),
+        "{doctor:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_exits_0_when_everything_is_in_order() {
+    let bench = healthy_bench();
+    let doctor = bench.call(&["doctor"]).run();
+    assert_eq!(doctor.code, 0, "{doctor:?}");
+    let passed = |line: &&str| line.starts_with("ok ");
+    assert!(common::lines(&doctor.out).iter().all(passed), "{doctor:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_starts_no_client() {
+    let bench = healthy_bench();
+    bench.call(&["doctor"]).run();
+    assert_eq!(bench.note("kiro-cli", "args"), None);
+}

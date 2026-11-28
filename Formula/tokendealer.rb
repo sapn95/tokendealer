@@ -12,27 +12,27 @@
 class Tokendealer < Formula
   desc "Knows what each coding-assistant subscription has left, keeps work and private apart"
   homepage "https://github.com/sapn95/tokendealer"
-  version "0.1.1"
+  version "0.2.0"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/sapn95/tokendealer/releases/download/v0.1.1/tokendealer-v0.1.1-aarch64-apple-darwin.tar.gz"
+      url "https://github.com/sapn95/tokendealer/releases/download/v0.2.0/tokendealer-v0.2.0-aarch64-apple-darwin.tar.gz"
       sha256 "0000000000000000000000000000000000000000000000000000000000000000"
     end
     on_intel do
-      url "https://github.com/sapn95/tokendealer/releases/download/v0.1.1/tokendealer-v0.1.1-x86_64-apple-darwin.tar.gz"
+      url "https://github.com/sapn95/tokendealer/releases/download/v0.2.0/tokendealer-v0.2.0-x86_64-apple-darwin.tar.gz"
       sha256 "0000000000000000000000000000000000000000000000000000000000000000"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/sapn95/tokendealer/releases/download/v0.1.1/tokendealer-v0.1.1-aarch64-unknown-linux-musl.tar.gz"
+      url "https://github.com/sapn95/tokendealer/releases/download/v0.2.0/tokendealer-v0.2.0-aarch64-unknown-linux-musl.tar.gz"
       sha256 "0000000000000000000000000000000000000000000000000000000000000000"
     end
     on_intel do
-      url "https://github.com/sapn95/tokendealer/releases/download/v0.1.1/tokendealer-v0.1.1-x86_64-unknown-linux-musl.tar.gz"
+      url "https://github.com/sapn95/tokendealer/releases/download/v0.2.0/tokendealer-v0.2.0-x86_64-unknown-linux-musl.tar.gz"
       sha256 "0000000000000000000000000000000000000000000000000000000000000000"
     end
   end

@@ -54,6 +54,29 @@ pub struct Outcome {
 /// the file it leads to, and the link stays a link. Only a removal takes the
 /// path as it is named and deletes the link, not what it points at.
 pub fn apply(plan: &FilePlan, now: Unix) -> Result<Outcome> {
+    apply_with(plan, now, Mode::Keep)
+}
+
+/// [`apply`] for a file that must be for its owner alone, such as the
+/// configuration: the replacement is created owner-only and stays that way,
+/// so it is never readable by others, not while it is written and not after
+/// it has taken the place of a file that others could read.
+pub fn apply_private(plan: &FilePlan, now: Unix) -> Result<Outcome> {
+    apply_with(plan, now, Mode::Private)
+}
+
+/// What the replacement file does about the permissions of the file it
+/// replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    /// Take them over, so that a file keeps its access rules.
+    Keep,
+    /// Leave the replacement owner-only.
+    Private,
+}
+
+/// [`apply`], with the choice of what the replacement's permissions are.
+fn apply_with(plan: &FilePlan, now: Unix, mode: Mode) -> Result<Outcome> {
     let real = real_path(&plan.path)?;
     require_as_planned(plan, &real)?;
     let before = plan.before.as_deref();
@@ -76,7 +99,7 @@ pub fn apply(plan: &FilePlan, now: Unix) -> Result<Outcome> {
         Some(old) if plan.backup => Some(back_up(&real, old, now)?),
         _ => None,
     };
-    replace(&real, &plan.content)?;
+    replace(&real, &plan.content, mode)?;
     Ok(outcome(true, backup))
 }
 
@@ -181,13 +204,13 @@ fn create_private(path: &Path) -> io::Result<fs::File> {
 /// Put `content` in place of the file at `path` in one step, so that a client
 /// reading the file at that moment sees the old or the new content and never
 /// half of one.
-fn replace(path: &Path, content: &str) -> Result<()> {
+pub(super) fn replace(path: &Path, content: &str, mode: Mode) -> Result<()> {
     if let Some(parent) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(|source| Error::io(parent, source))?;
     }
     // In the same directory, because a rename across file systems is a copy.
     let temporary = sibling(path, &format!(".tokendealer-tmp-{}", std::process::id()))?;
-    let done = write_new(&temporary, content, path)
+    let done = write_new(&temporary, content, path, mode)
         .and_then(|()| fs::rename(&temporary, path).map_err(|source| Error::io(path, source)));
     if done.is_err() {
         // Best effort: the error that is reported is the one that stopped us.
@@ -200,11 +223,19 @@ fn replace(path: &Path, content: &str) -> Result<()> {
 /// for its owner alone, so that no one else can open it while it is still
 /// empty and keep the descriptor until the content arrives. Before anything
 /// is written it takes the permissions of the file it is about to replace, so
-/// a settings file that only its owner may read stays that way.
-pub(super) fn write_new(temporary: &Path, content: &str, replaces: &Path) -> Result<()> {
+/// a settings file that only its owner may read stays that way. With
+/// [`Mode::Private`] it does not, and stays owner-only.
+pub(super) fn write_new(
+    temporary: &Path,
+    content: &str,
+    replaces: &Path,
+    mode: Mode,
+) -> Result<()> {
     let failed = |source| Error::io(temporary, source);
     let mut file = create_private(temporary).map_err(failed)?;
-    if let Ok(existing) = fs::metadata(replaces) {
+    if mode == Mode::Keep
+        && let Ok(existing) = fs::metadata(replaces)
+    {
         file.set_permissions(existing.permissions())
             .map_err(failed)?;
     }

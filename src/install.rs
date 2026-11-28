@@ -15,7 +15,7 @@ mod plan;
 mod preview;
 mod shell;
 
-pub use apply::{Outcome, apply};
+pub use apply::{Outcome, apply, apply_private};
 pub use b64::{b64_decode, b64_encode};
 pub use diff::diff;
 pub use files::{create_private_dirs, read_text, write_new_private};

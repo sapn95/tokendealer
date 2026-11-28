@@ -72,12 +72,30 @@ pub fn create_private_dirs(dir: &Path) -> io::Result<()> {
 /// by its owner only: a configuration may name accounts and directories that
 /// are nobody else's business. A file, a link or anything else of that name
 /// makes this fail with `AlreadyExists`, and nothing is written.
+///
+/// A write that fails part way removes the file this call created, so that no
+/// incomplete file is left to be taken for somebody's work.
 pub fn write_new_private(path: &Path, text: &str) -> io::Result<()> {
     use std::io::Write;
+    create_filled(path, |file| file.write_all(text.as_bytes()))
+}
+
+/// Create `path` for its owner alone, let `fill` write it, and remove it
+/// again when `fill` fails. The file that made `create_new` fail is not ours
+/// and is never removed.
+pub(super) fn create_filled(
+    path: &Path,
+    fill: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> io::Result<()> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = options.open(path)?;
-    file.write_all(text.as_bytes())
+    let filled = fill(&mut file);
+    if filled.is_err() {
+        // Best effort: the error that is reported is the one that stopped us.
+        let _ = fs::remove_file(path);
+    }
+    filled
 }

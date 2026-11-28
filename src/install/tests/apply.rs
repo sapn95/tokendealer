@@ -266,7 +266,7 @@ fn a_temporary_file_that_is_already_there_is_never_written_over() {
     let temporary = dir.path().join("settings.json.tokendealer-tmp");
     fs::write(&temporary, "somebody else's\n").unwrap();
     let replaces = dir.path().join("settings.json");
-    let refused = write_new(&temporary, "new\n", &replaces);
+    let refused = write_new(&temporary, "new\n", &replaces, Mode::Keep);
     assert!(is_io_error_at(&refused, &temporary));
     assert_eq!(fs::read(&temporary).unwrap(), b"somebody else's\n");
 }
@@ -279,7 +279,7 @@ fn the_temporary_file_is_private_while_it_is_still_being_written() {
     let temporary = dir.path().join("settings.json.tokendealer-tmp");
     let replaces = dir.path().join("settings.json");
     // Nothing to take the permissions of: the file stays as it was created.
-    write_new(&temporary, "secret\n", &replaces).unwrap();
+    write_new(&temporary, "secret\n", &replaces, Mode::Keep).unwrap();
     let mode = fs::metadata(&temporary).unwrap().permissions().mode();
     assert_eq!(mode & 0o077, 0, "{mode:o}");
 }
@@ -295,4 +295,46 @@ fn a_backup_can_be_read_by_its_owner_only() {
     let outcome = apply(&plan(&path, Some("old\n"), "new\n"), NOW).unwrap();
     let backup = fs::metadata(outcome.backup.unwrap()).unwrap();
     assert_eq!(backup.permissions().mode() & 0o777, 0o600);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_private_replacement_is_owner_only_from_its_creation_to_the_end() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let temporary = dir.path().join("config.toml.tokendealer-tmp");
+    let replaces = dir.path().join("config.toml");
+    fs::write(&replaces, "old\n").unwrap();
+    fs::set_permissions(&replaces, fs::Permissions::from_mode(0o644)).unwrap();
+    write_new(&temporary, "new\n", &replaces, Mode::Private).unwrap();
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&temporary), 0o600);
+    let kept = dir.path().join("kept.json.tokendealer-tmp");
+    write_new(&kept, "new\n", &replaces, Mode::Keep).unwrap();
+    assert_eq!(mode(&kept), 0o644);
+}
+
+#[cfg(unix)]
+#[test]
+fn applying_privately_ends_owner_only_whatever_the_old_file_allowed() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(&path, "old\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    apply_private(&plan(&path, Some("old\n"), "new\n"), NOW).unwrap();
+    let mode = fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new\n");
+}
+
+#[test]
+fn a_private_replacement_that_cannot_be_renamed_leaves_no_temporary_file() {
+    let dir = tempfile::tempdir().unwrap();
+    // A directory in the place of the file: the rename onto it fails.
+    let path = dir.path().join("config.toml");
+    fs::create_dir(&path).unwrap();
+    assert!(replace(&path, "new\n", Mode::Private).is_err());
+    let left: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+    assert_eq!(left.len(), 1);
 }

@@ -1,5 +1,7 @@
 //! Reading the files `install` is about to change.
 
+use std::io;
+
 use super::*;
 
 #[test]
@@ -45,3 +47,25 @@ fn a_file_that_is_not_text_is_refused_with_its_path() {
 }
 
 // diff
+
+#[test]
+fn a_write_that_fails_part_way_removes_the_file_it_created() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let failed = create_filled(&path, |file| {
+        std::io::Write::write_all(file, b"half")?;
+        Err(io::Error::other("disk full"))
+    });
+    assert!(failed.is_err());
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_file_that_was_there_is_not_removed_by_a_refused_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(&path, "mine\n").unwrap();
+    let refused = write_new_private(&path, "new\n").unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mine\n");
+}

@@ -5,9 +5,12 @@ certificate by [SignPath Foundation](https://signpath.org/).
 
 The Windows executables in the
 [releases](https://github.com/sapn95/tokendealer/releases) are signed with
-Authenticode. The archives for macOS and Linux are not signed this way; every
-archive has a checksum in `SHA256SUMS` and a build provenance attestation,
-which `gh attestation verify <file> --repo sapn95/tokendealer` checks.
+Authenticode once the repository variable `SIGNPATH_ORGANIZATION_ID` is set;
+releases before that are unsigned. `Get-AuthenticodeSignature tokendealer.exe`
+shows whether a copy is signed. The archives for macOS and Linux are not
+signed this way. Every archive has a checksum in `SHA256SUMS` and a build
+provenance attestation, which
+`gh attestation verify <file> --repo sapn95/tokendealer` checks.
 
 ## Team roles
 

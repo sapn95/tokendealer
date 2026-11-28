@@ -3,23 +3,87 @@
 //! Each adapter declares a struct with the few members it uses. Every other
 //! member, the prompt first of all, is skipped by the parser unread.
 
-use serde::Deserialize;
 use std::fmt;
 
-use serde::de::{DeserializeOwned, Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde::Deserialize;
+use serde::de::{DeserializeOwned, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::clients::Tool;
 use crate::error::{Error, Result};
 
-/// One member of a hook payload: text, or any other value, which is read
-/// past and not kept.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Member {
-    /// A JSON string.
-    Text(String),
-    /// Anything else.
-    Other(IgnoredAny),
+/// The `visit_*` methods of a visitor that reads every kind of value but text
+/// and an object past, keeping none of it. JSON has no others.
+macro_rules! read_past {
+    () => {
+        fn visit_bool<E>(self, _: bool) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_i64<E>(self, _: i64) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_u64<E>(self, _: u64) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_f64<E>(self, _: f64) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E>(self) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_seq<A>(self, seq: A) -> std::result::Result<Self::Value, A::Error>
+        where
+            A: SeqAccess<'de>,
+        {
+            IgnoredAny.visit_seq(seq).map(|_| None)
+        }
+    };
+}
+
+/// A visitor that keeps text and reads every other kind of value past, with
+/// nothing buffered. A derived `untagged` enum cannot do this: it reads the
+/// whole value into memory to pick a variant, which for an object means
+/// unrelated members, such as the contents of a file, become values first.
+struct TextOrIgnored;
+
+impl<'de> Visitor<'de> for TextOrIgnored {
+    type Value = Option<String>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("any value")
+    }
+
+    /// Text is kept, unless it is empty: that names neither a session nor a
+    /// directory nor a command.
+    fn visit_str<E>(self, text: &str) -> std::result::Result<Self::Value, E> {
+        Ok((!text.is_empty()).then(|| text.to_string()))
+    }
+
+    read_past!();
+
+    fn visit_map<A>(self, map: A) -> std::result::Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        IgnoredAny.visit_map(map).map(|_| None)
+    }
+}
+
+/// One member of a hook payload that may be text: text, or any other value,
+/// which is read past and not kept.
+struct Text(Option<String>);
+
+impl<'de> Deserialize<'de> for Text {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(TextOrIgnored).map(Self)
+    }
 }
 
 /// Read a payload member that should be text, for `deserialize_with`. A
@@ -32,10 +96,7 @@ pub(super) fn text_or_absent<'de, D>(
 where
     D: Deserializer<'de>,
 {
-    Ok(match Member::deserialize(deserializer)? {
-        Member::Text(text) if !text.is_empty() => Some(text),
-        Member::Text(_) | Member::Other(_) => None,
-    })
+    deserializer.deserialize_any(TextOrIgnored)
 }
 
 /// Read a hook payload, which must be a JSON object, into `T`. `unreadable`
@@ -55,66 +116,54 @@ pub(super) fn read_object<T: DeserializeOwned>(
     serde_json::from_str(payload).map_err(|_| error())
 }
 
-/// The `command` member of a tool input, which is all tokendealer asks of
-/// it. It is read from an object only: a JSON array holding a text would
-/// otherwise be read as the struct's members one by one, and a tool input
-/// that is no object would then have a command.
-struct ToolInput {
-    /// The command line, when the tool takes one as text.
-    command: Option<String>,
-}
+/// The member of a tool input that holds a command line.
+const COMMAND: &str = "command";
 
-impl<'de> Deserialize<'de> for ToolInput {
-    /// Ask for a map, which is also what refuses every other kind of value.
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        deserializer.deserialize_map(InputVisitor)
-    }
+/// Reads a tool input and keeps its `command` when that is text. Only an
+/// object is looked into, and only for `command`: every other member is read
+/// past with [`IgnoredAny`] and never becomes a value. Any other kind of
+/// value, an array holding a text included, has no command.
+///
+/// With `json_text` a string is read as the JSON text of an object, which is
+/// how Copilot documents its tool arguments; text that goes on after the
+/// object is not what the client would run, and has no command.
+struct InputVisitor {
+    /// Whether a string holds the JSON of the tool input.
+    json_text: bool,
 }
-
-/// Reads the members of a tool input and keeps `command`.
-struct InputVisitor;
 
 impl<'de> Visitor<'de> for InputVisitor {
-    type Value = ToolInput;
+    type Value = Option<String>;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a tool input object")
+        f.write_str("a tool input")
     }
 
-    fn visit_map<A>(self, mut map: A) -> std::result::Result<ToolInput, A::Error>
+    fn visit_str<E>(self, text: &str) -> std::result::Result<Self::Value, E> {
+        if !self.json_text {
+            return Ok(None);
+        }
+        let mut inner = serde_json::Deserializer::from_str(text);
+        let command = command_or_absent(&mut inner).ok().flatten();
+        Ok(command.filter(|_| inner.end().is_ok()))
+    }
+
+    read_past!();
+
+    fn visit_map<A>(self, mut map: A) -> std::result::Result<Self::Value, A::Error>
     where
         A: MapAccess<'de>,
     {
         let mut command = None;
         while let Some(key) = map.next_key::<String>()? {
             if key == COMMAND {
-                command = match map.next_value::<Member>()? {
-                    Member::Text(text) if !text.is_empty() => Some(text),
-                    Member::Text(_) | Member::Other(_) => None,
-                };
+                command = map.next_value::<Text>()?.0;
             } else {
                 map.next_value::<IgnoredAny>()?;
             }
         }
-        Ok(ToolInput { command })
+        Ok(command)
     }
-}
-
-/// The member of a tool input that holds a command line.
-const COMMAND: &str = "command";
-
-/// A tool input as a payload carries it: an object, or anything else.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Input {
-    /// An object; its `command` is looked at, every other member is read
-    /// past.
-    Object(ToolInput),
-    /// Anything else.
-    Other(IgnoredAny),
 }
 
 /// Read the tool input of a payload for `deserialize_with`, and keep only
@@ -126,10 +175,21 @@ pub(super) fn command_or_absent<'de, D>(
 where
     D: Deserializer<'de>,
 {
-    Ok(match Input::deserialize(deserializer)? {
-        Input::Object(input) => input.command,
-        Input::Other(_) => None,
-    })
+    deserializer.deserialize_any(InputVisitor { json_text: false })
+}
+
+/// [`command_or_absent`] for a tool input that may also be given as text: a
+/// string that holds the JSON of the input, as Copilot documents its
+/// `toolArgs`. An object is read the same way, in case a version sends one.
+/// Anything else, and text that is no JSON object or goes on after it, gives
+/// none.
+pub(super) fn command_in_json_or_object<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserializer.deserialize_any(InputVisitor { json_text: true })
 }
 
 /// The tool of an event from what a payload says of it: `None` when it says
@@ -140,3 +200,6 @@ pub(super) fn tool_of(name: Option<String>, command: Option<String>) -> Option<T
         command,
     })
 }
+
+#[cfg(test)]
+mod tests;

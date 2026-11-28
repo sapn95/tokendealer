@@ -205,10 +205,19 @@ fn program_check(world: &World, kind: ClientKind) -> Check {
 /// `exe` today. The plan is the judge: it is made from the file as it is, so
 /// a plan that would change nothing means the file is in place.
 fn hook_checks(world: &World, kind: ClientKind, exe: &Path) -> Vec<Check> {
+    let foreign = install::foreign_commands(world, kind).unwrap_or_default();
+    let notes = foreign.iter().map(|path| {
+        Check::note(format!(
+            "{kind}: {} is a /{} command of another author, so tokendealer's is not there",
+            path.display(),
+            install::COMMAND_NAME
+        ))
+    });
     match install::plans(world, kind, exe, false) {
         Ok(plans) => plans
             .iter()
             .map(|plan| hook_check(world, kind, plan))
+            .chain(notes)
             .collect(),
         Err(error) => vec![Check::failed(format!(
             "{kind}: its hook files cannot be looked at: {error}"
@@ -220,6 +229,10 @@ fn hook_checks(world: &World, kind: ClientKind, exe: &Path) -> Vec<Check> {
 fn hook_check(world: &World, kind: ClientKind, plan: &FilePlan) -> Check {
     let path = plan.path.display();
     if plan.before.as_deref() == Some(plan.content.as_str()) {
+        if plan.what == install::COMMAND_PURPOSE {
+            let name = install::COMMAND_NAME;
+            return Check::passed(format!("{kind}: the /{name} command is in place in {path}"));
+        }
         return Check::passed(format!("{kind}: hooks are in place in {path}"));
     }
     let state = match plan.before {

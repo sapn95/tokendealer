@@ -71,7 +71,9 @@ tokendealer install claude-code --apply   # write it
 
 The clients are `claude-code`, `kiro` and `copilot`. Kiro and Copilot each get
 a file of their own, `hooks/tokendealer.json` in the client's directory.
-Claude Code gets two hook entries and a status line in its `settings.json`. A
+Claude Code gets two hook entries and a status line in its `settings.json`.
+Every client also gets the chat command `/td` in `skills/td/SKILL.md`; see
+[In a chat: /td](#in-a-chat-td). A
 file that is there is backed up next to itself first. Entries that are not
 tokendealer's stay as they were, and a status line command that was there
 before keeps running in front of tokendealer's while it answers within about a
@@ -183,7 +185,10 @@ The last two lines are about one session. Inside a Claude Code chat
 typed after `!`, pins the chat it is typed in. An empty id is refused. The
 second takes back the pin of a session, which is the pin the assistant sets
 after it has asked. Only the pin goes; what else tokendealer remembers about
-the session stays.
+the session stays. In a chat, `--this-session` can take the place of
+`--session <id>`: it reads the id from the session variable of the client
+named with `--client`, or without `--client` of the first client whose
+variable holds one. That is what `/td` runs, below.
 
 When nothing answers, `settings.unknown_profile` decides what a hook does:
 
@@ -202,6 +207,30 @@ When nothing answers, `settings.unknown_profile` decides what a hook does:
 session that has a profile and draws from a pot that profile may not use.
 Which pot a session draws from is told by the client's directory (`home`) and
 by the pot's `when_env`, and for Kiro by `when_env` alone.
+
+### In a chat: /td
+
+`install` writes a chat command for every client, `skills/td/SKILL.md` in the
+client's directory. Claude Code, Kiro and Copilot offer such a file as the
+slash command `/td`:
+
+- `/td` shows the pots of the chat's profile, best first.
+- `/td <profile>` pins the profile to the open chat.
+- `/td unset` takes the pin back.
+
+Only you can start it; the assistant is told not to. The command runs
+`tokendealer profile set <profile> --client <client> --this-session`, which
+reads the id of the chat from the client's session variable
+(`CLAUDE_CODE_SESSION_ID`, `KIRO_SESSION_ID`, `COPILOT_AGENT_SESSION_ID`), so
+nobody has to look it up. Outside a chat, or where the variable holds no
+usable id, `--this-session` is refused and nothing is pinned. Claude Code runs
+the command without asking; Kiro and Copilot ask once, as for any command.
+
+The file carries a line that marks it as tokendealer's. A `td` command of
+another author is not written over: `install` stops and says so, and
+`--remove` leaves that file alone. The command was tried on Claude Code
+2.1.332, `kiro-cli` 3.6.2 and Copilot CLI 1.0.117 on macOS. On Windows it is
+written for PowerShell in Kiro and Copilot and has not been run there.
 
 ## Pots and their order
 
@@ -453,7 +482,9 @@ tokendealer install claude-code --remove --apply
 
 For Claude Code this takes tokendealer's entries out of `settings.json` and
 gives the status line back to the command that had it. For Kiro and Copilot it
-deletes `hooks/tokendealer.json`. Every write that changes a `settings.json`
+deletes `hooks/tokendealer.json`. For every client it deletes the `/td`
+command and its folder `skills/td`, unless the file there is not
+tokendealer's. Every write that changes a `settings.json`
 leaves a backup of the old file next to it, named
 `settings.json.tokendealer-backup-<unix time>`, the removal included. A second
 backup within the same second gets `.1` behind that name, the next `.2`, so
@@ -484,7 +515,7 @@ configuration file and the state directory when you are done.
 | --- | --- |
 | `tokendealer status [--all\|--profile <name>] [--json]` | The pots, what is left, when it resets, and the order |
 | `tokendealer next [--profile <name>]` | The first usable pot in that order: the subscription to turn to |
-| `tokendealer profile [show\|set <name>\|unset]` | Which profile applies here and why, pin one, or take a pin back |
+| `tokendealer profile [show\|set <name>\|unset]` | Which profile applies here and why, pin one, or take a pin back; `--this-session` pins the chat the command runs in |
 | `tokendealer run [options] [-- <task>]` | Hand a task to the best pot that can take one and print its answer |
 | `tokendealer refresh [<pot>...]` | Ask the clients themselves how much is used |
 | `tokendealer install <client> [--apply] [--remove]` | Show the hook files a client needs, write or remove them |

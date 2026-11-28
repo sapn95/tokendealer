@@ -1058,6 +1058,11 @@ impl Client for Kiro {
         }
     }
 
+    /// See [`Client::client_dirs`].
+    fn client_dirs(&self, config: &Config, home: &Path) -> Vec<PathBuf> {
+        client_dirs(config, home)
+    }
+
     /// One [`HOOK_FILE`] in `hooks/` of each distinct directory of the
     /// configured Kiro pots, or of the default directory when there is none,
     /// with a `SessionStart` and a `UserPromptSubmit` hook that run

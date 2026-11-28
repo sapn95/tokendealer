@@ -576,6 +576,96 @@ fn an_empty_session_id_is_refused_and_pins_nothing() {
 }
 
 #[test]
+fn this_session_pins_the_chat_the_command_runs_in() {
+    let bench = Bench::standard();
+    let pinned = bench
+        .call(&["profile", "set", "private", "--this-session"])
+        .env("CLAUDE_CODE_SESSION_ID", SESSION)
+        .run();
+    assert_eq!(pinned.code, 0, "{pinned:?}");
+    assert_eq!(
+        pinned.out,
+        format!("pinned private to the claude-code session {SESSION}\n")
+    );
+    // With --client only that client's variable counts, so a Copilot chat
+    // started from a Claude Code shell pins the Copilot session.
+    let copilot = bench
+        .call(&[
+            "profile",
+            "set",
+            "private",
+            "--client",
+            "copilot",
+            "--this-session",
+        ])
+        .env("CLAUDE_CODE_SESSION_ID", SESSION)
+        .env("COPILOT_AGENT_SESSION_ID", "example-copilot-session")
+        .run();
+    assert_eq!(
+        copilot.out,
+        "pinned private to the copilot session example-copilot-session\n"
+    );
+    // A variable that holds no usable id is passed over for the next client.
+    let kiro = bench
+        .call(&["profile", "set", "private", "--this-session"])
+        .env("CLAUDE_CODE_SESSION_ID", " ")
+        .env("KIRO_SESSION_ID", "sess_example")
+        .run();
+    assert_eq!(
+        kiro.out,
+        "pinned private to the kiro session sess_example\n"
+    );
+    let unpinned = bench
+        .call(&["profile", "unset", "--client", "copilot", "--this-session"])
+        .env("COPILOT_AGENT_SESSION_ID", "example-copilot-session")
+        .run();
+    assert_eq!(
+        unpinned.out,
+        "removed the pin of the copilot session example-copilot-session\n"
+    );
+}
+
+#[test]
+fn this_session_outside_a_chat_is_refused_and_pins_nothing() {
+    let bench = Bench::standard();
+    let outside = bench
+        .call(&["profile", "set", "private", "--this-session"])
+        .run();
+    assert_eq!(outside.code, 2, "{outside:?}");
+    assert!(
+        outside.err.contains("--this-session found no session here"),
+        "{outside:?}"
+    );
+    let blank = bench
+        .call(&[
+            "profile",
+            "set",
+            "private",
+            "--client",
+            "kiro",
+            "--this-session",
+        ])
+        .env("KIRO_SESSION_ID", " ")
+        .run();
+    assert_eq!(blank.code, 2, "{blank:?}");
+    assert!(
+        blank.err.contains("`KIRO_SESSION_ID` holds no session id"),
+        "{blank:?}"
+    );
+    let client_alone = bench
+        .call(&["profile", "set", "private", "--client", "kiro"])
+        .run();
+    assert_eq!(client_alone.code, 2, "{client_alone:?}");
+    assert!(
+        client_alone
+            .err
+            .contains("--client kiro needs --session <id> or --this-session"),
+        "{client_alone:?}"
+    );
+    assert_eq!(files_below(&bench.state()), Vec::<PathBuf>::new());
+}
+
+#[test]
 fn a_pin_answers_where_no_rule_does() {
     let bench = Bench::standard();
     let cwd = bench.dir("elsewhere");

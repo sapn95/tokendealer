@@ -253,7 +253,7 @@ fn the_report_says_what_was_found_in_lines() {
     assert!(text.contains("  claude-code: its program is not on PATH\n"));
     assert!(text.contains("  copilot: copilot at "));
     assert!(text.contains("(version unknown)"));
-    assert!(!text.contains("~/.copilot:"));
+    assert!(text.contains("    ~/.copilot: not created yet; default; no hooks yet\n"));
     assert!(text.contains("    ~/.copilot-work: no hooks yet; signed in as example-work-login\n"));
 }
 
@@ -415,4 +415,61 @@ mod stub {
         assert!(stub.homes[1].hooks);
         assert_eq!(stub.homes[1].accounts, ["stub-user"]);
     }
+}
+
+#[test]
+fn the_default_directory_of_an_installed_client_is_listed_beside_a_sibling() {
+    let fake = Fake::new();
+    fake.installed("claude");
+    fake.file(".claude-work/settings.json", "{}");
+    let found = fake.machine(discover);
+    let homes = &finding(&found, ClientKind::ClaudeCode).homes;
+    let dirs: Vec<&Path> = homes.iter().map(|home| home.dir.as_path()).collect();
+    assert_eq!(
+        dirs,
+        [
+            fake.home().join(".claude").as_path(),
+            fake.home().join(".claude-work").as_path()
+        ]
+    );
+    assert!(homes[0].is_default && !homes[0].exists);
+    assert!(!homes[1].is_default && homes[1].exists);
+}
+
+#[test]
+fn a_status_line_of_ours_is_no_installed_hook() {
+    let fake = Fake::new();
+    fake.file(
+        ".claude/settings.json",
+        r#"{"statusLine":{"type":"command","command":"tokendealer statusline"}}"#,
+    );
+    let found = fake.machine(discover);
+    let homes = &finding(&found, ClientKind::ClaudeCode).homes;
+    assert!(!homes[0].hooks);
+    fake.file(
+        ".claude/settings.json",
+        r#"{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"tokendealer hook claude-code prompt"}]}]}}"#,
+    );
+    let found = fake.machine(discover);
+    assert!(finding(&found, ClientKind::ClaudeCode).homes[0].hooks);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_file_that_is_a_pipe_is_skipped_without_waiting_for_a_writer() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let fake = Fake::new();
+    let dir = fake.make(".claude");
+    let pipe = dir.join("settings.json");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let adapter = crate::clients::client(ClientKind::ClaudeCode);
+        let _ = sender.send(adapter.hooks_installed(&dir));
+    });
+    // A hang is a failure that names itself, not a test run that never ends.
+    let answer = receiver.recv_timeout(Duration::from_secs(10));
+    assert_eq!(answer, Ok(false));
 }

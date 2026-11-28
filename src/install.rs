@@ -19,7 +19,7 @@ pub use apply::{Outcome, apply, apply_private};
 pub use b64::{b64_decode, b64_encode};
 pub use diff::diff;
 pub use files::{create_private_dirs, read_text, write_new_private};
-pub use hook::{hook_command, is_ours};
+pub use hook::{hook_command, is_hook, is_ours};
 pub use plan::{
     COMMAND_MARKER, COMMAND_NAME, COMMAND_PURPOSE, command_plan, foreign_commands, plans,
 };

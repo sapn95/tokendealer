@@ -40,14 +40,27 @@ fn is_event_name(text: &str) -> bool {
 /// quotes of any [`Shell`] or PowerShell's call operator `&`) and its first
 /// argument is `hook` or `statusline`.
 pub fn is_ours(command: &str) -> bool {
-    let Some((program, arguments)) = split_program(command) else {
-        return false;
-    };
+    first_argument_of_ours(command).is_some_and(|word| matches!(word, "hook" | "statusline"))
+}
+
+/// Whether a command found in a file is a hook of ours, which is
+/// [`is_ours`] without the status line: a status line is not called by a
+/// client's events, so it does not show that any hook is installed.
+pub fn is_hook(command: &str) -> bool {
+    first_argument_of_ours(command) == Some("hook")
+}
+
+/// The first argument of a command whose program is `tokendealer`, as
+/// [`is_ours`] reads it; `None` for any other program or no argument.
+fn first_argument_of_ours(command: &str) -> Option<&str> {
+    let (program, arguments) = split_program(command)?;
     // Both separators count on every system: the file may come from another one.
     let name = program.rsplit(['/', '\\']).next().unwrap_or(&program);
     let name = name.strip_suffix(".exe").unwrap_or(name);
-    let first_argument = arguments.split_whitespace().next();
-    name == "tokendealer" && matches!(first_argument, Some("hook" | "statusline"))
+    if name != "tokendealer" {
+        return None;
+    }
+    arguments.split_whitespace().next()
 }
 
 /// Split a command line into its program, as the shell would read it, and the

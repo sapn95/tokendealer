@@ -98,21 +98,28 @@ fn sibling_dirs(home: &Path, siblings: &Siblings) -> Vec<PathBuf> {
     dirs
 }
 
-/// Whether one of the hook files of `adapter` in `dir` holds a command of
-/// ours. A file that cannot be read, or is not JSON, holds none.
+/// Whether one of the hook files of `adapter` in `dir` holds a hook command
+/// of ours; a status line of ours does not count. A file that cannot be read,
+/// is not JSON or is not a regular file holds none. The type is checked
+/// before the file is opened, because opening a pipe waits for a writer and
+/// discovery would never end.
 pub(super) fn hooks_installed(adapter: &(impl Client + ?Sized), dir: &Path) -> bool {
     adapter.hook_files(dir).iter().any(|file| {
+        if !fs::metadata(file).is_ok_and(|meta| meta.is_file()) {
+            return false;
+        }
         let text = install::read_text(file).ok().flatten();
         let json = text.and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
         json.is_some_and(|value| has_our_command(&value))
     })
 }
 
-/// Whether a JSON value holds, at any depth, a text that is a command of ours.
+/// Whether a JSON value holds, at any depth, a text that is a hook command of
+/// ours.
 fn has_our_command(value: &serde_json::Value) -> bool {
     use serde_json::Value;
     match value {
-        Value::String(text) => install::is_ours(text),
+        Value::String(text) => install::is_hook(text),
         Value::Array(items) => items.iter().any(has_our_command),
         Value::Object(members) => members.values().any(has_our_command),
         _ => false,

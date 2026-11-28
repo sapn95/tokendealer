@@ -106,14 +106,13 @@ fn client_finding(machine: &Machine, kind: ClientKind) -> ClientFinding {
         .into_iter()
         .map(|dir| home_finding(machine, kind, dir, &default, true))
         .collect();
-    if homes.is_empty() && program.is_some() {
-        homes.push(home_finding(
-            machine,
-            kind,
-            default.clone(),
-            &default,
-            false,
-        ));
+    // A client that is installed has its default directory, even when only a
+    // sibling of it exists so far.
+    if program.is_some() && !homes.iter().any(|home| home.dir == default) {
+        homes.insert(
+            0,
+            home_finding(machine, kind, default.clone(), &default, false),
+        );
     }
     ClientFinding {
         kind,

@@ -1,4 +1,4 @@
-# 0002 — No daemon, no port, no network
+# 0002: No daemon, no port, no network
 
 **Status:** accepted, 2026-11-28.
 
@@ -29,7 +29,8 @@ that at the same moment the later one stands. It only remembers how far the
 logs were read and what was found, so what was lost is read again.
 
 Opening the state directory touches nothing, and the first write creates it.
-`status`, `next` and a hook that has nothing to remember leave none behind,
+`status` and `next` create it only to keep a reading or a scan cache. A
+hook that has nothing to remember leaves none behind,
 and a hook can decide in a home directory that takes no write. `doctor` is the
 one command that makes the directory without storing anything: it tests
 whether the directory takes a write, removes the test file again and leaves

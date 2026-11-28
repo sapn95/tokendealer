@@ -1,4 +1,4 @@
-# 0003 — Hooks fail open, the hand-over fails closed
+# 0003: Hooks fail open, the hand-over fails closed
 
 **Status:** accepted, 2026-11-28.
 

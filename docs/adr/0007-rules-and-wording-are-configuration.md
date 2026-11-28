@@ -1,4 +1,4 @@
-# 0007 — Rules and wording are configuration
+# 0007: Rules and wording are configuration
 
 **Status:** accepted, 2026-11-28.
 

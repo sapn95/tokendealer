@@ -162,7 +162,7 @@ pub const DEFAULT_ENV_CLEAR: [&str; 9] = [
 
 /// Said to the assistant when a session has no profile and `unknown_profile`
 /// is `ask`. `{profiles}` and `{command}` are filled in.
-pub const TEXT_ASK: &str = "No profile is set for this session. Before anything else, ask the user which one applies: {profiles}. Then record the answer by running: {command}";
+pub const TEXT_ASK: &str = "No profile is set for this session. If the user can answer you here, ask before anything else which one applies: {profiles}. Then record the answer by running `{command}`. If nobody can answer, as in a run started with claude -p, choose no profile and do not run that command: do the task and end your reply with one line saying that no profile is set for this session.";
 
 /// The reason given when a prompt or a tool call is refused for want of a
 /// profile. `{cwd}`, `{profiles}` and `{command}` are filled in.
@@ -196,8 +196,8 @@ pub const TEXT_ACCESS_READ: &str = "read-only. Do not change files and do not ru
 
 /// What a writing task is told about its access. It holds for every client:
 /// each lets such a task create and edit files and run no command. Deleting
-/// is named because Kiro's permission to write covers it, so there the text
-/// is all that keeps a writing task from deleting a file.
+/// is named as well: on every client a deletion needs a command, which a
+/// writing task may not run. That a `write` task cannot delete was not tried.
 pub const TEXT_ACCESS_WRITE: &str =
     "you may create and edit files here. Do not delete files and do not run commands.";
 
@@ -470,7 +470,7 @@ pub struct Pot {
     /// MCP tools a handed-over task may use without asking in `read` and
     /// `write` mode, in Kiro's spelling `@server/tool`; Kiro pots only.
     /// tokendealer cannot tell what a tool does, so only tools that read
-    /// belong here, such as `@atlassian/jira_get_issue`.
+    /// belong here, such as `@example-tracker/get_issue`.
     #[serde(default)]
     pub read_tools: Vec<String>,
     /// Whether tasks may be handed to this pot at all.
@@ -2046,8 +2046,8 @@ profiles = ["private"]
                  read_tools = [{tools}]\n"
             )
         };
-        let ok = Config::parse(&pot("kiro", "\"@atlassian/jira_get_issue\"")).unwrap();
-        assert_eq!(ok.pots[0].read_tools, ["@atlassian/jira_get_issue"]);
+        let ok = Config::parse(&pot("kiro", "\"@example-tracker/get_issue\"")).unwrap();
+        assert_eq!(ok.pots[0].read_tools, ["@example-tracker/get_issue"]);
         let bad_entries = [
             "\"@atlassian\"",
             "\"@atlassian/*\"",
@@ -2067,7 +2067,7 @@ profiles = ["private"]
             assert!(error.contains("read_tools has"), "{bad}: {error}");
         }
         let with_args = |args: &str| {
-            pot("kiro", "\"@atlassian/jira_get_issue\"")
+            pot("kiro", "\"@example-tracker/get_issue\"")
                 .replace("read_tools", &format!("args = [{args}]\nread_tools"))
         };
         for flag in [
@@ -2080,7 +2080,7 @@ profiles = ["private"]
             assert!(error.contains("args has"), "{flag}: {error}");
         }
         assert!(Config::parse(&with_args("\"--agent\", \"example\"")).is_ok());
-        let error = Config::parse(&pot("copilot", "\"@atlassian/jira_get_issue\""))
+        let error = Config::parse(&pot("copilot", "\"@example-tracker/get_issue\""))
             .unwrap_err()
             .to_string();
         assert!(error.contains("only a kiro pot takes it"), "{error}");

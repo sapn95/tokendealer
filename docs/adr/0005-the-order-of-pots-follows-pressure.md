@@ -1,4 +1,4 @@
-# 0005 — The order of pots follows pressure
+# 0005: The order of pots follows pressure
 
 **Status:** accepted, 2026-11-28.
 

@@ -1,4 +1,4 @@
-# 0004 — A rule beats a pin
+# 0004: A rule beats a pin
 
 **Status:** accepted, 2026-11-28.
 

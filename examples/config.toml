@@ -69,7 +69,7 @@ run_metered = false
 # it. The defaults, each below a line on when it is said:
 # [settings.texts]
 # To the assistant, when no profile is set and unknown_profile is "ask".
-# ask = "No profile is set for this session. Before anything else, ask the user which one applies: {profiles}. Then record the answer by running: {command}"
+# ask = "No profile is set for this session. If the user can answer you here, ask before anything else which one applies: {profiles}. Then record the answer by running `{command}`. If nobody can answer, as in a run started with claude -p, choose no profile and do not run that command: do the task and end your reply with one line saying that no profile is set for this session."
 # As the reason, when a prompt or a tool call is refused for want of a profile.
 # block = "no profile is set for {cwd}, so this is refused. Choose one of {profiles} in a terminal: {command}"
 # On a prompt, when unknown_profile is "block" and the client cannot refuse a

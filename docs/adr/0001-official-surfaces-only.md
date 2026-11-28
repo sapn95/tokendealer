@@ -1,4 +1,4 @@
-# 0001 — Official surfaces only
+# 0001: Official surfaces only
 
 **Status:** accepted, 2026-11-28.
 

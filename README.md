@@ -58,7 +58,8 @@ read it back:
 tokendealer config check
 ```
 
-It prints the profiles and pots it understood. The file is read strictly, so a
+It reads the file at `tokendealer config path`, not standard input, and prints
+the profiles and pots it understood. The file is read strictly, so a
 key it does not know is an error and a misspelt rule cannot go unnoticed.
 
 Wire up a client. Without `--apply` nothing is written: the command shows each
@@ -70,7 +71,9 @@ tokendealer install claude-code --apply   # write it
 ```
 
 The clients are `claude-code`, `kiro` and `copilot`. Kiro and Copilot each get
-a file of their own, `hooks/tokendealer.json` in the client's directory.
+a file of their own, `hooks/tokendealer.json`, in each directory a pot of that
+client names with `home`, or in the client's default directory (`~/.kiro`,
+`~/.copilot`) when no pot names one.
 Claude Code gets two hook entries and a status line in its `settings.json`.
 Every client also gets the chat command `/td` in `skills/td/SKILL.md`; see
 [In a chat: /td](#in-a-chat-td). A
@@ -98,9 +101,10 @@ tokendealer doctor      # configuration, clients and hook files, one line each
 ```
 
 Claude Code also shows a status line such as
-`work | claude-work 5h 66% 7d 39% left | next kiro-work 98%, copilot-work`:
-the profile, the pot the session draws from with what its windows have left,
-and the next two usable pots other than that one, best first. When the
+`private | claude-private 5h 66% 7d 39% left | next kiro-private 98%`: the
+profile, the pot the session draws from with what its windows have left,
+and up to two usable pots other than that one, best first, as in
+`next kiro-work 98%, copilot-work`. When the
 session's own pot is the best, the last part is left out. A pot whose limit is
 not known is named without a share, and the second pot is left out before the
 line would be cut at 80 characters. The line starts with `!!` when the
@@ -201,9 +205,14 @@ variable holds one. That is what `/td` runs, below.
 
 When nothing answers, `settings.unknown_profile` decides what a hook does:
 
-- `ask`, the default. On the next prompt the assistant is told to ask you
-  which profile applies and to record the answer, with the command that pins
-  it to the session.
+- `ask`, the default. On every prompt until a profile is pinned, the
+  assistant is told to ask you which profile applies and to record the
+  answer with the command that pins it to the session. A run without a chat,
+  such as `claude -p` or `copilot -p`, has nobody to ask: the assistant is
+  told to choose no profile, do the task and say so at the end. For scripted
+  runs, give the directory a `paths` rule or pin it with
+  `tokendealer profile set <name> --dir <dir>`, or use `block` if such a run
+  must not start at all.
 - `block`. The prompt is refused until you pin a profile. Kiro and Copilot
   cannot refuse a prompt. There it goes through with a notice that every tool
   call is refused until you pin a profile in a terminal, and the tool calls
@@ -240,6 +249,13 @@ another author is not written over: `install` stops and says so, and
 `--remove` leaves that file alone. The command was tried on Claude Code
 2.1.332, `kiro-cli` 3.6.2 and Copilot CLI 1.0.117 on macOS. On Windows it is
 written for PowerShell in Kiro and Copilot and has not been run there.
+
+With `unknown_profile = "block"`, `/td` cannot pin a profile while none is
+set, because the command it runs is refused like any other. Pin the directory
+in a terminal instead, with the command the refusal names. The file names the
+profiles as they were at install time: run `install <client> --apply` again
+after you add or rename one, and `doctor` says when a `/td` file is out of
+date.
 
 ## Pots and their order
 
@@ -361,7 +377,7 @@ A Kiro pot can name MCP tools that a task may use without asking in `read` and
 `write` mode, one tool per entry, written `@server/tool`:
 
 ```toml
-read_tools = ["@atlassian/jira_get_issue", "@atlassian/jira_search"]
+read_tools = ["@example-tracker/get_issue", "@example-tracker/search"]
 ```
 
 tokendealer cannot tell what a tool does, so list only tools that read. An
@@ -441,7 +457,8 @@ offer all of them. Claude Code lists nothing, so its aliases from
 Copilot's lists are stored, and `run --model` then refuses a name the stored
 list does not have, so a typo fails before anything starts. A stored list
 only changes when `tokendealer models` runs again, so a model the client
-added since is refused until then. `--model` needs `--pot`, because a model
+added since is refused until then. Before `models` has run for a pot, a name
+is passed on without that check. `--model` needs `--pot`, because a model
 name means something to one client only, and it is refused for a pot whose
 `args` already pick a model and for a name that starts with `-`. The default
 brief points at `tokendealer models` when a task can go elsewhere.
@@ -557,15 +574,24 @@ as `100.0`, and an integer beyond 64 bits as a float. A `hooks` object or a
 status line that had no command.
 
 `install` does not touch the configuration file or the state directory
-(`~/.local/state/tokendealer`, on Windows `%LOCALAPPDATA%\tokendealer`). The
+(`~/.local/state/tokendealer`, on Windows `%LOCALAPPDATA%\tokendealer`; it
+moves with `XDG_STATE_HOME` or with `TOKENDEALER_STATE`). The
 state directory holds readings, pins and session records. The first write
 creates it. `doctor` creates it as well, because it tests whether the
 directory takes a write, and a directory made for that test stays behind
 empty. A session record that was not touched for seven days is removed by the
 next session start of the same client, the pin of that session with it, and so
 are temporary files older than an hour that a killed writer left in that
-directory. Copilot has no session-start hook, so its records stay. Delete the
-configuration file and the state directory when you are done.
+directory. Copilot has no session-start hook, so its records stay.
+
+To take tokendealer out completely, first run
+`tokendealer install <client> --remove --apply` for every client, while the
+configuration is still in place: it says which client directories hold
+tokendealer's files. Then delete the configuration file and the state
+directory, and remove the program: `cargo uninstall tokendealer`, or delete
+`~/.local/bin/tokendealer` after `make install`. The
+`settings.json.tokendealer-backup-*` files stay next to `settings.json` until
+you delete them.
 
 ## The commands
 
@@ -583,10 +609,11 @@ configuration file and the state directory when you are done.
 | `tokendealer hook <client> [<event>]` | Started by a client's hook |
 | `tokendealer statusline` | Started by Claude Code for its status line |
 
-Exit codes tell a refusal from a broken installation: 1 a file could not be
-read or written, 2 the command line cannot be used as given, 3 a rule refused
-the request, 4 the configuration is missing or invalid, 5 a client is missing
-or failed.
+Exit codes tell a refusal from a broken installation. `doctor` is the
+exception: without a usable configuration it says so in its report and exits
+with 1. Otherwise 1 means a file could not be read or written, 2 the command
+line cannot be used as given, 3 a rule refused the request, 4 the
+configuration is missing or invalid, 5 a client is missing or failed.
 
 ## Development
 

@@ -227,7 +227,7 @@ pub enum ConfigAction {
     Example,
     /// Write the example configuration where `config path` says, unless a file is there
     Init,
-    /// Read the configuration and say what it holds
+    /// Read the file at `config path` and say what it holds; standard input is not read
     Check,
 }
 
@@ -663,7 +663,7 @@ fn answer(command: Command, started: Instant) -> Result<Output> {
         } => in_world(|scene, world| {
             install_command(world, &scene.program.path, client, apply, remove)
         }),
-        Command::Doctor => in_world(|_, world| Ok(doctor_command(world))),
+        Command::Doctor => doctor_entry(),
     }
 }
 
@@ -708,6 +708,25 @@ fn run_command(world: &World, cwd: &Path, args: RunArgs) -> Result<Output> {
         model: args.model,
     };
     hand_over(world, &request, args.dry_run)
+}
+
+/// `tokendealer doctor` as the command line starts it: the full report with
+/// a configuration, and without one the short report of
+/// [`doctor::without_config`], exit code 1, so that the first command after
+/// an install still says what is there and what to do.
+fn doctor_entry() -> Result<Output> {
+    let scene = Scene::here()?;
+    match Config::load(&scene.dirs.config_file) {
+        Ok(_) => scene.in_world(|world| Ok(doctor_command(world))),
+        Err(error) => {
+            let checks = doctor::without_config(&error, scene.env, scene.clients);
+            Ok(Output {
+                stdout: doctor::render(&checks),
+                stderr: String::new(),
+                code: 1,
+            })
+        }
+    }
 }
 
 /// `tokendealer doctor`: the report, and exit code 1 when a check failed.
@@ -1166,7 +1185,7 @@ fn no_session_here(world: &World, client: Option<ClientKind>) -> String {
         .map(|name| format!("`{name}`"))
         .collect();
     format!(
-        "--this-session found no session here: {} holds no session id; \
+        "--this-session found no session here: none of {} holds a session id; \
          run it inside a chat, or name the session with --session",
         names.join(", ")
     )
@@ -1594,7 +1613,7 @@ fn file_in_the_way(dir: &Path) -> Option<&Path> {
 fn already_there(file: &Path) -> Error {
     Error::Config(format!(
         "{} is there already and is not written over; move it away first, or print the example \
-         with `config example`",
+         with `tokendealer config example`",
         file.display()
     ))
 }
@@ -1764,6 +1783,7 @@ fn setting_list(settings: &Settings) -> Vec<Setting> {
         long("template", &settings.template),
         long("texts.ask", &texts.ask),
         long("texts.block", &texts.block),
+        long("texts.block_notice", &texts.block_notice),
         long("texts.mismatch", &texts.mismatch),
         long("texts.unknown_pot", &texts.unknown_pot),
         long("texts.threshold", &texts.threshold),

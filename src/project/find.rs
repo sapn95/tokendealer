@@ -1,7 +1,7 @@
 //! Finding the project file of a directory, and deciding whether to trust it.
 
 use std::fmt;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use crate::git;
@@ -21,6 +21,10 @@ pub enum Untrusted {
     Owner,
     /// Group or others may write to it.
     Writable,
+    /// It cannot be opened.
+    Unreadable,
+    /// What it leads to is not a regular file.
+    NotRegular,
 }
 
 impl fmt::Display for Untrusted {
@@ -33,6 +37,8 @@ impl fmt::Display for Untrusted {
             Self::Writable => {
                 "group or others may write to it, so it is not read; run chmod go-w on it"
             }
+            Self::Unreadable => "it cannot be opened, so it is not read",
+            Self::NotRegular => "it is not a regular file, so it is not read",
         })
     }
 }
@@ -52,34 +58,42 @@ pub(super) fn nearest(dir: &Path, home: &Path) -> Option<PathBuf> {
         .find(|candidate| fs::metadata(candidate).is_ok_and(|meta| meta.is_file()))
 }
 
-/// Whether the project file `file` may be read. On Unix it has to belong to
-/// the owner of the home directory, which is how the repositories of
-/// [`crate::git`] are judged as well, and neither group nor others may write
-/// to it: the owner and the mode of the file it leads to count when it is a
-/// symbolic link. Elsewhere every file passes, as in [`crate::git`].
-pub(super) fn trust(file: &Path, home: &Path) -> Result<(), Untrusted> {
-    if !git::owned_like_home(file, home) {
+/// Open the project file `file` if it may be read, and hand back the handle
+/// to read it from. The file is opened once. Whether it is a regular file,
+/// whose it is and who may write to it are asked of that handle, and the
+/// caller reads from the same handle, so that a link swapped in after the
+/// check leads nowhere that was not checked. On Unix the file has to belong
+/// to the owner of the home directory, which is how the repositories of
+/// [`crate::git`] are judged as well ([`crate::git::open_owned_like_home`]),
+/// and neither group nor others may write to it: when the path is a symbolic
+/// link, it is the owner and the mode of the file it leads to that count.
+/// Elsewhere the owner and the mode of a file are not asked, as in
+/// [`crate::git`].
+pub(super) fn open_trusted(file: &Path, home: &Path) -> Result<File, Untrusted> {
+    let handle = File::open(file).map_err(|_| Untrusted::Unreadable)?;
+    let meta = handle.metadata().map_err(|_| Untrusted::Unreadable)?;
+    if !meta.is_file() {
+        return Err(Untrusted::NotRegular);
+    }
+    if !git::open_owned_like_home(&handle, home) {
         return Err(Untrusted::Owner);
     }
-    if writable_by_others(file) {
+    if writable_by_others(&meta) {
         return Err(Untrusted::Writable);
     }
-    Ok(())
+    Ok(handle)
 }
 
-/// Whether group or others may write to `file`. A file that cannot be looked
-/// at counts as writable.
+/// Whether group or others may write to the file that `meta` describes.
 #[cfg(unix)]
-fn writable_by_others(file: &Path) -> bool {
+fn writable_by_others(meta: &fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt;
     const GROUP_AND_OTHERS_WRITE: u32 = 0o022;
-    fs::metadata(file).map_or(true, |meta| {
-        meta.permissions().mode() & GROUP_AND_OTHERS_WRITE != 0
-    })
+    meta.permissions().mode() & GROUP_AND_OTHERS_WRITE != 0
 }
 
 /// Off Unix the mode of a file says nothing about who may write to it.
 #[cfg(not(unix))]
-fn writable_by_others(_file: &Path) -> bool {
+fn writable_by_others(_meta: &fs::Metadata) -> bool {
     false
 }

@@ -1,11 +1,12 @@
 //! Reading a project file: what it may say, and nothing else.
 
+use std::fs::File;
 use std::path::Path;
 
 use serde::Deserialize;
 
 use crate::clients::RunMode;
-use crate::config::{OnMismatch, UnknownProfile, in_file, read_bounded, shape_error};
+use crate::config::{OnMismatch, UnknownProfile, in_file, read_bounded_from, shape_error};
 use crate::error::Result;
 
 /// The whole project file. Every key it may have is here, and
@@ -42,10 +43,12 @@ pub(super) struct ProjectSettings {
     pub(super) max_mode: Option<RunMode>,
 }
 
-/// Read the project file at `file`: at most 1 MiB, UTF-8, and nothing but the
-/// keys of [`ProjectFile`]. An error names the file and, for a key or a value
-/// that is not allowed, the line; it never repeats what the file says.
-pub(super) fn read(file: &Path) -> Result<ProjectFile> {
-    let text = read_bounded(file)?;
+/// Read the project file `handle`, which is open on `file`: at most 1 MiB,
+/// UTF-8, and nothing but the keys of [`ProjectFile`]. It is read from the
+/// handle that was checked, never from the path again. An error names the file
+/// and, for a key or a value that is not allowed, the line; it never repeats
+/// what the file says.
+pub(super) fn read(handle: File, file: &Path) -> Result<ProjectFile> {
+    let text = read_bounded_from(handle, file)?;
     toml::from_str(&text).map_err(|error| in_file(file, shape_error(&text, &error)))
 }

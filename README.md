@@ -34,6 +34,7 @@ each archive was built, so you can check it before you run it:
 ```sh
 gh attestation verify tokendealer-v0.1.0-aarch64-apple-darwin.tar.gz -R sapn95/tokendealer
 tar xzf tokendealer-v0.1.0-aarch64-apple-darwin.tar.gz
+mkdir -p ~/.local/bin
 install -m 755 tokendealer-v0.1.0-aarch64-apple-darwin/tokendealer ~/.local/bin/
 ```
 

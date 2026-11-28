@@ -21,7 +21,7 @@ concurrency:
 jobs:
   version:
     name: tag matches Cargo.toml
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -81,9 +81,14 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           TAG: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          name="tokendealer-$TAG-$TARGET"
+          # A tag that was compared names the release; a run by hand names
+          # its commit, since a branch name may hold a slash.
+          if [ "$EVENT" = push ]; then label="$TAG"; else label="${SHA:0:12}"; fi
+          name="tokendealer-$label-$TARGET"
           mkdir "$name"
           cp LICENSE README.md "$name/"
           if [[ "$TARGET" == *windows* ]]; then
@@ -107,7 +112,9 @@ jobs:
   release:
     name: publish
     needs: build
-    if: github.ref_type == 'tag'
+    # Only a pushed tag publishes; a run started by hand never does, also on
+    # a tag.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

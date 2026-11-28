@@ -66,8 +66,9 @@ pub fn remotes(dir: &Path, home: &Path) -> Vec<String> {
 /// `[include]` or `[includeIf]` section in the config file it reads. The
 /// remotes of an included file are not read, so `doctor` says so.
 pub fn has_include(dir: &Path, home: &Path) -> bool {
-    roots(dir, home, Owner::of(home))
-        .filter_map(|root| config_text(&root))
+    let owner = Owner::of(home);
+    roots(dir, home, owner)
+        .filter_map(|root| config_text(&root, owner))
         .any(|config| includes(&config))
 }
 
@@ -108,7 +109,7 @@ pub enum OwnerSkip {
 /// a test can name an owner the files do not have.
 fn remotes_owned_by(dir: &Path, home: &Path, owner: Owner) -> Vec<String> {
     let unique: BTreeSet<String> = roots(dir, home, owner)
-        .filter_map(|root| config_text(&root))
+        .filter_map(|root| config_text(&root, owner))
         .flat_map(|config| remote_urls(&config))
         .filter_map(|url| normalize_remote(&url))
         .collect();

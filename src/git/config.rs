@@ -40,9 +40,10 @@ pub(super) fn remote_urls(config: &str) -> Vec<String> {
             continue;
         };
         // The value is read even when it is not wanted, because it may run on
-        // into the next lines.
+        // into the next lines. One that git rejects is skipped, and all its
+        // lines are used up with it.
         let value = value(raw, &mut lines);
-        if in_remote && name.eq_ignore_ascii_case("url") {
+        if let Some(value) = value.filter(|_| in_remote && name.eq_ignore_ascii_case("url")) {
             urls.push(value);
         }
     }
@@ -99,11 +100,18 @@ pub(super) fn key_and_raw_value(line: &str) -> Option<(&str, &str)> {
 /// of the value, and a backslash escapes the next character. A backslash at
 /// the end of a line continues the value on the next one, which is why the
 /// remaining `lines` are passed in.
-pub(super) fn value<'a>(raw: &'a str, lines: &mut impl Iterator<Item = &'a str>) -> String {
+///
+/// `None` for a value that git rejects: a backslash before a character that
+/// is no escape, a double quote that is not closed by the end of the value,
+/// and a continuation that finds no next line, as when the file was cut. The
+/// whole value is read in every case, so that the lines of a rejected value
+/// are not taken for keys.
+pub(super) fn value<'a>(raw: &'a str, lines: &mut impl Iterator<Item = &'a str>) -> Option<String> {
     let mut value = String::new();
     // The length up to the last character that is not a trailing blank.
     let mut kept = 0;
     let mut quoted = false;
+    let mut valid = true;
     let mut chars = raw.trim_start().chars();
     loop {
         match chars.next() {
@@ -113,12 +121,18 @@ pub(super) fn value<'a>(raw: &'a str, lines: &mut impl Iterator<Item = &'a str>)
             }
             Some('\\') => match chars.next() {
                 Some(escaped) => {
-                    value.push(unescaped(escaped));
+                    match unescaped(escaped) {
+                        Some(c) => value.push(c),
+                        None => valid = false,
+                    }
                     kept = value.len();
                 }
                 // A backslash at the end of a line continues the value.
                 None => {
-                    let Some(next) = lines.next() else { break };
+                    let Some(next) = lines.next() else {
+                        valid = false;
+                        break;
+                    };
                     chars = next.chars();
                 }
             },
@@ -133,16 +147,17 @@ pub(super) fn value<'a>(raw: &'a str, lines: &mut impl Iterator<Item = &'a str>)
         }
     }
     value.truncate(kept);
-    value
+    (valid && !quoted).then_some(value)
 }
 
-/// The character an escape stands for: `\n`, `\t` and `\b` as git defines
-/// them, and any other character for itself, which covers `\"` and `\\`.
-pub(super) fn unescaped(escaped: char) -> char {
+/// The character an escape stands for: `\n`, `\t` and `\b`, `\"` and `\\`, the
+/// five that git defines. `None` for any other, which git rejects.
+pub(super) fn unescaped(escaped: char) -> Option<char> {
     match escaped {
-        'n' => '\n',
-        't' => '\t',
-        'b' => '\u{8}',
-        other => other,
+        'n' => Some('\n'),
+        't' => Some('\t'),
+        'b' => Some('\u{8}'),
+        '"' | '\\' => Some(escaped),
+        _ => None,
     }
 }

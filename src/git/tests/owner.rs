@@ -63,6 +63,28 @@ fn a_repository_of_another_user_is_not_asked() {
 
 #[cfg(unix)]
 #[test]
+fn the_config_is_read_only_when_the_open_file_belongs_to_the_owner() {
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("repo");
+    repository(&root, config_with(&[("origin", ORIGIN)]));
+    let mine = fs::metadata(tmp.path()).unwrap().uid();
+    let me = Owner { uid: Uid::Of(mine) };
+    let other = Owner {
+        uid: Uid::Of(mine.wrapping_add(1)),
+    };
+    let unknown = Owner { uid: Uid::Unknown };
+    // The repository passed the check of its owner; what is read is asked
+    // again, because the entries may have been exchanged in between.
+    assert!(is_root(&root, me));
+    assert!(config_text(&root, me).is_some_and(|text| text.contains(ORIGIN)));
+    assert!(config_text(&root, Owner::anyone()).is_some());
+    assert_eq!(config_text(&root, other), None);
+    assert_eq!(config_text(&root, unknown), None);
+}
+
+#[cfg(unix)]
+#[test]
 fn without_an_owner_of_home_no_repository_is_asked() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("repo");

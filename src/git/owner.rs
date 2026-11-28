@@ -72,4 +72,23 @@ impl Owner {
     pub(super) fn owns(self, _path: &Path) -> bool {
         true
     }
+
+    /// Whether the file that `file` is open on belongs to this owner. Asked
+    /// of the open file, not of its path: the path may lead somewhere else
+    /// than when it was last asked.
+    #[cfg(unix)]
+    pub(super) fn owns_open(self, file: &fs::File) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        match self.uid {
+            Uid::Of(uid) => file.metadata().is_ok_and(|meta| meta.uid() == uid),
+            Uid::Unknown => false,
+            Uid::Anyone => true,
+        }
+    }
+
+    /// Always true: off Unix the owner of a file is not asked.
+    #[cfg(not(unix))]
+    pub(super) fn owns_open(self, _file: &std::fs::File) -> bool {
+        true
+    }
 }

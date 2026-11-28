@@ -32,6 +32,7 @@ pub(crate) mod fixtures;
 mod tests;
 
 pub use self::brief::brief;
+pub use self::handover::NOT_ON_PATH;
 pub use self::hook::handle;
 pub use self::pins::{pin_dir, pin_session, require_profile, unpin_dir, unpin_session};
 pub use self::readings::readings;

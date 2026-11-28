@@ -17,7 +17,7 @@ pub(super) const PROGRAM: &str = "tokendealer";
 /// What a text adds when this process is not the program `PATH` finds as
 /// `tokendealer`, and no other plain word names it: the command the text
 /// shows would not start, or would start another build.
-const NOT_ON_PATH: &str = " Note: tokendealer is not on PATH as a plain word here, so this command \
+pub const NOT_ON_PATH: &str = " Note: tokendealer is not on PATH as a plain word here, so this command \
     cannot start yet; put tokendealer on PATH, or link it there, first.";
 
 /// Step 5 of [`handle`](super::handle) for `on_mismatch = "handover"`.

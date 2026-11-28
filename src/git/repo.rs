@@ -88,10 +88,14 @@ pub(super) fn is_readable_file(path: &Path) -> bool {
 }
 
 /// The text of the config file that holds the remotes of the repository
-/// whose working tree starts at `root`, or `None` when it cannot be read.
-pub(super) fn config_text(root: &Path) -> Option<String> {
+/// whose working tree starts at `root`, or `None` when it cannot be read or
+/// does not belong to `owner`. [`is_root`] has checked the same file, but
+/// somebody who can rename entries of the working tree may have put another
+/// one in its place since, so the owner is asked again of the file that is
+/// open, and what is read is that very file.
+pub(super) fn config_text(root: &Path, owner: Owner) -> Option<String> {
     let git_dir = git_dir(root)?;
-    read_bounded(&common_dir(&git_dir).join("config"), CONFIG_LIMIT)
+    read_owned(&common_dir(&git_dir).join("config"), CONFIG_LIMIT, owner)
 }
 
 /// The directory git keeps its files in for the working tree at `root`:
@@ -123,18 +127,23 @@ pub(super) fn common_dir(git_dir: &Path) -> PathBuf {
 /// longer, the line the cut falls in is dropped: half a URL would be a
 /// different URL. Bytes that are not UTF-8 become replacement characters.
 pub(super) fn read_bounded(path: &Path, limit: u64) -> Option<String> {
+    read_owned(path, limit, Owner::anyone())
+}
+
+/// [`read_bounded`] of a file that has to belong to `owner`.
+pub(super) fn read_owned(path: &Path, limit: u64, owner: Owner) -> Option<String> {
     // A pipe or a device in place of the file could block a hook for good.
     if !fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let file = fs::File::open(path).ok()?;
+    if !owner.owns_open(&file) {
         return None;
     }
     let mut bytes = Vec::new();
     // One byte past the bound tells a file that fits from one that was cut.
     let wanted = limit.saturating_add(1);
-    let read = fs::File::open(path)
-        .ok()?
-        .take(wanted)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    let read = file.take(wanted).read_to_end(&mut bytes).ok()?;
     if u64::try_from(read).is_ok_and(|read| read > limit) {
         bytes.pop();
         let whole_lines = bytes

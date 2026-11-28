@@ -329,6 +329,23 @@ fn a_config_of_exactly_one_mebibyte_is_read_whole() {
 }
 
 #[test]
+fn a_value_continued_into_a_line_cut_by_the_bound_is_dropped_whole() {
+    let tmp = tempfile::tempdir().unwrap();
+    let limit = usize::try_from(CONFIG_LIMIT).unwrap();
+    let tail = "[remote \"origin\"]\n\turl = git@git.example.com:team/repo\\\n-private.git\n";
+    // The bound falls inside the second line, so the first one ends in a
+    // backslash and nothing follows it.
+    let kept = tail.find("-private").unwrap() + 2;
+    let config = format!("#{}\n{tail}", "x".repeat(limit - kept - 2));
+    assert_eq!(
+        config.get(..limit).map(|cut| cut.ends_with("-p")),
+        Some(true)
+    );
+    repository(tmp.path(), config);
+    assert_eq!(remotes(tmp.path(), tmp.path()), Vec::<String>::new());
+}
+
+#[test]
 fn a_line_cut_by_the_bound_is_dropped_rather_than_read_short() {
     let tmp = tempfile::tempdir().unwrap();
     let limit = usize::try_from(CONFIG_LIMIT).unwrap();

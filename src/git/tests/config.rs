@@ -163,6 +163,63 @@ fn an_escaped_character_in_a_value_stands_for_itself() {
 }
 
 #[test]
+fn the_escapes_git_defines_are_read() {
+    assert_eq!(urls_of_line("\turl = \"a\\tb\\nc\\bd\""), ["a\tb\nc\u{8}d"]);
+}
+
+#[test]
+fn a_backslash_before_another_character_makes_the_value_invalid() {
+    // Git rejects the line; read as `repo` it would be another repository.
+    assert_eq!(
+        urls_of_line("\turl = https://git.example.com/team/re\\po"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_rejected_value_does_not_hide_the_keys_after_it() {
+    let config =
+        format!("[remote \"origin\"]\n\turl = https://git.example.com/re\\po\n\turl = {ORIGIN}\n");
+    assert_eq!(remote_urls(&config), [ORIGIN]);
+}
+
+#[test]
+fn a_rejected_value_uses_up_the_lines_it_continues_on() {
+    // The second line is part of the invalid value, not a key of its own.
+    let config = format!(
+        "[remote \"origin\"]\n\turl = https://git.example.com/\\x\\\nurl = https://git.example.com/other\n\
+         \turl = {ORIGIN}\n"
+    );
+    assert_eq!(remote_urls(&config), [ORIGIN]);
+}
+
+#[test]
+fn a_quote_that_is_not_closed_makes_the_value_invalid() {
+    assert_eq!(
+        urls_of_line("\turl = \"https://git.example.com/team/repo"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_quote_closed_on_a_continuation_line_is_fine() {
+    let config = format!(
+        "[remote \"origin\"]\n\turl = \"{}\\\n{}\"\n",
+        &ORIGIN[..10],
+        &ORIGIN[10..]
+    );
+    assert_eq!(remote_urls(&config), [ORIGIN]);
+}
+
+#[test]
+fn a_continuation_without_a_next_line_makes_the_value_invalid() {
+    // As the bound on reading a config leaves it when it cuts the second
+    // line of `url = git@git.example.com:team/repo\` + `-private.git`.
+    let config = "[remote \"origin\"]\n\turl = git@git.example.com:team/repo\\\n";
+    assert_eq!(remote_urls(config), Vec::<String>::new());
+}
+
+#[test]
 fn a_backslash_at_the_end_of_a_line_continues_the_value() {
     let (first, second) = ORIGIN.split_at(ORIGIN.len() / 2);
     let config = format!(

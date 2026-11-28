@@ -60,13 +60,25 @@ pub(super) fn scan(
                 }
             }
             (state.size, state.modified, state.waiting) = (size, modified, false);
-            complete &= catch_up(&log, &mut state, budget).unwrap_or(true);
+            // A read that fails part way keeps the offset and counts it
+            // reached, and the next scan goes on from there; until then the
+            // reading is not complete.
+            complete &= catch_up(&log, &mut state, budget).unwrap_or(false);
         }
         cache.logs.insert(session, state);
     }
     let month = time::year_month(now);
     for (session, state) in &cached.logs {
-        let moved = || cache.logs.values().any(|live| live.counts_like(state));
+        // Only a log under a name the last scan did not know can be the
+        // moved one; a log that was already there counting the same is
+        // another session.
+        let moved = || {
+            let is_new = |name: &String| cached.logs.get(name).is_none_or(|old| old.gone);
+            cache
+                .logs
+                .iter()
+                .any(|(name, live)| is_new(name) && live.counts_like(state))
+        };
         if !cache.logs.contains_key(session) && state.counts_in(month) && !moved() {
             cache.logs.insert(session.clone(), state.of_gone_log());
         }

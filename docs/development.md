@@ -12,6 +12,9 @@ make mutants      # slow: mutation testing, run weekly in CI
 prek run -a       # the same checks as hooks, before `git add`
 ```
 
+The gitleaks hook scans only what is staged, so before `git add` it checks
+nothing. After staging, run `prek run gitleaks` once more.
+
 `make check` needs a few tools beyond cargo. The top of the `Makefile` lists
 how to install them:
 

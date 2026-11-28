@@ -38,7 +38,7 @@ jobs:
       - name: cargo mutants
         env:
           SHARD: ${{ matrix.shard }}
-        run: cargo mutants --locked --shard "$SHARD/8" --baseline skip --no-shuffle
+        run: cargo mutants --cargo-arg=--locked --shard "$SHARD/8" --no-shuffle
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

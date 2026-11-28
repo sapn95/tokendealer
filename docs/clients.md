@@ -23,12 +23,16 @@ that client: its `home`, or the client's default directory (`~/.kiro`,
 `~/.copilot`) for a pot without one and when there is no pot.
 Claude Code gets two hook entries and a status line in its `settings.json`.
 Every client also gets the chat command `/td` in `skills/td/SKILL.md`; see
-[profiles.md](profiles.md). A file that is there is backed up next to itself
-first. Entries that are not tokendealer's stay as they were, and a status line
+[profiles.md](profiles.md). Only `settings.json` is backed up, next to itself,
+before it is changed. The files that are tokendealer's alone,
+`hooks/tokendealer.json` and `skills/td/SKILL.md`, are written whole and get no
+backup. Entries that are not tokendealer's stay as they were, and a status line
 command that was there before keeps running in front of tokendealer's while it
 answers within about a second. A `settings.json` that is JSON with comments or
-a trailing comma is refused, because writing it again would lose them, and a
-file that changed between the preview and the write is not touched.
+a trailing comma is refused, because writing it again would lose them. With
+`--apply` the plan is made again from the files as they are. A file that
+changes after that and before the write is not touched. A change after an
+earlier preview is not noticed, so read what `--apply` prints.
 
 The diff prints lines as they are, so a value that stands next to a change is
 shown with it. Three kinds of value are left out, because that is where tokens
@@ -71,7 +75,9 @@ Code's hooks and status line either, only for the hand-over.
 
 Copilot hands a hook's context to the assistant with a prompt only. Its hook
 file therefore has no session-start entry, and the overview and a warning
-about the wrong pot arrive with the first prompt.
+about the wrong pot arrive with the first prompt. When `unknown_profile` or
+`on_mismatch` is `block`, the file also holds a `preToolUse` hook, which
+is what refuses a tool call.
 
 Kiro's log count, summed over a calendar month, matched the client's own
 figure to within a percent. Copilot's logs only know the sessions of this

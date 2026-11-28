@@ -85,7 +85,8 @@ wording are not in the code.
 
 ## Names
 
-A profile name or a pot id uses `a-z`, `0-9` and `-`, at most 32 characters.
+A profile name or a pot id uses `a-z`, `0-9` and `-`, at most 32 characters. It
+starts with a letter or a digit.
 
 ## See also
 

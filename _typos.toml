@@ -1,0 +1,9 @@
+# typos checks spelling in code, comments and documents. The exceptions are
+# test data, not words.
+[default]
+extend-ignore-re = [
+    # The RFC 4648 base64 test vectors: "f", "fo", "foo", ...
+    '\("fo", "Zm8"\)',
+    # "café" spelled with an escape, to test text that is not ASCII.
+    'caf\\u\{e9\}',
+]

@@ -43,7 +43,7 @@ staged="$(mktemp)"
 hits="$(mktemp)"
 matches="$(mktemp)"
 trap 'rm -f "${list}" "${staged}" "${hits}" "${matches}"' EXIT
-git ls-files -z --cached --others --exclude-standard > "${list}" || exit 1
+git ls-files -z --cached --others --exclude-standard >"${list}" || exit 1
 
 # One grep per file, rather than one xargs run over all of them. xargs reports a
 # child that failed as 123, which is the code it also uses when a batch simply
@@ -55,55 +55,55 @@ git ls-files -z --cached --others --exclude-standard > "${list}" || exit 1
 # reports as "binary file matches" and exits 0 on, without saying what it found:
 # the address would be in the tree and not in the output.
 while IFS= read -r -d '' file; do
-  if [ -f "${file}" ]; then
-    subject="${file}"
-  elif [ -e "${file}" ]; then
-    # A directory in this list is a submodule, and what is inside it is another
-    # repository's to check.
-    continue
-  else
-    # Staged, and then taken out of the working tree. What a commit would carry
-    # is in the index, so that is what gets searched.
-    git show ":${file}" > "${staged}" || {
-      printf 'no working copy and no staged copy of %s to search\n' "${file}" >&2
-      exit 1
-    }
-    subject="${staged}"
-  fi
-
-  if grep -aonE "${PATTERN}" -- "${subject}" > "${hits}"; then
-    # grep says `line:address`, and the name goes in front of it. Both are
-    # NUL-terminated, that being the one byte a file name cannot contain: a name
-    # with a colon, a tab or a newline in it would otherwise be read as part of
-    # the match, and a name ending in an allowed address would have the
-    # disallowed one appended to it and pass.
-    while IFS= read -r hit; do
-      printf '%s\0%s\0' "${file}" "${hit}" >> "${matches}"
-    done < "${hits}"
-  else
-    rc=$?
-    if [ "${rc}" -ne 1 ]; then
-      printf '%s could not be searched, grep exited %s\n' "${file}" "${rc}" >&2
-      exit 1
+    if [ -f "${file}" ]; then
+        subject="${file}"
+    elif [ -e "${file}" ]; then
+        # A directory in this list is a submodule, and what is inside it is another
+        # repository's to check.
+        continue
+    else
+        # Staged, and then taken out of the working tree. What a commit would carry
+        # is in the index, so that is what gets searched.
+        git show ":${file}" >"${staged}" || {
+            printf 'no working copy and no staged copy of %s to search\n' "${file}" >&2
+            exit 1
+        }
+        subject="${staged}"
     fi
-  fi
-done < "${list}"
+
+    if grep -aonE "${PATTERN}" -- "${subject}" >"${hits}"; then
+        # grep says `line:address`, and the name goes in front of it. Both are
+        # NUL-terminated, that being the one byte a file name cannot contain: a name
+        # with a colon, a tab or a newline in it would otherwise be read as part of
+        # the match, and a name ending in an allowed address would have the
+        # disallowed one appended to it and pass.
+        while IFS= read -r hit; do
+            printf '%s\0%s\0' "${file}" "${hit}" >>"${matches}"
+        done <"${hits}"
+    else
+        rc=$?
+        if [ "${rc}" -ne 1 ]; then
+            printf '%s could not be searched, grep exited %s\n' "${file}" "${rc}" >&2
+            exit 1
+        fi
+    fi
+done <"${list}"
 
 found=0
 while IFS= read -r -d '' file && IFS= read -r -d '' hit; do
-  line="${hit%%:*}"
-  address="${hit#*:}"
-  [ -n "${address}" ] || continue
-  if ! printf '%s' "${address}" | grep -qE "${ALLOWED}"; then
-    printf '%s:%s: %s is neither a documentation address nor loopback\n' "${file}" "${line}" "${address}" >&2
-    found=1
-  fi
-done < "${matches}"
+    line="${hit%%:*}"
+    address="${hit#*:}"
+    [ -n "${address}" ] || continue
+    if ! printf '%s' "${address}" | grep -qE "${ALLOWED}"; then
+        printf '%s:%s: %s is neither a documentation address nor loopback\n' "${file}" "${line}" "${address}" >&2
+        found=1
+    fi
+done <"${matches}"
 
 if [ "${found}" -ne 0 ]; then
-  echo >&2
-  echo "Use 192.0.2.x, 198.51.100.x or 203.0.113.x instead — they exist for this." >&2
-  echo "A private address is not safe by being private: a real one looks the same." >&2
-  exit 1
+    echo >&2
+    echo "Use 192.0.2.x, 198.51.100.x or 203.0.113.x instead — they exist for this." >&2
+    echo "A private address is not safe by being private: a real one looks the same." >&2
+    exit 1
 fi
 echo "every address written down here is a documentation one or loopback"

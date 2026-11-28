@@ -1,0 +1,66 @@
+# Run with prek (or pre-commit): `prek run -a` before `git add`. Every hook
+# calls a tool that `make check` uses too, so the two never disagree; the
+# Makefile lists how to install them.
+repos:
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: cargo fmt
+        entry: cargo fmt --check
+        language: system
+        types: [rust]
+        pass_filenames: false
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: cargo clippy --locked --all-targets -- -D warnings
+        language: system
+        types: [rust]
+        pass_filenames: false
+      - id: taplo
+        name: taplo
+        entry: taplo fmt --check
+        language: system
+        types: [toml]
+        pass_filenames: false
+      - id: shfmt
+        name: shfmt
+        entry: shfmt -d
+        language: system
+        types: [shell]
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]
+      - id: leak-lint
+        name: leak lint
+        entry: ./scripts/leak-lint.sh
+        language: system
+        pass_filenames: false
+      - id: typos
+        name: typos
+        entry: typos
+        language: system
+        pass_filenames: false
+      - id: markdownlint
+        name: markdownlint
+        entry: npx --yes markdownlint-cli2
+        language: system
+        types: [markdown]
+      - id: actionlint
+        name: actionlint
+        entry: actionlint
+        language: system
+        files: ^\.github/workflows/
+        pass_filenames: false
+      - id: zizmor
+        name: zizmor
+        entry: zizmor --offline .github/workflows
+        language: system
+        files: ^\.github/workflows/
+        pass_filenames: false
+      - id: gitleaks
+        name: gitleaks
+        entry: gitleaks git --staged --no-banner
+        language: system
+        pass_filenames: false

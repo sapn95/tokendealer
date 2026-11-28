@@ -667,17 +667,22 @@ fn with_profile(
     let told = Told::of(world, scene, record);
     let pot = session_pot(world, scene.client);
     let mut notes = Notes::default();
-    if let Some(text) = outside_text(world, scene.client, profile, pot) {
-        match (world.config.settings.on_mismatch, scene.kind) {
-            (OnMismatch::Block, EventKind::PromptSubmit | EventKind::PreToolUse) => {
-                return block(&text);
-            }
-            // Whether the event takes a warning is `told`'s to say.
-            (OnMismatch::Warn, _) => {
-                notes.once(&told, mismatch_key(&profile.profile, pot.pot()), &text);
-            }
-            _ => {}
+    // The text ranks the profile's pots from stored readings, so it is only
+    // put together when it will be used: for a refusal, or for a warning
+    // that is still due. A session that was warned reads nothing more.
+    let key = mismatch_key(&profile.profile, pot.pot());
+    let mode = world.config.settings.on_mismatch;
+    let refusing = mode == OnMismatch::Block
+        && matches!(scene.kind, EventKind::PromptSubmit | EventKind::PreToolUse);
+    let warning = mode == OnMismatch::Warn && told.due(&key);
+    if (refusing || warning)
+        && let Some(text) = outside_text(world, scene.client, profile, pot)
+    {
+        if refusing {
+            return block(&text);
         }
+        // Whether the event takes a warning is `told`'s to say.
+        notes.once(&told, key, &text);
     }
     if scene.kind == EventKind::PreToolUse {
         return Decision::nothing();
@@ -716,7 +721,16 @@ fn outside_text(
     }
     let texts = &world.config.settings.texts;
     let because = profile.because();
-    let allowed = pot_ids(&world.config.pots_for(&profile.profile));
+    // Best first, judged on stored readings, so that the list says where to
+    // turn and not only what the configuration holds.
+    let pots = world.config.pots_for(&profile.profile);
+    let stored: BTreeMap<String, Reading> = pots
+        .iter()
+        .filter_map(|pot| Some((pot.id.clone(), stored_reading(world, pot)?)))
+        .collect();
+    let ranked = rank::rank(&pots, &stored, world.now);
+    let in_order: Vec<&Pot> = ranked.iter().map(|entry| entry.pot).collect();
+    let allowed = pot_ids(&in_order);
     let mut values = vec![
         ("profile", profile.profile.as_str()),
         ("because", &because),
@@ -2533,6 +2547,22 @@ when_env = { EXAMPLE_BACKEND = "1" }
         let start = claude_in_work(&machine, EventKind::SessionStart);
         let expected = "[tokendealer] claude-private is not for work (directory matches \
                         ~/work/*); use kiro-work, claude-work";
+        assert_eq!(answer(&machine, &start), says(expected));
+    }
+
+    #[test]
+    fn a_mismatch_warning_lists_the_pots_of_the_profile_best_first() {
+        // The metered pot written first still goes after the flat one.
+        let pots = POTS.replace(
+            "[[pot]]\nid = \"kiro-work\"",
+            "[[pot]]\nid = \"claude-work-first\"\nclient = \"claude-code\"\n\
+             profiles = [\"work\"]\ncost = \"metered\"\n\
+             when_env = { EXAMPLE_BACKEND = \"2\" }\n\n[[pot]]\nid = \"kiro-work\"",
+        );
+        let settings = "brief = false\ntexts = { mismatch = \"{allowed}\" }";
+        let machine = Machine::new(settings, &pots);
+        let start = claude_in_work(&machine, EventKind::SessionStart);
+        let expected = "[tokendealer] kiro-work, claude-work-first, claude-work";
         assert_eq!(answer(&machine, &start), says(expected));
     }
 

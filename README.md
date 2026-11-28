@@ -97,6 +97,15 @@ tokendealer status      # the pots of the current profile, best first
 tokendealer doctor      # configuration, clients and hook files, one line each
 ```
 
+Claude Code also shows a status line such as
+`work | claude-work 5h 66% 7d 39% left | next kiro-work 98%, copilot-work`:
+the profile, the pot the session draws from with what its windows have left,
+and the next two usable pots other than that one, best first. When the
+session's own pot is the best, the last part is left out. A pot whose limit is
+not known is named without a share, and the second pot is left out before the
+line would be cut at 80 characters. The line starts with `!!` when the
+session draws from a pot its profile may not use.
+
 A chat that was open before the install needs nothing in Claude Code and in
 `kiro-cli`: the hooks run from its next prompt, and the overview comes with
 that prompt. Copilot reads its hook files only when it starts. Leave the chat

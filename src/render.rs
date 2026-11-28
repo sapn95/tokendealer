@@ -14,7 +14,13 @@ use crate::rank::{self, Ranked, State};
 use crate::time::{self, Unix};
 
 /// The column titles of the status table.
-const HEADER: [&str; 6] = ["#", "pot", "client", "left", "resets", "note"];
+const HEADER: [&str; COLUMNS] = ["#", "pot", "client", "left", "resets", "note"];
+
+/// How many columns the status table has.
+const COLUMNS: usize = 6;
+
+/// The cells of one row of the status table, in the order of [`HEADER`].
+type Row = [String; COLUMNS];
 
 /// What a table cell shows when its value is not known.
 const UNKNOWN: &str = "-";
@@ -24,6 +30,9 @@ const GAP: &str = "  ";
 
 /// The longest status line, in characters.
 const STATUSLINE_WIDTH: usize = 80;
+
+/// How many pots the last part of the status line names at most.
+const NEXT_SHOWN: usize = 2;
 
 /// How old a reading may be, in seconds, before the status table says when it
 /// was taken.
@@ -121,15 +130,8 @@ fn profile_line(profile: Option<&Resolved>) -> String {
     }
 }
 
-/// The cells of one pot's row, in the order of [`HEADER`]. `mark` is what
-/// [`own_mark`] gave for the pot.
-fn row(
-    position: usize,
-    entry: &Ranked,
-    mark: &str,
-    reading: Option<&Reading>,
-    now: Unix,
-) -> [String; 6] {
+/// The cells of one pot's row. `mark` is what [`own_mark`] gave for the pot.
+fn row(position: usize, entry: &Ranked, mark: &str, reading: Option<&Reading>, now: Unix) -> Row {
     let resets = until_reset(entry.resets_at, now).map(|span| format!("in {span}"));
     [
         position.to_string(),
@@ -201,10 +203,10 @@ fn is_own(entry: &Ranked, own: Option<&Pot>) -> bool {
 
 /// Lay rows out below the header, each column as wide as its widest cell.
 /// Width is counted in characters, and no line ends in padding.
-fn table(rows: Vec<[String; 6]>) -> Vec<String> {
+fn table(rows: Vec<Row>) -> Vec<String> {
     let mut all = vec![HEADER.map(str::to_string)];
     all.extend(rows);
-    let mut widths = [0; 6];
+    let mut widths = [0; COLUMNS];
     for cells in &all {
         for (width, cell) in widths.iter_mut().zip(cells) {
             *width = (*width).max(cell.chars().count());
@@ -402,33 +404,30 @@ fn window_list(pot_id: &str, shares: &[Share]) -> Option<String> {
 /// The last part of the status line: the pots to turn to next, as
 /// `next kiro-work 98%, copilot-work`. The first is the one of
 /// `tokendealer next`, [`rank::best`], the first usable pot in ranked order;
-/// up to `shown` usable pots follow it in that order, the session's own pot
+/// up to `count` usable pots follow it in that order, the session's own pot
 /// left out. A pot without a known share is named alone.
 ///
 /// `None` when no pot is usable, and when the best one is the session's own,
 /// because then there is nowhere better to go. Where `run` would send a task
 /// is another question; see [`crate::exec::handover_pot`].
-fn next_part(own: Option<&Pot>, ranked: &[Ranked], shown: usize) -> Option<String> {
+fn next_part(own: Option<&Pot>, ranked: &[Ranked], count: usize) -> Option<String> {
     let best = rank::best(ranked).filter(|best| !is_own(best, own))?;
-    let shown: Vec<String> = ranked
+    let named: Vec<String> = ranked
         .iter()
         .filter(|entry| entry.state.usable() && !is_own(entry, own))
-        .take(shown)
+        .take(count)
         .map(|entry| match entry.left {
             Some(left) => format!("{} {}", entry.pot.id, percent(left)),
             None => entry.pot.id.clone(),
         })
         .collect();
     debug_assert!(
-        shown
+        named
             .first()
             .is_some_and(|first| first.starts_with(&best.pot.id))
     );
-    Some(format!("next {}", shown.join(", ")))
+    Some(format!("next {}", named.join(", ")))
 }
-
-/// How many pots the last part of the status line names at most.
-const NEXT_SHOWN: usize = 2;
 
 /// Make text fit a status line: [`printable`], and cut to
 /// [`STATUSLINE_WIDTH`] characters with a `…` in the last place when it is
@@ -444,39 +443,43 @@ fn one_line(text: &str) -> String {
 }
 
 /// `text` with every control character, line separator, bidirectional
-/// control and invisible formatting character (zero-width characters, the
-/// soft hyphen, invisible operators, interlinear annotation marks, the tag
-/// characters and fillers that draw nothing) replaced by a space, so that text from a
-/// repository, a client or the system can neither start a line of its own,
-/// nor steer a terminal, nor show other text than it holds. This is the one
-/// statement of the rule: every line a hook, a table, `doctor` or an error
-/// message writes goes through here.
+/// control and invisible formatting character replaced by a space, so that
+/// text from a repository, a client or the system can neither start a line of
+/// its own, nor steer a terminal, nor show other text than it holds. See
+/// [`hides_or_steers`] for what counts. This is the one statement of the
+/// rule: every line a hook, a table, `doctor` or an error message writes goes
+/// through here.
 pub(crate) fn printable(text: &str) -> String {
-    let breaks = |c: char| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{2028}'
-                    | '\u{2029}'
-                    | '\u{202a}'..='\u{202e}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{200e}'
-                    | '\u{200f}'
-                    | '\u{061c}'
-                    | '\u{200b}'..='\u{200d}'
-                    | '\u{2060}'..='\u{2064}'
-                    | '\u{206a}'..='\u{206f}'
-                    | '\u{00ad}'
-                    | '\u{180e}'
-                    | '\u{3164}'
-                    | '\u{fff9}'..='\u{fffb}'
-                    | '\u{feff}'
-                    | '\u{e0000}'..='\u{e007f}'
-            )
-    };
     text.chars()
-        .map(|c| if breaks(c) { ' ' } else { c })
+        .map(|c| if hides_or_steers(c) { ' ' } else { c })
         .collect()
+}
+
+/// Whether `c` is a control character, a line separator, a bidirectional
+/// control or an invisible formatting character: zero-width characters, the
+/// soft hyphen, invisible operators, interlinear annotation marks, the tag
+/// characters and fillers that draw nothing.
+fn hides_or_steers(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{2028}'
+                | '\u{2029}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{061c}'
+                | '\u{200b}'..='\u{200d}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{206a}'..='\u{206f}'
+                | '\u{00ad}'
+                | '\u{180e}'
+                | '\u{3164}'
+                | '\u{fff9}'..='\u{fffb}'
+                | '\u{feff}'
+                | '\u{e0000}'..='\u{e007f}'
+        )
 }
 
 #[cfg(test)]

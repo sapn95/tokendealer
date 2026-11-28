@@ -56,7 +56,7 @@ fn on_windows_two_spellings_that_differ_in_case_are_one_directory() {
 
 #[test]
 fn the_commands_are_quoted_for_a_posix_shell() {
-    let commands = commands(Path::new("/opt/example tools/tokendealer"), false, false).unwrap();
+    let commands = commands(Path::new("/opt/example tools/tokendealer"), false).unwrap();
     assert_eq!(
         (commands.hook.as_str(), commands.status.as_str()),
         (
@@ -69,7 +69,7 @@ fn the_commands_are_quoted_for_a_posix_shell() {
 #[test]
 fn on_windows_the_commands_are_quoted_for_cmd() {
     let exe = Path::new("C:\\Program Files\\tokendealer\\tokendealer.exe");
-    let commands = commands(exe, true, false).unwrap();
+    let commands = commands(exe, true).unwrap();
     assert_eq!(
         (commands.hook.as_str(), commands.status.as_str()),
         (
@@ -185,7 +185,7 @@ fn the_keys_and_hooks_of_others_stay_what_they_were() {
     for pointer in [
         "/model",
         "/permissions",
-        "/hooks/PreToolUse",
+        "/hooks/PreToolUse/0",
         "/hooks/SessionStart/0",
     ] {
         assert_eq!(
@@ -212,10 +212,10 @@ fn each_hooked_event_gets_one_entry_of_ours_after_the_entries_of_others() {
 }
 
 #[test]
-fn no_tool_hook_is_installed() {
+fn the_tool_hook_is_installed_whatever_the_settings_say() {
     let settings = planned("{}", false);
     let events: Vec<&String> = settings["hooks"].as_object().unwrap().keys().collect();
-    assert_eq!(events, ["SessionStart", "UserPromptSubmit"]);
+    assert_eq!(events, ["SessionStart", "UserPromptSubmit", "PreToolUse"]);
 }
 
 #[test]

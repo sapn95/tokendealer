@@ -9,7 +9,7 @@ use super::hooks::{PRE_TOOL_USE, PROMPT_SUBMITTED};
 use crate::clients::hook_files::own_file_plan;
 use crate::clients::pots::pot_dirs;
 use crate::clients::{ClientKind, FilePlan};
-use crate::config::{Config, OnMismatch, Settings, UnknownProfile};
+use crate::config::Config;
 use crate::error::Result;
 use crate::install::{self, Shell};
 
@@ -24,27 +24,17 @@ const HOOK_TIMEOUT_SECS: u64 = 5;
 const HOOK_FILE_PURPOSE: &str = "hooks that let GitHub Copilot CLI call tokendealer";
 
 /// The events the hook file asks for. The prompt is where a session is told
-/// things. A tool hook runs before every tool call, and one that fails
-/// denies the call, so it is installed only where a setting can refuse
-/// something: a prompt cannot be refused, a tool call can. `handover` refuses
-/// tool calls as well.
+/// things. The tool hook runs before every tool call and is written whatever
+/// the global settings say: a prompt cannot be refused here, a tool call can,
+/// and a project file may tighten a setting to a refusal, so the hook decides
+/// from the settings of the session's directory when it runs. Where nothing
+/// is to be refused it answers nothing.
 ///
 /// The start of a session is not among them. The client does not pass what
 /// a session-start hook answers on to the model (see the module doc), so a
 /// hook there could tell the session nothing, and what it was given to say
 /// would count as said.
-fn hook_events(settings: &Settings) -> Vec<&'static str> {
-    let mut events = vec![PROMPT_SUBMITTED];
-    let refuses = settings.unknown_profile == UnknownProfile::Block
-        || matches!(
-            settings.on_mismatch,
-            OnMismatch::Block | OnMismatch::Handover
-        );
-    if refuses {
-        events.push(PRE_TOOL_USE);
-    }
-    events
-}
+const HOOK_EVENTS: [&str; 2] = [PROMPT_SUBMITTED, PRE_TOOL_USE];
 
 /// One entry of the hook file: the command that reports `event`, written for
 /// both shells. Both are always written, whatever system this runs on: the
@@ -62,9 +52,9 @@ fn hook_entry(exe: &Path, event: &str) -> Result<Value> {
 
 /// The whole content of the hook file: pretty JSON with a final newline, so
 /// that a person can read it and a diff of it stays small.
-fn hook_file(settings: &Settings, exe: &Path) -> Result<String> {
+fn hook_file(exe: &Path) -> Result<String> {
     let mut hooks = Map::new();
-    for event in hook_events(settings) {
+    for event in HOOK_EVENTS {
         hooks.insert(event.to_string(), json!([hook_entry(exe, event)?]));
     }
     let file = json!({ "version": 1, "hooks": hooks });
@@ -84,7 +74,7 @@ pub(super) fn plans(
     let content = if remove {
         String::new()
     } else {
-        hook_file(&config.settings, exe)?
+        hook_file(exe)?
     };
     let mut plans = Vec::new();
     for dir in client_dirs(config, home) {

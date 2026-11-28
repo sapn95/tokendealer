@@ -362,9 +362,10 @@ impl Client for Copilot {
     /// none. It holds a `userPromptSubmitted` hook that runs
     /// `<exe> hook copilot userPromptSubmitted` with `timeoutSec` 5, written
     /// once for `bash` and once for `powershell`, on every system. A
-    /// `preToolUse` hook is added only when `unknown_profile` is
-    /// `block` or `on_mismatch` is `block` or `handover`, because it runs before every tool call and a
-    /// tool hook that fails denies the call. There is no `sessionStart`
+    /// `preToolUse` hook is always added, whatever the global settings say,
+    /// because a project file may tighten a setting to a refusal and the hook
+    /// decides at run time; it runs before every tool call and a tool hook
+    /// that fails denies the call. There is no `sessionStart`
     /// hook: its answer would not reach the model.
     ///
     /// The file is ours alone: it is written whole, as pretty JSON, and is

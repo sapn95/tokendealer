@@ -250,10 +250,9 @@ impl Client for Kiro {
     /// One `tokendealer.json` in `hooks/` of each distinct directory of the
     /// configured Kiro pots, or of the default directory when there is none,
     /// with a `SessionStart` and a `UserPromptSubmit` hook that run
-    /// `<exe> hook kiro`. A `PreToolUse` hook is added only when
-    /// `unknown_profile` is `block` or `on_mismatch` is `block` or
-    /// `handover`, because it runs before
-    /// every tool call.
+    /// `<exe> hook kiro`, and a `PreToolUse` hook, which is always added,
+    /// whatever the global settings say, because a project file may tighten a
+    /// setting to a refusal and the hook decides at run time.
     ///
     /// The command is quoted for a POSIX shell, and for `cmd.exe` on Windows,
     /// which was not measured. The file is ours alone: it is written whole,

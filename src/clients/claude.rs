@@ -249,9 +249,9 @@ impl Client for Claude {
     /// In each, `hooks.SessionStart` and `hooks.UserPromptSubmit` get one
     /// entry `{"hooks":[{"type":"command","command":"<exe> hook claude-code","timeout":5}]}`,
     /// replacing an earlier one of ours and leaving every other entry and key
-    /// alone. There is no tool hook, except under `on_mismatch = "handover"`,
-    /// which refuses tool calls and so adds `hooks.PreToolUse`: this client
-    /// can refuse a prompt itself, so `block` needs none.
+    /// alone. `hooks.PreToolUse` gets the same entry, whatever the global
+    /// settings say: a project file may tighten a setting to a refusal, and
+    /// the hook decides at run time.
     /// `statusLine` becomes `{"type":"command","command":"<exe> statusline"}`
     /// and keeps its other keys; a status line command that was there before
     /// and is not ours is carried along as `--chain-b64 <command in

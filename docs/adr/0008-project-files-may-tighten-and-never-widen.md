@@ -92,7 +92,8 @@ repository check does, and not the user id of the process. Where the home
 directory belongs to somebody else, as in some containers, no project file is
 read.
 
-`install` reads the global configuration only. A project that switches to
-`on_mismatch = "handover"` gets the context on every prompt, and the refusal
-of tool calls only where the global configuration asked for the tool hook as
-well.
+`install` reads the global configuration only, and it writes the tool hook
+for every client that has one, whatever that configuration says. A project
+that switches to `on_mismatch = "handover"` gets the context on every prompt
+and the refusal of tool calls, because the hook decides at run time from the
+settings of the session's directory.

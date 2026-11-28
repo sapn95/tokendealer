@@ -8,7 +8,7 @@ use super::DEFAULT_HOME;
 use crate::clients::hook_files::{own_file_plan, platform_shell};
 use crate::clients::pots::pot_dirs;
 use crate::clients::{ClientKind, FilePlan};
-use crate::config::{Config, OnMismatch, Settings, UnknownProfile};
+use crate::config::Config;
 use crate::error::Result;
 use crate::install;
 
@@ -21,22 +21,13 @@ pub(super) const HOOKS_DIR: &str = "hooks";
 /// What the hook file is for, in one line for the user.
 const WHAT: &str = "hooks that let Kiro call tokendealer";
 
-/// Whether the configuration can ask for a refusal, by `block` or by
-/// `handover`. Only then is the tool hook worth its price: it starts a
-/// process before every tool call.
-fn can_refuse(settings: &Settings) -> bool {
-    settings.unknown_profile == UnknownProfile::Block
-        || matches!(
-            settings.on_mismatch,
-            OnMismatch::Block | OnMismatch::Handover
-        )
-}
-
 /// The content of the hook file: a session-start and a prompt hook that run
-/// `command`, and with `tool_hook` one before every tool call. Pretty JSON
-/// with two spaces and a final newline, so that a second `install` writes
-/// the same bytes.
-pub(super) fn hook_file(command: &str, tool_hook: bool) -> String {
+/// `command`, and one before every tool call. The tool hook is written
+/// whatever the global settings say, because a project file may tighten a
+/// setting to a refusal; the hook decides when it runs, and answers nothing
+/// where there is nothing to refuse. Pretty JSON with two spaces and a final
+/// newline, so that a second `install` writes the same bytes.
+pub(super) fn hook_file(command: &str) -> String {
     let hook = |name: &str, trigger: &str| {
         json!({
             "name": format!("tokendealer: {name}"),
@@ -44,13 +35,11 @@ pub(super) fn hook_file(command: &str, tool_hook: bool) -> String {
             "action": {"type": "command", "command": command},
         })
     };
-    let mut hooks = vec![
+    let hooks = vec![
         hook("session start", "SessionStart"),
         hook("prompt", "UserPromptSubmit"),
+        hook("tool use", "PreToolUse"),
     ];
-    if tool_hook {
-        hooks.push(hook("tool use", "PreToolUse"));
-    }
     format!("{:#}\n", json!({"version": "v1", "hooks": hooks}))
 }
 
@@ -79,7 +68,7 @@ pub(super) fn plans(
         // assumption that nobody has measured yet.
         let shell = platform_shell(windows);
         let command = install::hook_command(exe, shell, ClientKind::Kiro, None)?;
-        hook_file(&command, can_refuse(&config.settings))
+        hook_file(&command)
     };
     let mut plans = Vec::new();
     for dir in client_dirs(config, home, windows) {

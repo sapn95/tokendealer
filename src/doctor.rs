@@ -91,9 +91,7 @@ impl Check {
 ///   said and is no fault, the rule works;
 /// - for every client that has a pot: its program is on `PATH`
 ///   ([`crate::process::find_program`]), and the hook files `install` would write
-///   are in place (a file that `install` would change counts as not in place,
-///   which also catches a tool hook that is missing since the configuration
-///   was changed to `block`);
+///   are in place (a file that `install` would change counts as not in place);
 /// - for every pot: its `require` files hold, a reading exists and how old it
 ///   is, and whether its limit is known. A flat pot without a reading is a
 ///   note and no failure: that is every pot right after an install. A flat

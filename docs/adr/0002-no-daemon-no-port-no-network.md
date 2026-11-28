@@ -89,8 +89,9 @@ is not on every hook's `PATH`.
 ## What it costs
 
 Every hook is a process start and a few file reads, on every prompt. That is
-also why Kiro and Copilot get a tool hook only when a setting can refuse
-something: it would run before every tool call.
+also why the tool hook is the costly one: it runs before every tool call. It
+is installed always, because a project file may tighten a setting to a
+refusal, and it answers nothing and writes nothing where none applies.
 
 A reading is as old as the last look. After a long break the first hooks may
 report nothing new, because each one reads 8 MiB and stops. A Claude Code pot

@@ -7,7 +7,7 @@ fn exe() -> &'static Path {
     Path::new("/usr/local/bin/tokendealer")
 }
 
-/// The hook file for a configuration that refuses nothing.
+/// The hook file, whatever the settings are.
 const HOOK_FILE_TEXT: &str = r#"{
   "version": 1,
   "hooks": {
@@ -16,6 +16,14 @@ const HOOK_FILE_TEXT: &str = r#"{
         "type": "command",
         "bash": "/usr/local/bin/tokendealer hook copilot userPromptSubmitted",
         "powershell": "/usr/local/bin/tokendealer hook copilot userPromptSubmitted",
+        "timeoutSec": 5
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "/usr/local/bin/tokendealer hook copilot preToolUse",
+        "powershell": "/usr/local/bin/tokendealer hook copilot preToolUse",
         "timeoutSec": 5
       }
     ]
@@ -94,9 +102,23 @@ fn each_command_is_quoted_for_the_shell_that_will_read_it() {
 }
 
 #[test]
-fn a_configuration_that_refuses_nothing_gets_no_tool_hook() {
-    let plans = install(&config(""), home());
-    assert_eq!(hooked(&plans[0]), ["userPromptSubmitted"]);
+fn every_configuration_gets_the_tool_hook() {
+    // A project file can tighten any of these to a refusal, and the hook
+    // decides from the settings of the directory it runs in.
+    for settings in [
+        "",
+        "[settings]\nunknown_profile = \"ignore\"\non_mismatch = \"ignore\"\n",
+        "[settings]\nunknown_profile = \"block\"\n",
+        "[settings]\non_mismatch = \"block\"\n",
+        "[settings]\non_mismatch = \"handover\"\n",
+    ] {
+        let plans = install(&config(settings), home());
+        assert_eq!(
+            hooked(&plans[0]),
+            ["userPromptSubmitted", "preToolUse"],
+            "{settings}"
+        );
+    }
 }
 
 #[test]
@@ -112,27 +134,6 @@ fn every_hook_that_is_installed_can_say_something_or_refuse_something() {
             );
         }
     }
-}
-
-#[test]
-fn blocking_without_a_profile_adds_the_tool_hook() {
-    let settings = "[settings]\nunknown_profile = \"block\"\n";
-    let plans = install(&config(settings), home());
-    assert_eq!(hooked(&plans[0]), ["userPromptSubmitted", "preToolUse"]);
-}
-
-#[test]
-fn blocking_on_a_mismatch_adds_the_tool_hook() {
-    let settings = "[settings]\non_mismatch = \"block\"\n";
-    let plans = install(&config(settings), home());
-    assert_eq!(hooked(&plans[0]), ["userPromptSubmitted", "preToolUse"]);
-}
-
-#[test]
-fn handing_over_on_a_mismatch_adds_the_tool_hook() {
-    let settings = "[settings]\non_mismatch = \"handover\"\n";
-    let plans = install(&config(settings), home());
-    assert_eq!(hooked(&plans[0]), ["userPromptSubmitted", "preToolUse"]);
 }
 
 #[test]

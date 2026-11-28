@@ -62,11 +62,11 @@ conversation. For the Kiro IDE this has not been measured.
 
 | Client | Measured on | Hooks | Usage comes from | Hand-over |
 | --- | --- | --- | --- | --- |
-| Claude Code, in a terminal | 2.1.332, for the hand-over | `settings.json`: session start and prompt. A prompt can be refused. | Its status line JSON, for subscription accounts: the client's own count of the 5h and 7d windows | `claude -p`. Read mode was run and had no shell tool and no tool that writes files. |
+| Claude Code, in a terminal | 2.1.332, for the hand-over | `settings.json`: session start, prompt and tool call. A prompt can be refused. | Its status line JSON, for subscription accounts: the client's own count of the 5h and 7d windows | `claude -p`. Read mode was run and had no shell tool and no tool that writes files. |
 | Claude Code, in the desktop app's code sessions | not recorded | not verified | not verified | `claude -p`, the same program |
-| Kiro IDE | not recorded for the IDE | `hooks/tokendealer.json`: session start and prompt. A prompt cannot be refused, a tool call can. | The session logs it shares with `kiro-cli` | goes through `kiro-cli` |
+| Kiro IDE | not recorded for the IDE | `hooks/tokendealer.json`: session start, prompt and tool call. A prompt cannot be refused, a tool call can. | The session logs it shares with `kiro-cli` | goes through `kiro-cli` |
 | `kiro-cli` | 3.6.2 | The same file. Hooks fire on the v3 engine only. A hand-over runs on v2, which runs no hooks. | The session logs, as an estimate. `refresh` runs `kiro-cli chat --v2 --no-interactive /usage`, which is the client's own count. | `kiro-cli chat --agent-engine v2 --no-interactive` |
-| GitHub Copilot CLI | 1.0.117 | `hooks/tokendealer.json`, written for `bash` and `powershell`: prompt only. A prompt cannot be refused, a tool call can. | The event logs of its sessions, always an estimate | `copilot`. This command line has not yet been run against the real client. |
+| GitHub Copilot CLI | 1.0.117 | `hooks/tokendealer.json`, written for `bash` and `powershell`: prompt and tool call. A prompt cannot be refused, a tool call can. | The event logs of its sessions, always an estimate | `copilot`. This command line has not yet been run against the real client. |
 
 The code treats Claude Code in a terminal and inside the desktop app as one
 client, `claude-code`. It records no measurement of its own for the desktop
@@ -75,9 +75,14 @@ Code's hooks and status line either, only for the hand-over.
 
 Copilot hands a hook's context to the assistant with a prompt only. Its hook
 file therefore has no session-start entry, and the overview and a warning
-about the wrong pot arrive with the first prompt. When `unknown_profile` or
-`on_mismatch` is `block`, the file also holds a `preToolUse` hook, which
-is what refuses a tool call.
+about the wrong pot arrive with the first prompt. The file also holds a
+`preToolUse` hook, which is what refuses a tool call.
+
+Every client gets its tool hook from `install` whatever the global settings
+say. A project file may tighten a setting to a refusal, and the hook decides
+at run time from the settings that hold for the session's directory. Where
+nothing is to be refused it answers nothing and writes nothing. The price is
+one process start before every tool call.
 
 Kiro's log count, summed over a calendar month, matched the client's own
 figure to within a percent. Copilot's logs only know the sessions of this

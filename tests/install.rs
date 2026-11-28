@@ -173,14 +173,15 @@ fn doctor_reports_the_hooks_in_place_after_an_install() {
 }
 
 #[test]
-fn doctor_counts_a_hook_file_that_a_changed_configuration_outdated_as_not_in_place() {
+fn doctor_counts_a_hook_file_that_lacks_the_tool_hook_as_not_in_place() {
     let bench = Bench::standard();
     install(&bench, Client::Kiro, &["--apply"]);
-    // Refusing needs a tool hook, which the file written above does not have.
-    let config = fs::read_to_string(bench.config_file()).unwrap();
-    bench.write_config(&config.replace("[settings]", "[settings]\non_mismatch = \"block\""));
-    let doctor = bench.call(&["doctor"]).run();
+    // A file written before the tool hook was always installed has none.
     let file = hook_file(&bench, Client::Kiro);
+    let mut hooks: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    hooks["hooks"].as_array_mut().unwrap().pop();
+    fs::write(&file, format!("{hooks:#}\n")).unwrap();
+    let doctor = bench.call(&["doctor"]).run();
     let outdated = format!(
         "!! kiro: {} is not what install would write",
         file.display()
@@ -271,10 +272,12 @@ fn an_install_into_a_settings_file_keeps_what_others_put_there() {
     let settings: Value = serde_json::from_str(&written).unwrap();
     let before: Value = serde_json::from_str(&other_settings()).unwrap();
     assert_eq!(settings["model"], before["model"]);
+    // The guard of another tool stays first, and ours follows it.
     assert_eq!(
-        settings["hooks"]["PreToolUse"],
-        before["hooks"]["PreToolUse"]
+        settings["hooks"]["PreToolUse"][0],
+        before["hooks"]["PreToolUse"][0]
     );
+    assert_eq!(settings["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
     assert_eq!(settings["statusLine"]["padding"], json!(1));
 }
 
@@ -906,5 +909,22 @@ fn doctor_without_a_configuration_says_so_and_still_looks_for_the_clients() {
         let found = line.starts_with("ok ") && line.contains(&format!("{program} is at"));
         let missing = line.ends_with(&format!("{program} is not on PATH"));
         assert!(found || missing, "{line}");
+    }
+}
+
+#[test]
+fn every_client_gets_the_tool_hook_whatever_the_global_settings_say() {
+    // A project file may switch a tree to handover later, and the hook has
+    // to be there already for the refusal to happen.
+    for client in Client::ALL {
+        let bench = Bench::standard();
+        install(&bench, client, &["--apply"]);
+        let text = fs::read_to_string(hook_file(&bench, client)).unwrap();
+        let tool_event = if client == Client::Copilot {
+            "preToolUse"
+        } else {
+            "PreToolUse"
+        };
+        assert!(text.contains(tool_event), "{client:?}: {text}");
     }
 }

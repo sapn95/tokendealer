@@ -83,10 +83,12 @@ A client that cannot refuse a tool call gets the context only. The command is
 looked at in memory and is never stored or printed
 ([ADR 0006](adr/0006-the-text-of-a-prompt-is-never-stored.md)).
 
-`install` writes the tool hook while `on_mismatch` is `handover`: a
-`PreToolUse` entry for Claude Code and Kiro, a `preToolUse` one for Copilot.
-Run `install <client> --apply` again after switching. A hook before every
-tool call starts one process per call, which is the price of this mode.
+`install` always writes the tool hook: a `PreToolUse` entry for Claude Code
+and Kiro, a `preToolUse` one for Copilot. The hook reads the settings that
+hold for the session's directory, so a project file that sets
+`on_mismatch = "handover"` is enough, and no new `install` is needed. Where
+nothing is refused the hook answers nothing and writes nothing. A hook before
+every tool call starts one process per call, which is the price.
 
 ## Modes
 

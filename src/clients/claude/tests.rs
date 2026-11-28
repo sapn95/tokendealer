@@ -110,6 +110,17 @@ const NEW_FILE: &str = r#"{
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/example/bin/tokendealer hook claude-code",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   },
   "statusLine": {

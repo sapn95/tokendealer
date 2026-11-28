@@ -1,4 +1,4 @@
-//! The hook before every tool call, which only `handover` asks for.
+//! The hook before every tool call, which is written whatever the settings say.
 
 use super::*;
 
@@ -30,21 +30,27 @@ fn commands_of(settings: &Value, event: &str) -> Vec<String> {
 }
 
 #[test]
-fn handover_adds_a_hook_before_every_tool_call() {
-    let home = home_with(None);
-    let (_, settings) = planned_for(&on_mismatch("handover"), home.path(), false);
-    let events: Vec<&String> = settings["hooks"].as_object().unwrap().keys().collect();
-    assert_eq!(events, ["SessionStart", "UserPromptSubmit", "PreToolUse"]);
-    assert_eq!(commands_of(&settings, "PreToolUse"), [HOOK]);
+fn every_mode_adds_a_hook_before_every_tool_call() {
+    // A project file can tighten any of these to a refusal, and the hook
+    // decides from the settings of the directory it runs in.
+    for mode in ["handover", "warn", "block", "ignore"] {
+        let home = home_with(None);
+        let (_, settings) = planned_for(&on_mismatch(mode), home.path(), false);
+        let events: Vec<&String> = settings["hooks"].as_object().unwrap().keys().collect();
+        assert_eq!(
+            events,
+            ["SessionStart", "UserPromptSubmit", "PreToolUse"],
+            "{mode}"
+        );
+        assert_eq!(commands_of(&settings, "PreToolUse"), [HOOK], "{mode}");
+    }
 }
 
 #[test]
-fn every_other_mode_adds_none() {
-    for mode in ["warn", "block", "ignore"] {
-        let home = home_with(None);
-        let (_, settings) = planned_for(&on_mismatch(mode), home.path(), false);
-        assert!(settings["hooks"].get("PreToolUse").is_none(), "{mode}");
-    }
+fn the_default_settings_add_the_tool_hook_too() {
+    let home = home_with(None);
+    let (_, settings) = planned_for(&config(""), home.path(), false);
+    assert_eq!(commands_of(&settings, "PreToolUse"), [HOOK]);
 }
 
 #[test]
@@ -80,44 +86,11 @@ fn planning_the_tool_hook_twice_gives_the_same_content() {
 }
 
 #[test]
-fn installing_again_after_leaving_handover_takes_the_tool_hook_out() {
-    let home = home_with(Some(ORIGINAL));
-    let (with, _) = planned_for(&on_mismatch("handover"), home.path(), false);
-    write_settings(home.path(), &with.content);
-    let (without, settings) = planned_for(&on_mismatch("warn"), home.path(), false);
-    let guard = "/home/example-user/bin/example-guard.sh";
-    assert_eq!(commands_of(&settings, "PreToolUse"), [guard]);
-    // The same as installing without ever having been in handover mode.
-    let fresh = home_with(Some(ORIGINAL));
-    let (never, _) = planned_for(&on_mismatch("warn"), fresh.path(), false);
-    assert_eq!(without.content, never.content);
-}
-
-#[test]
-fn leaving_handover_removes_a_tool_event_that_only_we_filled() {
-    let home = home_with(None);
-    let (with, _) = planned_for(&on_mismatch("handover"), home.path(), false);
-    write_settings(home.path(), &with.content);
-    let (_, settings) = planned_for(&on_mismatch("warn"), home.path(), false);
-    assert!(settings["hooks"].get("PreToolUse").is_none());
-}
-
-#[test]
-fn leaving_handover_keeps_an_empty_tool_list_that_was_not_ours() {
-    let before = r#"{"hooks": {"PreToolUse": []}}"#;
-    let home = home_with(Some(before));
-    let (_, settings) = planned_for(&on_mismatch("warn"), home.path(), false);
-    assert_eq!(settings["hooks"]["PreToolUse"], json!([]));
-}
-
-#[test]
-fn a_tool_list_that_is_no_list_is_left_alone_unless_the_hook_is_wanted() {
+fn a_tool_list_that_is_no_list_is_refused_like_any_other_event() {
     let before = r#"{"hooks": {"PreToolUse": "example"}}"#;
     let home = home_with(Some(before));
-    let (_, settings) = planned_for(&on_mismatch("warn"), home.path(), false);
-    assert_eq!(settings["hooks"]["PreToolUse"], json!("example"));
     let error = Claude
-        .install_plan(&on_mismatch("handover"), Path::new(EXE), home.path(), false)
+        .install_plan(&on_mismatch("warn"), Path::new(EXE), home.path(), false)
         .unwrap_err();
     assert!(error.to_string().contains("hooks.PreToolUse"), "{error}");
 }

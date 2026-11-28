@@ -76,6 +76,33 @@ fn a_strict_update_never_writes_over_a_file_larger_than_the_bound() {
 }
 
 #[test]
+fn a_strict_update_that_grows_the_file_past_the_bound_is_refused_and_keeps_the_old_file() {
+    let (_dir, store) = store();
+    store
+        .update_pins(|pins| {
+            pins.dirs
+                .insert("/home/example-user/work".to_string(), "work".to_string());
+        })
+        .unwrap();
+    let kept = fs::read(store.root().join(PINS)).unwrap();
+    // 6,000 keys of 200 characters are more than 1 MiB as written.
+    let result = store.update_pins(|pins| {
+        for number in 0..6_000 {
+            pins.dirs
+                .insert(format!("/{number:0>199}"), "work".to_string());
+        }
+    });
+    let (kind, path) = io_fault(result);
+    assert_eq!(kind, io::ErrorKind::InvalidData);
+    assert_eq!(path, store.root().join(PINS));
+    // What was decided before is still there, and still readable.
+    assert_eq!(fs::read(store.root().join(PINS)).unwrap(), kept);
+    let pins = store.pins().unwrap();
+    assert_eq!(pins.dirs.len(), 1);
+    assert_eq!(names(store.root()), [LOCK_FILE, PINS]);
+}
+
+#[test]
 fn updates_anywhere_in_the_store_share_one_lock_file_in_the_root() {
     let (_dir, store) = store();
     store
@@ -226,6 +253,16 @@ fn concurrent_updates_leave_the_lock_file_and_no_temporary_file() {
     assert_eq!(names(store.root()), [LOCK_FILE, "count.json"]);
 }
 
+/// Sets the flag when dropped, so that a reader that polls it ends on
+/// unwinding as it does on a normal end.
+struct StopReader<'a>(&'a AtomicBool);
+
+impl Drop for StopReader<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 #[test]
 fn a_reader_never_sees_a_half_written_file() {
     const WRITES: u64 = 300;
@@ -236,6 +273,7 @@ fn a_reader_never_sees_a_half_written_file() {
     let list = |first: u64| -> Vec<u64> { (first..first + LENGTH).collect() };
     store.write("list.json", &list(0)).unwrap();
     let done = AtomicBool::new(false);
+    let started = AtomicBool::new(false);
     let complete_reads = thread::scope(|scope| {
         let reader = scope.spawn(|| {
             let mut complete = 0_u64;
@@ -246,6 +284,7 @@ fn a_reader_never_sees_a_half_written_file() {
                             .expect("a reader saw a file that is not whole JSON");
                         assert_eq!(seen.len() as u64, LENGTH);
                         complete += 1;
+                        started.store(true, Ordering::Release);
                     }
                     // On Unix the file is always there. Only Windows may
                     // refuse a read while the file is being replaced.
@@ -255,6 +294,14 @@ fn a_reader_never_sees_a_half_written_file() {
             }
             complete
         });
+        // However the write loop ends, a panic included, the reader is told
+        // to stop before the scope waits for it.
+        let _stop = StopReader(&done);
+        // The reader has seen the file at least once before the writes
+        // start, or has ended without doing so.
+        while !started.load(Ordering::Acquire) && !reader.is_finished() {
+            thread::yield_now();
+        }
         for round in 1..=WRITES {
             store.write("list.json", &list(round)).unwrap();
         }

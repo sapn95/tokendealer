@@ -53,7 +53,7 @@ pub use keys::{reading_key, safe_name, session_key, sessions_dir};
 pub use lock::PATIENT_LOCK_WAIT;
 pub use records::{PINS, Pins, SESSION_TTL_DAYS, Session};
 
-use files::{invalid, load, load_strict, save};
+use files::{invalid, load, load_strict, save, save_strict};
 use keys::key_fault;
 use lock::{LOCK_WAIT, acquire};
 
@@ -115,7 +115,7 @@ impl Store {
     /// This and every other method refuses a malformed key with
     /// [`Error::Usage`] before anything touches the disk: a key that is empty,
     /// absolute, contains a backslash, a colon or a NUL, has a component that
-    /// is empty or made only of dots, or names the lock file.
+    /// is empty or made only of dots, or names the lock file, in any letter case.
     pub fn read<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
         load(&self.path(key)?)
     }
@@ -172,7 +172,9 @@ impl Store {
     /// Only a missing file starts from `T::default()`. A file that is there
     /// but does not parse, or is larger than 1 MiB, is [`Error::Io`] of the
     /// kind `InvalidData`; `change` does not run and the file stays as it
-    /// is, for the user to repair or remove.
+    /// is, for the user to repair or remove. So is a result that is larger
+    /// than 1 MiB as written, which a strict read would refuse: the change is
+    /// then not written and the file stays as it was.
     ///
     /// The lock is waited for 250 ms at most, or [`PATIENT_LOCK_WAIT`] in a
     /// [`Store::patient`] store; after that the update fails with
@@ -188,7 +190,7 @@ impl Store {
         let _lock = self.lock()?;
         let mut value = load_strict(&path)?.unwrap_or_default();
         let result = change(&mut value);
-        save(&path, &value)?;
+        save_strict(&path, &value)?;
         Ok(result)
     }
 

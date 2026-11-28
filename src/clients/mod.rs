@@ -272,6 +272,14 @@ pub trait Client: Sync {
     /// The name of the official command-line program on `PATH`.
     fn program(&self) -> &'static str;
 
+    /// The names this client gives its shell tool in a tool-call hook: the
+    /// tools whose `command` input is a command line that the client runs in
+    /// a shell. A session outside its profile may run the hand-over command
+    /// through one of these and through no other tool, whatever input a call
+    /// to another tool carries. A name that is not listed here never gets
+    /// that allowance, so an unknown name fails closed.
+    fn shell_tools(&self) -> &'static [&'static str];
+
     /// The environment variables that choose an account or a backend. A
     /// handed-over task starts with all of them cleared, so that a token from
     /// one profile cannot ride along into the other.

@@ -90,6 +90,23 @@ machine. A Copilot session that ends in the middle of a turn is counted
 through the usage records of its calls, and one that goes on in a later month
 adds to that month only what it used there.
 
+## Shell tools
+
+The hand-over lets a session outside its profile run `tokendealer` only
+through the shell tool of its own client. A tool call counts as a shell call
+when its tool name is in this table and its input has a `command`. Names are
+compared exactly.
+
+| Client | Shell tool names | How they were confirmed |
+| --- | --- | --- |
+| Claude Code | `Bash`, `PowerShell` | `Bash` is the `tool_name` of every shell call in the session transcripts on this machine. `claude --help` names "Bash, PowerShell" as the tools that run commands. No `PowerShell` call was seen here. |
+| Kiro | `execute_bash`, `shell` | `kiro-cli` 3.7.0: the session logs in `~/.kiro/sessions` hold `execute_bash` calls and `shell` calls with a `command` input, and a local `PreToolUse` hook is written for `execute_bash`. That a hook payload carries `shell` was not captured, so that name is an assumption. |
+| Copilot CLI | `bash`, `powershell` | Copilot 1.0.117: `copilot help hooks` shows the `preToolUse` matcher `bash\|powershell`, and its session state holds `bash` calls. `shell` is the name of a permission rule, not of a tool, so it is not listed. |
+
+A `command` on any other tool, such as a file tool with an extra `command`
+member, never gets the allowance. The names are the `shell_tools` method of
+the `Client` trait.
+
 ## Session variables
 
 A session names itself to the commands it runs through one variable per
@@ -116,7 +133,9 @@ defaults and are the ones `setup` asks:
 | `account_file` | The file `accounts` reads, for a pot's `require` entry | none |
 | `limit_units` | The units a pot's `limit` may be in; none means `setup` asks no limit | none |
 
-List only directories the adapter can really read. A new client also needs a
+List only directories the adapter can really read. A new client also names its shell tools in `shell_tools`, which has no
+default, so that a hand-over never allows a command on a tool it does not
+know. It also needs a
 `ClientKind` variant, which is the one place its name is added.
 
 ## Taking a client out again

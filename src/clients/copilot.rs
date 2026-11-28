@@ -149,6 +149,17 @@ impl Client for Copilot {
         PROGRAM
     }
 
+    /// `bash` and `powershell`.
+    ///
+    /// Measured on this machine with Copilot CLI 1.0.117: `copilot help
+    /// hooks` shows the matcher `bash|powershell` for a `preToolUse` hook,
+    /// which is a regular expression over the whole tool name, and the
+    /// session state holds `bash` calls. `shell` is the name of a permission
+    /// rule (`--allow-tool='shell(...)'`), not of a tool, so it is not listed.
+    fn shell_tools(&self) -> &'static [&'static str] {
+        &["bash", "powershell"]
+    }
+
     /// `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `COPILOT_HOME`,
     /// `GH_HOST`, `COPILOT_GH_HOST`, and the variables that switch to another
     /// model provider: `COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_TYPE`,

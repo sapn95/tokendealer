@@ -80,6 +80,20 @@ impl Client for Kiro {
         PROGRAM
     }
 
+    /// `execute_bash` and `shell`.
+    ///
+    /// Measured on this machine with `kiro-cli` 3.7.0: the session logs in
+    /// `~/.kiro/sessions` hold `execute_bash` calls (the name in the local
+    /// `PreToolUse` hook that matches shell calls) and `shell` calls with a
+    /// `command` input, which is the name of the v3 engine and of the tool
+    /// list in the example agent file. That a hook payload carries `shell`
+    /// under `tool_name` was not captured: it is an assumption, and listing
+    /// both only costs that a custom tool of this name could use the
+    /// allowance.
+    fn shell_tools(&self) -> &'static [&'static str] {
+        &["execute_bash", "shell"]
+    }
+
     /// Credits, which is all Kiro counts.
     fn limit_units(&self) -> &'static [Unit] {
         &[Unit::Credits]

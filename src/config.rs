@@ -801,6 +801,16 @@ impl Pot {
                         .to_string(),
                 );
             }
+            // A relative path would be read in the directory of the task,
+            // which the repository and the assistant control; a settings
+            // file can hold hooks that run commands.
+            let anchored = value == "~" || value.starts_with("~/") || value.starts_with("~\\");
+            if flag == "--settings" && !anchored && !paths::is_absolute(value, cfg!(windows)) {
+                return self.invalid(
+                    "args has --settings with a relative path; write it from the root or from ~/"
+                        .to_string(),
+                );
+            }
         }
         Ok(())
     }
@@ -2228,6 +2238,22 @@ profiles = ["private"]
             "\"--model\", \"example-model\", \"--fallback-model=example-small\", \
              \"--settings\", \"~/example.json\""
         ));
+    }
+
+    #[test]
+    fn claude_code_settings_from_a_relative_path_are_refused() {
+        let pot = |path: &str| {
+            format!(
+                "version = 1\n[[profile]]\nname = \"work\"\npaths = [\"/srv/work/*\"]\n\
+                 [[pot]]\nid = \"p\"\nclient = \"claude-code\"\nprofiles = [\"work\"]\n\
+                 args = [\"--settings\", \"{path}\"]\n"
+            )
+        };
+        for relative in ["settings.json", "./settings.json", "../x/settings.json"] {
+            let error = Config::parse(&pot(relative)).unwrap_err().to_string();
+            assert!(error.contains("relative path"), "{relative}: {error}");
+        }
+        assert!(Config::parse(&pot("~/.claude/settings.work.json")).is_ok());
     }
 
     #[test]

@@ -379,12 +379,15 @@ The mode says how much the task may do, and the default is `read`:
 `settings.max_mode` is `read` unless you raise it, and `run` refuses a higher
 `--mode`, so the third command above needs `max_mode = "write"`.
 
-A pot's `args` cannot widen the mode, because they may only carry a few
-flags, each with its value:
+A pot's `args` may only carry a few flags, each with its value, so they cannot
+switch off the mode's own flags. A settings file or an agent file that a pot
+names can still grant tools; it is the pot owner's, and tokendealer does not
+read it:
 
-- Claude Code: `--model`, `--fallback-model` and `--settings` with the path
-  of a settings file. A `--settings` value that starts with `{` is inline
-  JSON and is refused.
+- Claude Code: `--model`, `--fallback-model` and `--settings` with the
+  absolute path of a settings file, or one that starts with `~/`. A relative
+  path, which the task's directory would decide, and inline JSON are
+  refused.
 - Kiro: `--agent` and `--model`.
 - Copilot: `--model` and `--agent`.
 

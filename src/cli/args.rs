@@ -81,6 +81,22 @@ pub(super) enum Command {
         #[arg(long)]
         remove: bool,
     },
+    /// Find the clients on this machine, ask a few questions and write the configuration
+    ///
+    /// Looks for each client's program on PATH, its version, its directories,
+    /// whether our hooks are in them and which accounts they are signed in
+    /// to, and offers profile rules from the remotes of the repositories in a
+    /// directory you name. Then it asks about the profiles, one pot for each
+    /// client directory and the settings that matter, shows the file, and
+    /// writes it after you say so. A configuration that is there is never
+    /// written over silently: you see the change, and the old file is kept
+    /// as a backup. Afterwards it offers to install the hooks of each client,
+    /// as `install <client> --apply` does, and ends with the summary of
+    /// `doctor`.
+    ///
+    /// Nothing is sent anywhere. Questions need a terminal; with --yes every
+    /// question takes its default and none is asked.
+    Setup(SetupArgs),
     /// Check configuration, clients and hook files
     Doctor,
     /// Work with the configuration file
@@ -104,6 +120,27 @@ pub(super) enum Command {
         #[arg(long = "chain-b64")]
         chain_b64: Option<String>,
     },
+}
+
+/// What `tokendealer setup` is given on the command line.
+#[derive(Debug, clap::Args)]
+pub(super) struct SetupArgs {
+    /// Take the default of every question and ask none, so that no terminal
+    /// is needed; refuses to replace a configuration unless --force is given
+    #[arg(long)]
+    pub(super) yes: bool,
+    /// Show the configuration that would be written and write nothing
+    #[arg(long)]
+    pub(super) dry_run: bool,
+    /// Replace a configuration that is there without asking; the old file is
+    /// kept as a backup
+    #[arg(long)]
+    pub(super) force: bool,
+    /// The directory to read repository remotes from, for profile rules;
+    /// only repositories below it are looked at. The parent of the current
+    /// directory when left out
+    #[arg(long, value_name = "DIR")]
+    pub(super) scan: Option<PathBuf>,
 }
 
 /// What `tokendealer run` is given on the command line.

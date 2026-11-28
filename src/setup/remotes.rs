@@ -1,0 +1,122 @@
+//! Offering profile rules from the git remotes of a directory the user names.
+//!
+//! The walk stays inside the directory it is given. It does not follow a
+//! symbolic link, does not read a hidden directory, does not go into a
+//! repository, and reads nothing of a repository but the remotes in its own
+//! `.git/config`, through [`git::remotes_at`], which strips credentials.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::git;
+
+/// How many levels below the named directory are looked at. A checkout lives
+/// in `<dir>/<repo>` or `<dir>/<group>/<repo>`, rarely deeper.
+const MAX_DEPTH: usize = 3;
+
+/// How many directories one scan visits at most.
+const MAX_VISITED: usize = 5_000;
+
+/// How many groups are offered at most.
+pub const MAX_GROUPS: usize = 20;
+
+/// Directories that hold other people's checkouts or build output, never
+/// the user's own repositories.
+const SKIPPED: [&str; 2] = ["node_modules", "target"];
+
+/// The repositories of one host and owner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteGroup {
+    /// What the group is: `git.example.com/team`.
+    pub key: String,
+    /// The glob a profile rule would hold for it: `git.example.com/team/*`.
+    pub pattern: String,
+    /// How many of the repositories found have a remote there.
+    pub repos: usize,
+}
+
+/// The remotes of the repositories below `dir`, grouped by host and owner,
+/// the biggest group first.
+pub fn scan(dir: &Path, home: &Path) -> Vec<RemoteGroup> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for repo in repositories(dir, home) {
+        let keys: BTreeSet<String> = repo.iter().map(|remote| group_key(remote)).collect();
+        for key in keys {
+            *counts.entry(key).or_default() += 1;
+        }
+    }
+    let mut groups: Vec<RemoteGroup> = counts
+        .into_iter()
+        .map(|(key, repos)| RemoteGroup {
+            pattern: format!("{key}/*"),
+            key,
+            repos,
+        })
+        .collect();
+    groups.sort_by(|a, b| b.repos.cmp(&a.repos).then_with(|| a.key.cmp(&b.key)));
+    groups.truncate(MAX_GROUPS);
+    groups
+}
+
+/// The group a remote belongs to: its host and, when the path has a repository
+/// below an owner, the owner: `host/owner/repo` is `host/owner`, and anything
+/// shorter is the host.
+fn group_key(remote: &str) -> String {
+    let mut parts = remote.splitn(3, '/');
+    let host = parts.next().unwrap_or_default();
+    match (parts.next(), parts.next()) {
+        (Some(owner), Some(_)) => format!("{host}/{owner}"),
+        _ => host.to_string(),
+    }
+}
+
+/// The remotes of every repository at or below `dir`, one list per
+/// repository that has any.
+fn repositories(dir: &Path, home: &Path) -> Vec<Vec<String>> {
+    let mut found = Vec::new();
+    let mut queue: Vec<(PathBuf, usize)> = vec![(dir.to_path_buf(), 0)];
+    let mut visited = 0;
+    while let Some((current, depth)) = queue.pop() {
+        visited += 1;
+        if visited > MAX_VISITED {
+            break;
+        }
+        if fs::symlink_metadata(current.join(".git")).is_ok() {
+            let remotes = git::remotes_at(&current, home);
+            if !remotes.is_empty() {
+                found.push(remotes);
+            }
+            continue;
+        }
+        if depth < MAX_DEPTH {
+            queue.extend(
+                children(&current)
+                    .into_iter()
+                    .map(|child| (child, depth + 1)),
+            );
+        }
+    }
+    found
+}
+
+/// The directories directly inside `dir` that a scan goes into: no link, no
+/// hidden directory and none of [`SKIPPED`]. Sorted, so that a scan that
+/// stops at its limit stops at the same place every time.
+fn children(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            !name.starts_with('.') && !SKIPPED.contains(&name.as_str())
+        })
+        .map(|entry| entry.path())
+        .collect();
+    dirs.sort();
+    dirs.reverse();
+    dirs
+}

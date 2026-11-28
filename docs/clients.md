@@ -92,6 +92,28 @@ client: `CLAUDE_CODE_SESSION_ID`, `KIRO_SESSION_ID` and
 `COPILOT_AGENT_SESSION_ID`. For Copilot this is the variable its help
 documents.
 
+## Adding a client
+
+A client is an adapter that implements the `Client` trait in
+`src/clients/mod.rs`. `tokendealer setup` finds it through that trait alone, so
+its code needs no change. Beyond the methods every adapter has, these have
+defaults and are the ones `setup` asks:
+
+| Method | What `setup` uses it for | Default |
+| --- | --- | --- |
+| `program_names` | The names the program may have on `PATH`; the first one found counts | `[program()]` |
+| `version_args` | The arguments that make it print its version | `--version` |
+| `default_home` | Where the client keeps its files when nothing names another place | the default of `client_dirs` |
+| `home_siblings` | A name prefix and marker files for other directories the adapter can read, such as `.copilot-` | none |
+| `discover_homes` | Every directory that exists: the default one, the one `dir_env` names, the siblings | built from the three above |
+| `hook_files` | Where `install` writes entries of ours, to tell whether the hooks are in place | `hooks/tokendealer.json` |
+| `accounts` | Logins the client's files already show, never secrets | none |
+| `account_file` | The file `accounts` reads, for a pot's `require` entry | none |
+| `limit_units` | The units a pot's `limit` may be in; none means `setup` asks no limit | none |
+
+List only directories the adapter can really read. A new client also needs a
+`ClientKind` variant, which is the one place its name is added.
+
 ## Taking a client out again
 
 See [uninstall.md](uninstall.md).

@@ -23,6 +23,7 @@ mod overview;
 mod profile;
 mod refresh;
 mod scene;
+mod setup;
 mod status;
 mod statusline;
 #[cfg(test)]
@@ -148,6 +149,7 @@ fn answer(command: Command, started: Instant) -> Result<Output> {
         Command::Hook { client, event } => hook::run(client, event.as_deref()),
         Command::Statusline { chain_b64 } => statusline::run(chain_b64.as_deref(), started),
         Command::Doctor => doctor::run(),
+        Command::Setup(args) => setup::run(&args),
         Command::Status { json, profile, all } => {
             in_world(|scene, world| status::show(world, &scene.cwd, json, profile.as_deref(), all))
         }

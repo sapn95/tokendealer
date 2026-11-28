@@ -42,7 +42,10 @@ belongs to, `quota` and `rank` decide which pot to use next, and `dealer`
 turns a hook event into a decision. The third is how each client is spoken to:
 `clients` holds one adapter per client, `exec` decides what may be handed to a
 client, `process` starts it and `install` writes its hook files. The rest is
-the command line (`cli`), `doctor`, `render`, `glob` and `error`.
+the command line (`cli`), `doctor`, `setup`, `render`, `glob` and `error`.
+`setup` holds the discovery, the questions and the text of a first
+configuration. It asks each adapter what it needs through the `Client` trait
+and names no client itself; the command in `cli/setup.rs` runs it in order.
 
 The map shows the main dependencies, not every one.
 

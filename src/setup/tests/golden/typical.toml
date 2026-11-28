@@ -1,0 +1,76 @@
+# tokendealer configuration, written by `tokendealer setup`.
+#
+# Edit it by hand whenever you like, then run `tokendealer config check`,
+# which reads it back and says what it understood. A key it does not know is
+# an error, so a misspelt rule cannot go unnoticed. `tokendealer config
+# example` prints every key there is, each with a comment and its default;
+# a key that is not in this file has that default.
+version = 1
+
+[settings]
+# What a hook does when no rule and no pin names a profile:
+#   "ask"     the assistant is told to ask you and to record the answer
+#   "block"   the prompt is refused until you pin a profile
+#   "ignore"  nothing
+unknown_profile = "ask"
+# What a hook does when a session runs on a pot its profile may not use:
+# "warn", "block" or "ignore".
+on_mismatch = "warn"
+
+# A profile is a context that must not mix with the others. Profiles are tried
+# in the order written and the first one with a matching rule wins, so put the
+# stricter profile first.
+[[profile]]
+name = "work"
+# Globs on host/path of the repository's remotes, whatever the case.
+# * is any text, slashes included, and ? is one character.
+remotes = ["git.example.com/team/*"]
+# Globs on the directory a session runs in, such as "~/work/*":
+# paths = []
+
+[[profile]]
+name = "private"
+# Globs on host/path of the repository's remotes, whatever the case.
+# * is any text, slashes included, and ? is one character.
+remotes = ["code.example.com/example-user/*", "example.org/*"]
+# Globs on the directory a session runs in, such as "~/work/*":
+# paths = []
+
+# A pot is one quota: a subscription, a seat, a budget. Among equal pots the
+# one written first is used first.
+# claude-code in ~/.claude
+[[pot]]
+id = "claude-work"
+client = "claude-code"
+profiles = ["work"]
+cost = "metered"
+priority = 2
+
+# kiro in ~/.kiro
+[[pot]]
+id = "kiro"
+client = "kiro"
+profiles = ["work", "private"]
+cost = "flat"
+priority = 0
+limit = { amount = 1000, unit = "credits" }
+
+# copilot in ~/.copilot-work
+[[pot]]
+id = "copilot-work"
+client = "copilot"
+profiles = ["work"]
+home = "~/.copilot-work"
+cost = "flat"
+priority = 0
+limit = { amount = 12.5, unit = "requests" }
+require = [{ file = "~/.copilot-work/config.json", contains = "example-work-login" }]
+
+# copilot in ~/.copilot
+[[pot]]
+id = "copilot"
+client = "copilot"
+profiles = ["private"]
+cost = "flat"
+priority = 0
+require = [{ file = "~/.copilot/config.json" }]

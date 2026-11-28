@@ -11,7 +11,8 @@
 //!   [`dealer`] turns a hook event into a decision.
 //! - **How each client is spoken to**: [`clients`] holds one adapter per
 //!   client; [`exec`] decides what may be handed to a client and [`process`]
-//!   starts it; [`install`] writes its hook files.
+//!   starts it; [`install`] writes its hook files; [`setup`] finds the clients
+//!   on a machine and writes a first configuration.
 //!
 //! Nothing in here talks to a network, and nothing stores the text of a prompt.
 
@@ -31,6 +32,7 @@ pub mod profile;
 pub mod quota;
 pub mod rank;
 pub mod render;
+pub mod setup;
 pub mod store;
 pub mod time;
 

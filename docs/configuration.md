@@ -8,7 +8,10 @@ file have pages of their own: [profiles.md](profiles.md) and
 
 ## Where the file is
 
-Write the commented example to where tokendealer looks for its configuration:
+The quickest way to a first file is `tokendealer setup`, which finds the
+clients on this machine, asks a few questions and writes it; see
+[install.md](install.md#setting-up). To start from the commented example
+instead, write it to where tokendealer looks for its configuration:
 
 ```sh
 tokendealer config init

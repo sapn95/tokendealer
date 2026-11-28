@@ -57,14 +57,15 @@ Archives, checksums and attestation are described in the
 ## Quick start
 
 ```sh
-tokendealer config init                  # write the commented example, then edit it
-tokendealer config check                 # read it back
-tokendealer install claude-code          # show what would change
-tokendealer install claude-code --apply  # write it; also kiro, copilot
+tokendealer setup                        # find the clients, ask a few questions, write the configuration
 tokendealer status                       # the pots of the current profile, best first
 tokendealer doctor                       # configuration, clients and hook files
 tokendealer run -- summarise the open TODOs in this repository
 ```
+
+`setup` offers to install the hooks as its last step. To do it by hand, or to
+start from the commented example instead, use `tokendealer config init`,
+`tokendealer config check` and `tokendealer install <client> --apply`.
 
 Readings arrive as the clients are used. Until then a pot says `nothing known
 yet` and is assumed usable.

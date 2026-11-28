@@ -6,8 +6,8 @@
 # "Documentation or private" was the rule until 2026-10-25, and private space
 # was too wide to mean anything: an address an employer's network hands out is
 # a 10.x address, so a route, a proxy or a host copied off this machine would
-# have passed a lint that was only looking for public ones. That is the hole
-# two live addresses came through in sapn95/vpnbar, which ran the same check.
+# have passed a lint that was only looking for public ones. That is how live
+# addresses got through in another repository that ran the same check.
 # This repository writes no address at all, so the private prefixes are not
 # allowed as a class either. A fixture that needs one adds the prefix here, one
 # at a time, and says in this file what it invents.

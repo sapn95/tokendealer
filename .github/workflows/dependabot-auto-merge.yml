@@ -15,7 +15,7 @@
 # What decides "green" is GitHub's rollup for the commit, not check names
 # written into this file — hardcoding those is how the copies of this file
 # stop being one file. mergeStateStatus alone is not enough: it speaks for the
-# required checks, and on a repository without branch protection (the tap) it
+# required checks, and on a repository without required checks it
 # speaks for nothing, so the merge additionally waits until every check that
 # is not this workflow's own has passed or been skipped.
 #

@@ -543,6 +543,39 @@ fn a_session_pin_against_a_remotes_rule_is_refused_with_exit_code_3() {
 }
 
 #[test]
+fn an_empty_session_id_is_refused_and_pins_nothing() {
+    let bench = Bench::standard();
+    // What `--session "$CLAUDE_CODE_SESSION_ID"` gives where the variable is
+    // not set, a blank, and ids the store would also keep under `_`.
+    for id in ["", " ", "..", "_"] {
+        let set = [
+            "profile",
+            "set",
+            "private",
+            "--client",
+            "claude-code",
+            "--session",
+            id,
+        ];
+        let ran = bench.call(&set).run();
+        assert_eq!(ran.code, 2, "{ran:?}");
+        assert!(ran.err.contains("not a usable session id"), "{ran:?}");
+        let unset = [
+            "profile",
+            "unset",
+            "--client",
+            "claude-code",
+            "--session",
+            id,
+        ];
+        let ran = bench.call(&unset).run();
+        assert_eq!(ran.code, 2, "{ran:?}");
+        assert!(ran.err.contains("not a usable session id"), "{ran:?}");
+    }
+    assert_eq!(files_below(&bench.state()), Vec::<PathBuf>::new());
+}
+
+#[test]
 fn a_pin_answers_where_no_rule_does() {
     let bench = Bench::standard();
     let cwd = bench.dir("elsewhere");

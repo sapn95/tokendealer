@@ -367,3 +367,105 @@ fn a_directory_that_cannot_be_searched_on_the_way_stops_run_and_not_a_hook() {
     let said = found.stops_run().unwrap();
     assert!(said.contains("cannot be searched"), "{said}");
 }
+
+#[cfg(unix)]
+#[test]
+fn the_flag_to_open_without_waiting_is_taken_per_system_and_architecture() {
+    use crate::project::find::o_nonblock_for;
+    for arch in [
+        "x86",
+        "x86_64",
+        "arm",
+        "aarch64",
+        "riscv64",
+        "s390x",
+        "powerpc",
+        "powerpc64",
+        "loongarch64",
+    ] {
+        for os in ["linux", "android"] {
+            assert_eq!(o_nonblock_for(os, arch), Some(0o4000), "{os} {arch}");
+        }
+    }
+    for os in ["macos", "ios", "freebsd", "openbsd", "netbsd", "dragonfly"] {
+        for arch in ["x86_64", "aarch64"] {
+            assert_eq!(o_nonblock_for(os, arch), Some(0x0004), "{os} {arch}");
+        }
+    }
+    // MIPS, SPARC and others have another value, or none that was looked at.
+    for (os, arch) in [
+        ("linux", "mips"),
+        ("linux", "mips64"),
+        ("linux", "sparc64"),
+        ("linux", "riscv32"),
+        ("android", "mips"),
+        ("solaris", "x86_64"),
+        ("illumos", "x86_64"),
+        ("haiku", "x86_64"),
+        ("windows", "x86_64"),
+    ] {
+        assert_eq!(o_nonblock_for(os, arch), None, "{os} {arch}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_flag_of_the_host_is_known_where_the_tests_run() {
+    let flag = crate::project::find::o_nonblock_for(std::env::consts::OS, std::env::consts::ARCH);
+    assert!(flag.is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unsearchable_directory_far_above_is_not_taken_for_no_file() {
+    let tree = Tree::new();
+    let shut = tree.dir("home/repo/shut");
+    let deep = tree.dir("home/repo/shut/a/b/c");
+    mode(&shut, 0o600);
+    let blind = fs::metadata(deep.join(FILE_NAME)).map_or_else(
+        |error| error.kind() != std::io::ErrorKind::NotFound,
+        |_| false,
+    );
+    let found = tree.found(&config(), &deep);
+    mode(&shut, 0o700);
+    if !blind {
+        // Root searches every directory.
+        return;
+    }
+    let Found::Ignored { why, .. } = &found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(*why, Untrusted::Unsearchable);
+    assert!(found.stops_run().is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_nothing_stops_the_search_and_is_unreadable() {
+    let tree = Tree::new();
+    tree.project(&tree.dir("home/repo"), "[settings]\nmax_mode = \"read\"\n");
+    let inner = tree.dir("home/repo/inner");
+    let link = inner.join(FILE_NAME);
+    std::os::unix::fs::symlink(inner.join("missing.toml"), &link).unwrap();
+    let found = tree.found(&config(), &inner);
+    let Found::Ignored { file, why } = &found else {
+        panic!("{found:?}");
+    };
+    assert_eq!((file, *why), (&link, Untrusted::Unreadable));
+    assert!(found.stops_run().is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_directory_is_still_no_file() {
+    let tree = Tree::new();
+    let repo = tree.dir("home/repo");
+    let file = tree.project(&repo, "[settings]\nmax_mode = \"read\"\n");
+    let inner = tree.dir("home/repo/inner");
+    std::os::unix::fs::symlink(&repo, inner.join(FILE_NAME)).unwrap();
+    let found = tree.found(&config(), &inner);
+    let Found::Applied { file: used, .. } = &found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(used, &file);
+}

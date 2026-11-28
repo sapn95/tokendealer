@@ -52,11 +52,14 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   calls that are not a plain call of this program. It does not stop an
   assistant that is allowed a tool from `handover_tools` from misusing that
   tool, so the default list holds only two tools that touch nothing.
-- The lexer that reads a shell command is for POSIX quoting. On Windows a
-  path with backslashes is read as escapes, so a command that names this
-  program by such a path is refused. The bare `tokendealer` works.
-  A command that starts a program through another one, such as `env
-  tokendealer run`, is refused too.
+- The lexer that reads a shell command accepts only what a POSIX shell and
+  PowerShell read the same way. A backslash outside single quotes is refused
+  on every platform, because the two disagree on what it escapes. So a
+  command that names this program by a Windows path with backslashes is
+  refused, and the bare `tokendealer` works. An unquoted program word with
+  `*`, `?`, `[`, `]`, `{`, `}` or `~` is refused too, because a shell may
+  expand it into another program. A command that starts a program through
+  another one, such as `env tokendealer run`, is refused as well.
 - A client that cannot refuse a tool call gets the context only. Today all
   three can.
 - A project file can tighten `max_mode` and can also switch guards off for its

@@ -66,11 +66,18 @@ hand the work over. `handover` sits between the two:
 
 Whether a call is a shell call depends on its input having a `command` that
 is text, not on the tool's name, so it works the same for Claude Code, Kiro
-and Copilot. The command line is read by a small lexer for POSIX quoting
-(`src/commandline.rs`). It refuses `;`, `&`, `|`, `<`, `>` and a line break
+and Copilot. The command line is read by a small lexer (`src/commandline.rs`) that
+accepts only what a POSIX shell and PowerShell read the same way, because the
+client may run either. It refuses `;`, `&`, `|`, `<`, `>` and a line break
 outside quotes, `$` and a backtick outside single quotes (so `$(...)` inside
 double quotes is refused), and, to be safe, a parenthesis outside quotes. It
-runs nothing and expands nothing. Anything it does not understand is refused.
+refuses a backslash anywhere outside single quotes: in a POSIX shell it
+escapes a double quote, in PowerShell it does not, so `"task\"; whoami; #"` is
+one word to the first and runs `whoami` in the second. It refuses an unquoted
+program word with `*`, `?`, `[`, `]`, `{`, `}` or `~`, which a shell may
+expand into another program, and the typographic quotes that PowerShell reads
+as quotes. It runs nothing and expands nothing. Anything it does not
+understand is refused.
 
 ```sh
 tokendealer run -- 'summarise the open TODOs'      # allowed

@@ -46,7 +46,6 @@ flowchart LR
 | Windows | `winget install sapn95.tokendealer` |
 | Windows | `scoop bucket add sapn95 https://github.com/sapn95/scoop-bucket; scoop install sapn95/tokendealer` |
 | Windows | `choco install tokendealer` |
-| Arch Linux | `yay -S tokendealer-bin` |
 | Debian, Ubuntu | `sudo apt install ./tokendealer_<version>-1_amd64.deb`, from the release |
 | Fedora, RHEL | `sudo dnf install ./tokendealer-<version>-1.x86_64.rpm`, from the release |
 | any, with Rust | `cargo binstall tokendealer`, or `cargo install --locked tokendealer` to compile |

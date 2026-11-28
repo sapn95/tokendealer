@@ -14,7 +14,6 @@ or read [clients.md](clients.md).
 | Windows | `winget install sapn95.tokendealer` |
 | Windows | `scoop bucket add sapn95 https://github.com/sapn95/scoop-bucket; scoop install sapn95/tokendealer` |
 | Windows | `choco install tokendealer` |
-| Arch Linux | `yay -S tokendealer-bin` |
 | Debian, Ubuntu | `sudo apt install ./tokendealer_<version>-1_amd64.deb`, from the release |
 | Fedora, RHEL | `sudo dnf install ./tokendealer-<version>-1.x86_64.rpm`, from the release |
 | any, with Rust | `cargo binstall tokendealer`, or `cargo install --locked tokendealer` to compile |
@@ -74,7 +73,7 @@ it is set up in the repository:
 | --- | --- | --- |
 | crates.io | variable `PUBLISH_CRATE=true` | publish the first version by hand, then add this workflow as a trusted publisher |
 | winget | secret `WINGET_TOKEN` | a classic token with `public_repo`; the first version goes in by hand with `komac new` |
-| AUR | secret `AUR_SSH_KEY` | an AUR account with the public half of that key |
+| AUR | secret `AUR_SSH_KEY` | an AUR account with the public half of that key; not set up, so there is no `tokendealer-bin` package yet |
 | Chocolatey | secret `CHOCOLATEY_API_KEY` | a community.chocolatey.org account; a new package waits for moderation |
 
 `Formula/tokendealer.rb` is the formula the tap copies, `packaging/` holds the

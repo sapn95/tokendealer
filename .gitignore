@@ -1,2 +1,5 @@
 # Build output.
 /target/
+
+# Where the release job puts a binary for nfpm.
+/package/

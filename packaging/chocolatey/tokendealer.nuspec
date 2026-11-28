@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- @VERSION@ is filled in by build.ps1; do not pack this file directly. -->
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>tokendealer</id>
+    <version>@VERSION@</version>
+    <title>tokendealer</title>
+    <authors>Sebastian Winterberger</authors>
+    <owners>sapn95</owners>
+    <projectUrl>https://github.com/sapn95/tokendealer</projectUrl>
+    <projectSourceUrl>https://github.com/sapn95/tokendealer</projectSourceUrl>
+    <docsUrl>https://github.com/sapn95/tokendealer/blob/main/README.md</docsUrl>
+    <bugTrackerUrl>https://github.com/sapn95/tokendealer/issues</bugTrackerUrl>
+    <licenseUrl>https://github.com/sapn95/tokendealer/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <copyright>Copyright (c) Sebastian Winterberger</copyright>
+    <releaseNotes>https://github.com/sapn95/tokendealer/releases/tag/v@VERSION@</releaseNotes>
+    <tags>cli quota hooks claude-code copilot kiro rust</tags>
+    <summary>Knows what each coding-assistant subscription has left, keeps work and private apart, and hands tasks to the official CLIs</summary>
+    <description>
+tokendealer knows what each coding-assistant subscription has left, keeps work and private apart, and hands a task to another client's official command-line program.
+
+Claude Code, Kiro and GitHub Copilot each count their quota on a clock of its own. tokendealer calls each quota a pot. It reads what a pot has left from files the clients keep on this machine, puts the pots in the order to use them so that nothing paid for expires unused, tells every session which profile it is in and whether its pot belongs to that profile, and can pass a bounded task to the client of another pot.
+
+It uses the clients as they are, through their documented hooks, flags and files. It opens no network connection, touches no credential and keeps nothing of a prompt.
+
+## Package notes
+
+* The package downloads the release zip from GitHub and checks its SHA-256.
+* The executable is not code-signed, and it is statically linked, so no Visual C++ redistributable is needed.
+* The x64 build is used on Windows on ARM too, through the system's x64 emulation.
+    </description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

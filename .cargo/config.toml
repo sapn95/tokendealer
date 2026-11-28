@@ -1,0 +1,10 @@
+# The Windows binary carries the C runtime in itself. Linked against the
+# runtime DLL instead, it fails to start on a machine without the Visual C++
+# Redistributable, and winget, Scoop and Chocolatey would each have to declare
+# that dependency. The Linux release targets are musl, which links statically
+# without being told.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

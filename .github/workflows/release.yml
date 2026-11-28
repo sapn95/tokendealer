@@ -1,9 +1,16 @@
 # Builds the program for the six targets of deny.toml when a tag `v*` is
 # pushed, attests where each archive came from, and publishes a release with
-# the archives and their checksums. The tag must match the version in
-# Cargo.toml, so a release can only show the version its binary reports.
-# Started by hand, it builds and attests the same archives and publishes
-# nothing, to try the workflow before a tag.
+# the archives, .deb and .rpm packages, the install script and their
+# checksums. The tag must match the version in Cargo.toml, so a release can
+# only show the version its binary reports. Started by hand, it builds and
+# attests the same archives and publishes nothing, to try the workflow before a
+# tag.
+#
+# After the release, the jobs below hand it to the package managers that are
+# pushed to: crates.io, winget, the AUR and Chocolatey. Each needs an account
+# of its own and does nothing until its secret or variable is set; README.md
+# lists them. Homebrew and Scoop are not here: sapn95/homebrew-tap and
+# sapn95/scoop-bucket look for new releases themselves.
 name: release
 
 on:
@@ -53,8 +60,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, target: x86_64-unknown-linux-gnu}
-          - {os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu}
+          # musl links statically, so one binary runs on any distribution,
+          # however old its glibc.
+          - {os: ubuntu-latest, target: x86_64-unknown-linux-musl}
+          - {os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl}
           - {os: macos-latest, target: aarch64-apple-darwin}
           - {os: macos-latest, target: x86_64-apple-darwin}
           - {os: windows-latest, target: x86_64-pc-windows-msvc}
@@ -116,14 +125,56 @@ jobs:
     # a tag.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
           merge-multiple: true
+      - name: nfpm
+        # A release asset pinned by its checksum rather than an action: nfpm
+        # only reads files and writes two packages.
+        env:
+          NFPM_VERSION: 2.49.0
+          NFPM_SHA256: 2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
+        run: |
+          set -euo pipefail
+          archive="nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/$archive"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" nfpm
+      - name: deb and rpm
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          for pair in "x86_64 amd64" "aarch64 arm64"; do
+            target="${pair% *}"
+            name="tokendealer-$TAG-$target-unknown-linux-musl"
+            tar xzf "dist/$name.tar.gz" -C "$RUNNER_TEMP"
+            rm -rf package
+            mkdir package
+            cp "$RUNNER_TEMP/$name/tokendealer" package/
+            for format in deb rpm; do
+              VERSION="${TAG#v}" ARCH="${pair#* }" "$RUNNER_TEMP/nfpm" package \
+                -f packaging/nfpm.yaml -p "$format" -t dist/
+            done
+          done
+          cp scripts/install.sh dist/
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/install.sh
       - name: checksums
         working-directory: dist
         run: sha256sum -- * > SHA256SUMS
@@ -133,3 +184,155 @@ jobs:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: gh release create "$TAG" dist/* --repo "$REPO" --verify-tag --generate-notes
+
+  crates-io:
+    name: crates.io
+    needs: release
+    # Trusted publishing: crates.io trusts this workflow, so no token is
+    # stored. The first version has to be published by hand before crates.io
+    # can be told so, which is why the repository variable switches it on.
+    if: vars.PUBLISH_CRATE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: rustup toolchain install
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked
+
+  winget:
+    name: winget
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # A classic token with public_repo: komac pushes the manifests to the
+      # account's fork of microsoft/winget-pkgs and opens the pull request.
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: no token
+        if: env.WINGET_TOKEN == ''
+        run: echo "::notice::WINGET_TOKEN is not set, so winget is not updated"
+      - name: komac
+        if: env.WINGET_TOKEN != ''
+        env:
+          KOMAC_VERSION: 2.17.2
+          KOMAC_SHA256: b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966
+        run: |
+          set -euo pipefail
+          archive="komac-$KOMAC_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/russellbanks/Komac/releases/download/v$KOMAC_VERSION/$archive"
+          echo "$KOMAC_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" komac
+      - name: submit
+        if: env.WINGET_TOKEN != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/$REPO/releases/download/$TAG"
+          "$RUNNER_TEMP/komac" update sapn95.tokendealer --version "${TAG#v}" \
+            --urls "$base/tokendealer-$TAG-x86_64-pc-windows-msvc.zip" \
+                   "$base/tokendealer-$TAG-aarch64-pc-windows-msvc.zip" \
+            --release-notes-url "https://github.com/$REPO/releases/tag/$TAG" \
+            --submit
+
+  aur:
+    name: AUR
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # The private half of a key that only this AUR account knows.
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: no key
+        if: env.AUR_SSH_KEY == ''
+        run: echo "::notice::AUR_SSH_KEY is not set, so the AUR is not updated"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.AUR_SSH_KEY != ''
+        with:
+          persist-credentials: false
+      - name: push PKGBUILD
+        if: env.AUR_SSH_KEY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$REPO" --pattern SHA256SUMS --dir "$RUNNER_TEMP"
+          install -d -m 700 ~/.ssh
+          # The host keys whose fingerprints https://aur.archlinux.org/ lists,
+          # so a first connection cannot be talked into another host.
+          cat > ~/.ssh/known_hosts <<'KEYS'
+          aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN
+          aur.archlinux.org ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBLMiLrP8pVi5BFX2i3vepSUnpedeiewE5XptnUnau+ZoeUOPkpoCgZZuYfpaIQfhhJJI5qgnjJmr4hyJbe/zxow=
+          aur.archlinux.org ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDKF9vAFWdgm9Bi8uc+tYRBmXASBb5cB5iZsB7LOWWFeBrLp3r14w0/9S2vozjgqY5sJLDPONWoTTaVTbhe3vwO8CBKZTEt1AcWxuXNlRnk9FliR1/eNB9uz/7y1R0+c1Md+P98AJJSJWKN12nqIDIhjl2S1vOUvm7FNY43fU2knIhEbHybhwWeg+0wxpKwcAd/JeL5i92Uv03MYftOToUijd1pqyVFdJvQFhqD4v3M157jxS5FTOBrccAEjT+zYmFyD8WvKUa9vUclRddNllmBJdy4NyLB8SvVZULUPrP3QOlmzemeKracTlVOUG1wsDbxknF1BwSCU7CmU6UFP90kpWIyz66bP0bl67QAvlIc52Yix7pKJPbw85+zykvnfl2mdROsaT8p8R9nwCdFsBc9IiD0NhPEHcyHRwB8fokXTajk2QnGhL+zP5KnkmXnyQYOCUYo3EKMXIlVOVbPDgRYYT/XqvBuzq5S9rrU70KoI/S5lDnFfx/+lPLdtcnnEPk=
+          KEYS
+          (umask 077 && printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur)
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          git clone ssh://aur@aur.archlinux.org/tokendealer-bin.git "$RUNNER_TEMP/aur"
+          sh scripts/aur.sh "${TAG#v}" "$RUNNER_TEMP/SHA256SUMS" "$RUNNER_TEMP/aur"
+          cd "$RUNNER_TEMP/aur"
+          git config user.name "Sebastian Winterberger"
+          git config user.email "sapn95@users.noreply.github.com"
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "the AUR is already at $TAG"
+          else
+            git commit -m "Update to ${TAG#v}"
+            git push origin HEAD:master
+          fi
+          rm -f ~/.ssh/aur
+
+  chocolatey:
+    name: Chocolatey
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: no key
+        if: env.CHOCOLATEY_API_KEY == ''
+        shell: bash
+        run: echo "::notice::CHOCOLATEY_API_KEY is not set, so Chocolatey is not updated"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.CHOCOLATEY_API_KEY != ''
+        with:
+          persist-credentials: false
+      - name: pack and push
+        if: env.CHOCOLATEY_API_KEY != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download $env:TAG --repo $env:REPO --pattern SHA256SUMS --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw "gh release download failed" }
+          ./packaging/chocolatey/build.ps1 -Version $env:TAG -SumsFile "$env:RUNNER_TEMP/SHA256SUMS" -OutDir out
+          $package = (Get-ChildItem out/tokendealer.*.nupkg).FullName
+          choco push $package --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
+          if ($LASTEXITCODE -ne 0) { throw "choco push failed with exit code $LASTEXITCODE" }

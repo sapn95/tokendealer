@@ -166,9 +166,13 @@ when_env = { CLAUDE_CODE_USE_BEDROCK = "1" }
 env = { AWS_PROFILE = "example-work" }
 # Variables a handed-over task keeps from the environment it is started in,
 # although env_clear or a client's own list would take them away: names, or
-# beginnings of names followed by *.
+# beginnings of names followed by *. COPILOT_ALLOW_ALL and the variables
+# through which a session names itself can be neither passed nor set, nor
+# covered by a beginning with *.
 env_pass = ["AWS_REGION"]
-# Extra arguments for a handed-over task.
+# Extra arguments for a handed-over task. They may only carry these flags,
+# each with a value: --model, --fallback-model and --settings <file> for
+# Claude Code, --agent and --model for Kiro, --model and --agent for Copilot.
 args = ["--settings", "~/.claude/settings.work.json"]
 
 [[pot]]
@@ -179,7 +183,7 @@ profiles = ["work"]
 # this is CLAUDE_CONFIG_DIR, for Copilot COPILOT_HOME. Kiro has one sign-in
 # and cannot be pointed at a directory: one kiro-cli sign-in is one pot, and a
 # second Kiro pot only makes sense behind a when_env variable that really
-# selects another account.
+# selects another account. An absolute path, or one that starts with ~/.
 home = "~/.copilot-work"
 limit = { amount = 300, unit = "requests" }
 # Hand over nothing unless this file exists and, with `contains`, holds this

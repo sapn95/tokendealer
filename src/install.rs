@@ -50,6 +50,12 @@ const ENV_MEMBER: &str = "env";
 /// key.
 const API_KEY_HELPER_MEMBER: &str = "apiKeyHelper";
 
+/// The member of a settings file whose object holds the status line, and the
+/// member of that object with its command line. A command line can carry a
+/// token, and tokendealer's own carries the one it replaced.
+const STATUS_LINE_MEMBER: &str = "statusLine";
+const STATUS_COMMAND_MEMBER: &str = "command";
+
 /// The shell a hook command line is written for. Which one applies is decided
 /// by the client that will run the line, not by the operating system alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,7 +199,9 @@ pub fn foreign_commands(world: &World, client: ClientKind) -> Result<Vec<PathBuf
 /// and Copilot on Windows, which use PowerShell there. Claude Code gets
 /// `allowed-tools` when the program path needs no quoting, so that it runs
 /// the two commands without asking; otherwise, and in the other clients, the
-/// client asks once, as for every command.
+/// client asks once, as for every command. A program path with a backtick or
+/// a line break is [`crate::Error::Usage`]: it would break the Markdown the
+/// command is written in.
 fn command_file(
     client: ClientKind,
     exe: &Path,
@@ -205,6 +213,15 @@ fn command_file(
     } else {
         Shell::Posix
     };
+    // The program stands in inline code of a Markdown file, which a backtick
+    // ends and a line break cuts in two.
+    if exe.to_string_lossy().contains(['`', '\n', '\r']) {
+        return Err(Error::Usage(format!(
+            "the program path {} holds a backtick or a line break and cannot be written into \
+             the /{COMMAND_NAME} command; install tokendealer in another directory",
+            exe.display()
+        )));
+    }
     let program = quote_program(exe, shell)?;
     let names = if profiles.is_empty() {
         "none is configured yet".to_string()
@@ -403,6 +420,10 @@ fn has_drive_letter(path: &str) -> bool {
     letter && chars.next() == Some(':') && matches!(chars.next(), Some('/' | '\\'))
 }
 
+/// What [`shown_word`] shows on Windows in place of a path that no quoting
+/// keeps safe in every shell there.
+pub const PLACEHOLDER: &str = "<path>";
+
 /// Quote one argument for a command line that `shell` will read.
 ///
 /// Plain text is returned as it is. What is plain depends on the shell:
@@ -441,11 +462,19 @@ pub fn quote_arg(text: &str, shell: Shell) -> Result<String> {
 /// safe bare where the word is the program. So a directory named `$(…)` or
 /// `it's` reaches the shell as that name and never as a command.
 ///
-/// `cmd.exe` cannot carry `"`, `%` or a line break inside quotes. Such text
-/// is put in double quotes all the same: no path on Windows holds `"` or a
-/// line break, and a `%NAME%` that `cmd.exe` expands names another path, not
-/// a command.
+/// On Windows the line may be run by `cmd.exe`, by PowerShell, which Kiro
+/// and Copilot use, or by Git Bash, which Claude Code may use. The last two
+/// expand `$(…)`, `$name` and backticks inside double quotes, and `cmd.exe`
+/// expands `%NAME%`. PowerShell also reads the typographic double quotes
+/// U+201C to U+201E as quotes. No quoting is safe in all three, so a word
+/// that holds `$`, a backtick, `%` or any character outside ASCII is shown
+/// as [`PLACEHOLDER`], and the person fills in the path. `cmd.exe` cannot carry `"` or a line break inside quotes
+/// either; such text is put in double quotes all the same, because no path
+/// on Windows holds one.
 pub fn shown_word(text: &str, windows: bool) -> String {
+    if windows && (text.contains(['$', '`', '%']) || !text.is_ascii()) {
+        return PLACEHOLDER.to_string();
+    }
     let shell = if windows { Shell::Cmd } else { Shell::Posix };
     let quoted = if text.contains(['=', ',']) {
         wrap(text, shell)
@@ -773,9 +802,12 @@ fn kept_line<'a>(line: &str, old: Option<&'a str>, new: Option<&'a str>) -> Opti
 
 /// The text of a settings file with the values hidden that may be secrets:
 /// every JSON text that is a value inside an object named `env`, however
-/// deep inside it, and the text that is the value of `apiKeyHelper`. Each is
-/// written as [`HIDDEN`]. Claude Code keeps tokens for other services in
-/// `env`, and `apiKeyHelper` is a command line that may carry one.
+/// deep inside it, the text that is the value of `apiKeyHelper`, and the
+/// text that is the `command` of the `statusLine` object. Each is written as
+/// [`HIDDEN`]. Claude Code keeps tokens for other services in `env`, and
+/// `apiKeyHelper` and a status line command are command lines that may carry
+/// one; tokendealer's own status line command carries the command it
+/// replaced, encoded.
 ///
 /// Keys, numbers and everything outside those two members stay as they are,
 /// and so does every line break: the masked text has the lines of the
@@ -829,6 +861,10 @@ enum Member {
     Env,
     /// `apiKeyHelper`.
     ApiKeyHelper,
+    /// `statusLine`.
+    StatusLine,
+    /// `command` in the object of `statusLine`.
+    StatusCommand,
     /// Any other member, or an element of a list.
     Other,
 }
@@ -841,6 +877,8 @@ struct Open {
     hidden: bool,
     /// Whether this is an object, where a text can be a key.
     object: bool,
+    /// Whether this is the object of a `statusLine` member.
+    status_line: bool,
     /// The member the scan stands in.
     member: Member,
 }
@@ -880,6 +918,7 @@ impl Scan {
         let outer = self.open.last();
         let hidden = outer.is_some_and(|outer| outer.hidden)
             || (object && outer.is_some_and(|outer| outer.member == Member::Env));
+        let status_line = object && outer.is_some_and(|outer| outer.member == Member::StatusLine);
         let member = if object {
             Member::Awaited
         } else {
@@ -888,6 +927,7 @@ impl Scan {
         self.open.push(Open {
             hidden,
             object,
+            status_line,
             member,
         });
     }
@@ -895,17 +935,18 @@ impl Scan {
     /// What is printed for the JSON text `literal`, quotes included: itself
     /// when it is a key or a value nobody needs to hide, and what
     /// [`hidden_text`] makes of it when it is a value inside `env` or the
-    /// value of `apiKeyHelper`. A key is remembered as the member the scan
-    /// now stands in.
+    /// value of `apiKeyHelper` or of a status line's `command`. A key is
+    /// remembered as the member the scan now stands in.
     fn text(&mut self, literal: &str) -> String {
         let Some(open) = self.open.last_mut() else {
             return literal.to_string();
         };
         if open.member == Member::Awaited {
-            open.member = member_named(literal);
+            open.member = member_named(literal, open.status_line);
             return literal.to_string();
         }
-        if open.hidden || open.member == Member::ApiKeyHelper {
+        let secret = matches!(open.member, Member::ApiKeyHelper | Member::StatusCommand);
+        if open.hidden || secret {
             hidden_text(literal)
         } else {
             literal.to_string()
@@ -913,13 +954,16 @@ impl Scan {
     }
 }
 
-/// The member a key names. The key is read as JSON reads it, so that an
+/// The member a key names; `in_status_line` says whether the key stands in
+/// the object of `statusLine`. The key is read as JSON reads it, so that an
 /// escape in its spelling does not make `env` another word. A key that
 /// cannot be read is some other member.
-fn member_named(literal: &str) -> Member {
+fn member_named(literal: &str, in_status_line: bool) -> Member {
     match serde_json::from_str::<String>(literal).as_deref() {
+        Ok(STATUS_COMMAND_MEMBER) if in_status_line => Member::StatusCommand,
         Ok(ENV_MEMBER) => Member::Env,
         Ok(API_KEY_HELPER_MEMBER) => Member::ApiKeyHelper,
+        Ok(STATUS_LINE_MEMBER) => Member::StatusLine,
         _ => Member::Other,
     }
 }
@@ -1545,6 +1589,27 @@ mod tests {
     }
 
     #[test]
+    fn a_td_command_for_a_program_with_a_backtick_or_a_line_break_is_refused() {
+        for path in [
+            "/srv/a`b/tokendealer",
+            "/srv/a\nb/tokendealer",
+            "/srv/a\rb/tokendealer",
+        ] {
+            for client in ClientKind::ALL {
+                let file = command_file(client, Path::new(path), &["work"], false);
+                assert!(is_usage_error(&file), "{client} {path:?}");
+            }
+        }
+        let fine = command_file(
+            ClientKind::Kiro,
+            Path::new("/srv/it's/tokendealer"),
+            &[],
+            false,
+        );
+        assert!(fine.is_ok());
+    }
+
+    #[test]
     fn a_hook_command_for_a_program_that_cannot_be_quoted_is_refused() {
         let exe = Path::new(r"C:\100%\tokendealer.exe");
         let command = hook_command(exe, Shell::Cmd, ClientKind::Copilot, None);
@@ -2033,8 +2098,20 @@ mod tests {
     }
 
     #[test]
-    fn text_that_cmd_cannot_carry_is_shown_in_double_quotes_all_the_same() {
-        assert_eq!(shown_word("C:/100% done", true), "\"C:/100% done\"");
+    fn a_windows_path_that_a_shell_there_would_expand_is_shown_as_a_placeholder() {
+        for path in [
+            r"C:\Users\example-user\100% done",
+            r"C:\Users\example-user\$(example)",
+            r"C:\Users\example-user\$env:EXAMPLE",
+            r"C:\Users\example-user\`example`",
+            "C:\\Users\\example-user\\a\u{201c}; calc; \u{201d}b",
+            "C:\\Users\\example-user\\a\u{201e}b",
+            r"C:\Users\exämple-user\bin",
+        ] {
+            assert_eq!(shown_word(path, true), PLACEHOLDER, "{path}");
+        }
+        // A POSIX shell gets the path in single quotes, which expand nothing.
+        assert_eq!(shown_word("/srv/100% $(x)", false), "'/srv/100% $(x)'");
     }
 
     // b64_encode and b64_decode
@@ -2603,6 +2680,18 @@ mod tests {
     fn the_text_value_of_api_key_helper_is_hidden() {
         let shown = masked("{\"apiKeyHelper\": \"echo Zebrafinch\", \"model\": \"example\"}");
         assert_eq!(shown, "{\"apiKeyHelper\": \"…\", \"model\": \"example\"}");
+    }
+
+    #[test]
+    fn the_command_of_a_status_line_is_hidden_and_nothing_else_of_it() {
+        let text = "{\"statusLine\": {\"type\": \"command\", \"command\": \"example --token Zebrafinch\", \
+                    \"padding\": 0}, \"command\": \"example\", \"hooks\": {\"command\": \"x\"}}";
+        let shown = masked(text);
+        assert_eq!(
+            shown,
+            "{\"statusLine\": {\"type\": \"command\", \"command\": \"…\", \"padding\": 0}, \
+             \"command\": \"example\", \"hooks\": {\"command\": \"x\"}}"
+        );
     }
 
     #[test]

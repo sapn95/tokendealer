@@ -45,7 +45,10 @@ path, without a shell:
   for the MCP servers that run as local programs; v2 does.
 - `copilot --no-ask-user -s`, with `COPILOT_HOME` set to the pot's directory.
 
-The flags of the mode and the pot's own `args` follow.
+The flags of the mode and the pot's own `args` follow. A pot's `args` may only
+carry `--model`, `--fallback-model` and `--settings` with a file for Claude
+Code, `--agent` and `--model` for Kiro, and `--model` and `--agent` for
+Copilot, each with a value. `config check` refuses every other entry.
 
 The client uses its own sign-in. tokendealer never holds a token: before it
 starts a client it removes every variable that chooses an account from the
@@ -73,12 +76,19 @@ confirmation, and read and write mode on Copilot rest on the client refusing
 what no flag allows. `COPILOT_MODEL` and `COPILOT_OFFLINE` stay: they choose
 no account. `COPILOT_PROVIDER_HEADERS`, `COPILOT_PROVIDER_MODEL_ID` and
 `COPILOT_PROVIDER_WIRE_API` stay as well, because the list does not name them.
+A pot cannot bring `COPILOT_ALLOW_ALL` or a session variable back: `config
+check` refuses them in `when_env`, `env` and `env_pass`, and the hand-over
+never keeps them.
 Whoever sets one and does not want a task to inherit it adds it to
 `settings.env_clear`.
 
 ## What was rejected
 
 The proxy, for the reason above.
+
+A list of flags a pot's `args` may not carry. Each client has more flags that
+grant permissions, tools, directories, MCP servers, plugins or agents than
+such a list keeps up with, and one flag it misses widens the mode.
 
 Asking the vendor's service how much is used. Reaching it takes the client's
 credential and an interface nobody documented, which is the proxy again at a

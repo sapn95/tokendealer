@@ -417,9 +417,10 @@ fn file_contains(path: &Path, text: &str) -> bool {
 /// variables a prefix such as `AWS_*` removes, and so which one of them the
 /// name `AWS_PROFILE` keeps. An `env_pass` entry is left out of `env_keep`
 /// when it could spare a variable that has to be absent whatever `env_pass`
-/// says: one the adapter's plan removes, or one the pot's `when_env` wants
-/// unset. Such an entry is left out whole, a prefix too: a prefix cannot keep
-/// all of its variables but one.
+/// says: one the adapter's plan removes, one the pot's `when_env` wants
+/// unset, or one of [`crate::clients::always_absent`], which lift the limits
+/// of a mode or name the calling session. Such an entry is left out whole, a
+/// prefix too: a prefix cannot keep all of its variables but one.
 ///
 /// `env` gets, in this order: the pot's `when_env` (a non-empty value is
 /// set, an empty one stays removed), what the adapter's plan sets, the pot's
@@ -576,10 +577,18 @@ fn ask_models(world: &World, pot: &Pot, command: ExecPlan) -> Result<Vec<Model>>
 fn with_environment(world: &World, pot: &Pot, command: ExecPlan, covers: Covers) -> ExecPlan {
     let home = &world.dirs.home;
     // The pot is defined by these variables being absent, so no `env_pass`
-    // entry may let one of them through.
+    // entry may let one of them through. Nor may it let through what lifts
+    // a mode or names the calling session, which no task may have.
     let unset = pot.when_env.iter().filter(|(_, value)| value.is_empty());
     let unset: Vec<String> = unset.map(|(name, _)| name.clone()).collect();
-    let absent: Vec<&String> = command.env_remove.iter().chain(&unset).collect();
+    let always = clients::always_absent(world.clients);
+    let always: Vec<String> = always.into_iter().map(str::to_string).collect();
+    let absent: Vec<&String> = command
+        .env_remove
+        .iter()
+        .chain(&unset)
+        .chain(&always)
+        .collect();
     let mut env_keep = command.env_keep;
     for entry in kept(pot, &absent, covers) {
         push_once(&mut env_keep, entry);
@@ -616,8 +625,9 @@ fn kept(pot: &Pot, absent: &[&String], covers: Covers) -> Vec<String> {
 }
 
 /// Every variable a handed-over task starts without: what selects an account
-/// or names a session in any client, what a session hands to the programs it
-/// starts besides its id, and what the configuration adds. The
+/// or names a session in any client, what lifts the limits of a mode, what a
+/// session hands to the programs it starts besides its id, and what the
+/// configuration adds. The
 /// variables of all clients are taken, because a token of one client's
 /// account is as much out of place in another client as in the wrong pot.
 fn cleared(world: &World) -> Vec<String> {
@@ -626,8 +636,12 @@ fn cleared(world: &World) -> Vec<String> {
         .map(|kind| (world.clients)(kind));
     let of_clients = adapters.flat_map(|adapter| {
         let accounts = adapter.account_env().iter().copied();
+        let mode = adapter.mode_env().iter().copied();
         let extras = adapter.session_extras().iter().copied();
-        accounts.chain(adapter.session_env()).chain(extras)
+        accounts
+            .chain(mode)
+            .chain(adapter.session_env())
+            .chain(extras)
     });
     let configured = world.config.settings.env_clear.iter().map(String::as_str);
     of_clients.chain(configured).map(str::to_string).collect()
@@ -780,8 +794,8 @@ mod tests {
     use super::*;
     use crate::dealer::fixtures::{
         ADAPTER_ENV, ADAPTER_REMOVES, CLAUDE_ACCOUNT_ENV, CLAUDE_DIR_ENV, CLAUDE_EXTRA_ENV,
-        CLAUDE_SESSION_ENV, COPILOT_ACCOUNT_ENV, KIRO_ACCOUNT_ENV, KIRO_SESSION_ENV, Machine,
-        reading, window,
+        CLAUDE_SESSION_ENV, COPILOT_ACCOUNT_ENV, COPILOT_ALLOW_ENV, KIRO_ACCOUNT_ENV,
+        KIRO_SESSION_ENV, Machine, reading, window,
     };
     use crate::store::Session;
 
@@ -1352,7 +1366,7 @@ profiles = ["work"]
 when_env = { EXAMPLE_CLOUD_REGION = "" }
 env = { EXAMPLE_SET_BY = "pot", EXAMPLE_HOME = "~/.example-work" }
 env_pass = ["EXAMPLE_KIRO_ACCOUNT", "EXAMPLE_CLOUD_*"]
-args = ["--example-settings", "~/.example-work/settings.json"]
+args = ["--settings", "~/.example-work/settings.json"]
 "#;
 
     /// What the configuration of [`env_machine`] clears for every task.
@@ -1608,6 +1622,21 @@ args = ["--example-settings", "~/.example-work/settings.json"]
     }
 
     #[test]
+    fn an_env_pass_entry_that_meets_a_session_or_mode_variable_is_not_kept() {
+        for pass in [
+            CLAUDE_EXTRA_ENV,
+            CLAUDE_SESSION_ENV,
+            KIRO_SESSION_ENV,
+            COPILOT_ALLOW_ENV,
+            "EXAMPLE_COPILOT_*",
+        ] {
+            let plan = plan_of_pot(&format!("env_pass = [\"{pass}\", \"AWS_PROFILE\"]"));
+            assert_eq!(plan.env_keep, ["AWS_PROFILE"], "{pass}");
+            assert!(pass.ends_with('*') || removes(&plan, pass), "{pass}");
+        }
+    }
+
+    #[test]
     fn an_env_pass_entry_is_kept_once() {
         let plan = plan_of_pot("env_pass = [\"AWS_PROFILE\", \"AWS_PROFILE\"]");
         assert_eq!(plan.env_keep, ["AWS_PROFILE"]);
@@ -1679,11 +1708,7 @@ args = ["--example-settings", "~/.example-work/settings.json"]
         let repo = machine.dir("work/repo");
         let plan = planned(&machine, "claude-work", &request(&repo));
         let settings = machine.dirs.home.join(".example-work/settings.json");
-        let args = [
-            "--mode=Read",
-            "--example-settings",
-            &*settings.to_string_lossy(),
-        ];
+        let args = ["--mode=Read", "--settings", &*settings.to_string_lossy()];
         assert_eq!(plan.program, "example-claude");
         assert_eq!(plan.args, args);
     }

@@ -243,6 +243,14 @@ pub trait Client: Sync {
         &[]
     }
 
+    /// Variables that lift the limits of a mode, so that a task that has one
+    /// would not be held to `read` or `write`. A handed-over task starts
+    /// without them, and no pot may set or pass one. Most clients have none,
+    /// so the default is none.
+    fn mode_env(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// The environment variable that names the client's own directory, if
     /// the client has one: what a pot's `home` stands for, and what
     /// [`Client::owns_session`] reads. `doctor` asks for it as well, because
@@ -350,6 +358,23 @@ pub trait Client: Sync {
         home: &Path,
         remove: bool,
     ) -> Result<Vec<FilePlan>>;
+}
+
+/// The variables a handed-over task starts without whatever its pot says:
+/// what lifts the limits of a mode ([`Client::mode_env`]) and what names or
+/// reaches the calling session ([`Client::session_env`],
+/// [`Client::session_extras`]), of every client `lookup` gives. A pot may
+/// neither set nor pass one of them.
+pub fn always_absent(lookup: fn(ClientKind) -> &'static dyn Client) -> Vec<&'static str> {
+    ClientKind::ALL
+        .into_iter()
+        .map(lookup)
+        .flat_map(|adapter| {
+            let mode = adapter.mode_env().iter().copied();
+            let extras = adapter.session_extras().iter().copied();
+            mode.chain(adapter.session_env()).chain(extras)
+        })
+        .collect()
 }
 
 /// A pot's extra arguments with a leading `~/` replaced by the home directory.

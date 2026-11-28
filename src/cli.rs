@@ -717,7 +717,7 @@ fn run_command(world: &World, cwd: &Path, args: RunArgs) -> Result<Output> {
 fn doctor_entry() -> Result<Output> {
     let scene = Scene::here()?;
     match Config::load(&scene.dirs.config_file) {
-        Ok(_) => scene.in_world(|world| Ok(doctor_command(world))),
+        Ok(_) => scene.in_world(|world| Ok(doctor_command(world, &scene.cwd))),
         Err(error) => {
             let checks = doctor::without_config(&error, scene.env, scene.clients);
             Ok(Output {
@@ -730,8 +730,8 @@ fn doctor_entry() -> Result<Output> {
 }
 
 /// `tokendealer doctor`: the report, and exit code 1 when a check failed.
-fn doctor_command(world: &World) -> Output {
-    let checks = doctor::report(world);
+fn doctor_command(world: &World, cwd: &Path) -> Output {
+    let checks = doctor::report(world, cwd);
     Output {
         stdout: doctor::render(&checks),
         stderr: String::new(),
@@ -1275,16 +1275,41 @@ fn task_text(words: &[String], input: impl FnOnce() -> Result<String>) -> Result
     Ok(task)
 }
 
-/// Read the task of `run` from standard input, all of it. A terminal is not
-/// waited on: somebody who typed `tokendealer run` and nothing else should
-/// hear what is missing.
+/// Read the task of `run` from standard input, as far as
+/// [`MAX_PAYLOAD_BYTES`]; see [`bounded_task`]. A terminal is not waited on:
+/// somebody who typed `tokendealer run` and nothing else should hear what is
+/// missing.
 fn read_task() -> Result<String> {
     let stdin = io::stdin();
     if stdin.is_terminal() {
         return Ok(String::new());
     }
-    io::read_to_string(stdin)
-        .map_err(|source| Error::Client(format!("the task could not be read: {}", source.kind())))
+    bounded_task(stdin.lock(), MAX_PAYLOAD_BYTES)
+}
+
+/// Read a task from `input`, at most `limit` bytes. A task that reaches the
+/// bound is a usage error rather than a task cut short: the client would
+/// work on half of what was asked.
+fn bounded_task(input: impl Read, limit: u64) -> Result<String> {
+    let mut bytes = Vec::new();
+    let could_not =
+        |kind: io::ErrorKind| Error::Client(format!("the task could not be read: {kind}"));
+    input
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|source| could_not(source.kind()))?;
+    if !u64::try_from(bytes.len()).is_ok_and(|read| read <= limit) {
+        const MIB: u64 = 1024 * 1024;
+        let bound = if limit.is_multiple_of(MIB) {
+            format!("{} MiB", limit / MIB)
+        } else {
+            format!("{limit} bytes")
+        };
+        return Err(Error::Usage(format!(
+            "the task on standard input is longer than {bound}; give a shorter one"
+        )));
+    }
+    String::from_utf8(bytes).map_err(|_| could_not(io::ErrorKind::InvalidData))
 }
 
 /// Hand the task of `tokendealer run` over and pass the client's exit code
@@ -1571,7 +1596,7 @@ fn config_check(dirs: &Dirs) -> Result<Output> {
 fn config_init(dirs: &Dirs, program: &str) -> Result<Output> {
     let file = &dirs.config_file;
     if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|source| no_directory(dir, file, source))?;
+        create_private_dirs(dir).map_err(|source| no_directory(dir, file, source))?;
     }
     match write_new_file(file, config::EXAMPLE) {
         Ok(()) => {
@@ -1618,13 +1643,27 @@ fn already_there(file: &Path) -> Error {
     ))
 }
 
-/// Create the file `path` with `text` in it. A file, a link or anything else
-/// of that name makes this fail with `AlreadyExists`, and nothing is written.
+/// Create `dir` and the directories above it that are missing. On Unix the
+/// new ones are for their owner only, as the state directory is; directories
+/// that exist are left alone.
+fn create_private_dirs(dir: &Path) -> io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
+}
+
+/// Create the file `path` with `text` in it, on Unix readable and writable
+/// by its owner only: a configuration may name accounts and directories that
+/// are nobody else's business. A file, a link or anything else of that name
+/// makes this fail with `AlreadyExists`, and nothing is written.
 fn write_new_file(path: &Path, text: &str) -> io::Result<()> {
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
     file.write_all(text.as_bytes())
 }
 
@@ -2168,6 +2207,28 @@ profiles = ["private"]
     }
 
     #[test]
+    fn a_task_on_standard_input_is_read_up_to_its_bound() {
+        let task = bounded_task("Summarise the README.".as_bytes(), 21).unwrap();
+        assert_eq!(task, "Summarise the README.");
+        let error = bounded_task("Summarise the README.".as_bytes(), 20).unwrap_err();
+        assert!(matches!(error, Error::Usage(_)), "{error:?}");
+        assert!(
+            error.to_string().contains("longer than 20 bytes"),
+            "{error}"
+        );
+        let big = vec![b'a'; 1024 * 1024 + 1];
+        let error = bounded_task(&big[..], 1024 * 1024).unwrap_err();
+        assert!(error.to_string().contains("longer than 1 MiB"), "{error}");
+        assert!(bounded_task(&big[..1024 * 1024], 1024 * 1024).is_ok());
+    }
+
+    #[test]
+    fn a_task_that_is_not_utf8_is_refused_as_unreadable() {
+        let error = bounded_task(&b"\xff\xfe"[..], 20).unwrap_err();
+        assert!(matches!(error, Error::Client(_)), "{error:?}");
+    }
+
+    #[test]
     fn a_task_of_white_space_is_a_usage_error() {
         let blank = [" ".to_string(), "\t".to_string()];
         for result in [
@@ -2336,6 +2397,20 @@ profiles = ["private"]
             fs::read_to_string(&dirs.config_file).unwrap(),
             config::EXAMPLE
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn config_init_makes_the_file_and_its_new_directories_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let dirs = dirs_below(root.path());
+        config_init(&dirs, NAME).unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dirs.config_file), 0o600);
+        let dir = dirs.config_file.parent().unwrap();
+        assert_eq!(mode(dir), 0o700);
+        assert_eq!(mode(dir.parent().unwrap()), 0o700);
     }
 
     #[test]

@@ -129,3 +129,12 @@ reports a file it cannot read as a failed check.
 
 Neither side is a sandbox. A process that can run commands can start a client
 itself.
+
+Profiles keep honest sessions apart, and nothing here holds against an
+assistant that runs commands to get around them. It can drop the variable
+that names its session and name the profile itself, as in
+`env -u CLAUDE_CODE_SESSION_ID tokendealer run --profile private` from a
+directory that has no profile, and `run` then has nothing to check the
+argument against. The `/td` command lets Claude Code run
+`tokendealer profile set` with any arguments without asking, so the
+assistant can pin a profile wherever no rule answers.

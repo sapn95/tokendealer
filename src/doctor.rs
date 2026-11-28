@@ -8,6 +8,7 @@ use crate::config::{Cost, Pot};
 use crate::dealer::{self, World};
 use crate::error::Result;
 use crate::exec;
+use crate::git;
 use crate::install;
 use crate::process;
 use crate::profile::PathRule;
@@ -103,8 +104,15 @@ impl Check {
 ///   rule of its own: it is expected where it names the directory of one of
 ///   the client's pots, and fails where it names another one. Only the names
 ///   of variables and the directories of the configuration are ever
-///   reported, never the value of a variable.
-pub fn report(world: &World) -> Vec<Check> {
+///   reported, never the value of a variable;
+/// - for the directory `cwd`: whether a repository around it has an
+///   `[include]` or `[includeIf]` section. A `remotes` rule reads only the
+///   `url` keys of `.git/config` itself, so that is a note;
+/// - for the directory `cwd`, on Unix: whether a repository around it is
+///   passed over because its files belong to another user than the home
+///   directory, or because the owner of the home directory cannot be read.
+///   A `remotes` rule cannot match there, so that is a note as well.
+pub fn report(world: &World, cwd: &Path) -> Vec<Check> {
     let has_pot = |kind: &ClientKind| world.config.pots.iter().any(|pot| pot.client == *kind);
     let clients: Vec<ClientKind> = ClientKind::ALL.into_iter().filter(has_pot).collect();
     let exe = cli::this_program(world.env).path;
@@ -121,7 +129,38 @@ pub fn report(world: &World) -> Vec<Check> {
     for kind in &clients {
         checks.extend(account_checks(world, *kind));
     }
+    checks.extend(include_check(world, cwd));
+    checks.extend(owner_check(world, cwd));
     checks
+}
+
+/// A note when a repository around `cwd` includes other config files. A
+/// remote that only stands in such a file, or that `insteadOf` rewrites, is
+/// not what a `remotes` rule sees.
+fn include_check(world: &World, cwd: &Path) -> Option<Check> {
+    let dir = dealer::resolved_dir(cwd);
+    dealer::has_include(world, &dir).then(|| {
+        Check::note(format!(
+            "the repository of {} includes other config files; a remotes rule reads only the \
+             url keys of .git/config itself",
+            dir.display()
+        ))
+    })
+}
+
+/// A note when a repository around `cwd` is not asked for its remotes
+/// because of who owns it. It names the reason and never a user id.
+fn owner_check(world: &World, cwd: &Path) -> Option<Check> {
+    let dir = dealer::resolved_dir(cwd);
+    let reason = match dealer::skipped_for_owner(world, &dir)? {
+        git::OwnerSkip::OtherUser => "its files belong to another user than the home directory",
+        git::OwnerSkip::HomeOwnerUnknown => "the owner of the home directory cannot be read",
+    };
+    Some(Check::note(format!(
+        "the repository of {} is not asked for its remotes, because {reason}; no remotes rule \
+         matches there",
+        dir.display()
+    )))
 }
 
 /// The report `doctor` gives when the configuration cannot be loaded: that
@@ -526,7 +565,7 @@ cost = "metered"
 
     /// The lines of the report of a machine.
     fn report_lines(machine: &Machine) -> Vec<String> {
-        let text = machine.with(|world| render(&report(world)));
+        let text = machine.with(|world| render(&report(world, &world.dirs.home)));
         text.lines().map(str::to_string).collect()
     }
 
@@ -1194,5 +1233,44 @@ require = [{ file = "~/.example/config.json", contains = "example-user" }]
             let check = kiro_reading_check(&machine);
             assert!(check.text.contains(", taken just now; "), "{check:?}");
         }
+    }
+
+    #[test]
+    fn a_repository_that_includes_config_files_is_a_note() {
+        let machine = machine();
+        let repo = machine.dir("code/repo");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let config = "[remote \"origin\"]\n\turl = git@git.example.com:team/repo.git\n\
+                      [includeIf \"gitdir:~/code/\"]\n\tpath = ~/example.inc\n";
+        fs::write(repo.join(".git").join("config"), config).unwrap();
+        let check = machine.with(|world| include_check(world, &repo)).unwrap();
+        assert_eq!(check.verdict, Verdict::Note);
+        assert!(
+            check.text.contains("includes other config files"),
+            "{check:?}"
+        );
+        let plain = machine.dir("notes");
+        assert_eq!(machine.with(|world| include_check(world, &plain)), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_repository_passed_over_for_its_owner_is_a_note_that_names_the_reason() {
+        let mut machine = machine();
+        let repo = machine.dir("code/repo");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(repo.join(".git").join("config"), "[core]\n").unwrap();
+        assert_eq!(machine.with(|world| owner_check(world, &repo)), None);
+        machine.dirs.home = machine.dirs.home.with_file_name("no-such-home");
+        let check = machine.with(|world| owner_check(world, &repo)).unwrap();
+        assert_eq!(check.verdict, Verdict::Note);
+        assert!(
+            check
+                .text
+                .contains("because the owner of the home directory cannot be read"),
+            "{check:?}"
+        );
     }
 }

@@ -1348,10 +1348,15 @@ paths = ["~/src/*"]
             }
         }
 
+        /// The directory variable the stand-in was given, if any.
+        fn dir_env(&self) -> Option<&'static str> {
+            self.dir_env
+        }
+
         /// True without a directory variable; with one, when it names the
         /// pot's directory.
         fn owns_session(&self, pot: &Pot, env: Env, home: &Path) -> bool {
-            let Some(variable) = self.dir_env else {
+            let Some(variable) = self.dir_env() else {
                 return true;
             };
             let session_dir = env(variable).map_or_else(|| home.join(CLAUDE_DIR), PathBuf::from);

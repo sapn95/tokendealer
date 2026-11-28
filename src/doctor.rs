@@ -18,6 +18,10 @@ use crate::time;
 /// state directory takes a write.
 const PROBE_KEY: &str = "doctor-probe.json";
 
+/// What a pot without a `home` is listed as where the directories of pots are
+/// shown: where a client keeps its files by default only its adapter knows.
+const DEFAULT_DIR: &str = "the client's default directory";
+
 /// How a check came out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
@@ -89,10 +93,17 @@ impl Check {
 ///   was changed to `block`);
 /// - for every pot: its `require` files hold, a reading exists and how old it
 ///   is, and whether its limit is known. A flat pot without a reading is a
-///   note and no failure: that is every pot right after an install;
+///   note and no failure: that is every pot right after an install. A flat
+///   pot whose reading knows no limit is a note as well, with what makes the
+///   limit known for that client: a limit nobody has stated yet is no fault
+///   of the installation;
 /// - for every client that has a pot: none of its account variables is set in
 ///   this environment without a pot that expects it through `when_env` or
-///   `env_pass`. Only the names of variables are ever reported, never values.
+///   `env_pass`. The variable that names the client's own directory has a
+///   rule of its own: it is expected where it names the directory of one of
+///   the client's pots, and fails where it names another one. Only the names
+///   of variables and the directories of the configuration are ever
+///   reported, never the value of a variable.
 pub fn report(world: &World) -> Vec<Check> {
     let has_pot = |kind: &ClientKind| world.config.pots.iter().any(|pot| pot.client == *kind);
     let clients: Vec<ClientKind> = ClientKind::ALL.into_iter().filter(has_pot).collect();
@@ -107,7 +118,9 @@ pub fn report(world: &World) -> Vec<Check> {
         checks.extend(require_check(world, pot));
         checks.push(reading_check(world, pot));
     }
-    checks.extend(clients.iter().map(|kind| account_check(world, *kind)));
+    for kind in &clients {
+        checks.extend(account_checks(world, *kind));
+    }
     checks
 }
 
@@ -236,7 +249,7 @@ fn require_check(world: &World, pot: &Pot) -> Option<Check> {
 /// Whether a reading of the pot is stored, how old it is, and whether it
 /// knows the pot's limit. The store is asked and no client: this says what
 /// `status` has to go on. A pot without a reading is said by
-/// [`no_reading`].
+/// [`no_reading`], and a reading that knows no limit by [`no_limit`].
 fn reading_check(world: &World, pot: &Pot) -> Check {
     let id = &pot.id;
     let Some(reading) = world.store.reading(id).ok().flatten() else {
@@ -245,12 +258,46 @@ fn reading_check(world: &World, pot: &Pot) -> Check {
     let age = age(world.now.saturating_sub(reading.observed_at));
     let known = format!("pot {id}: reading from {}, taken {age}", reading.source);
     if reading.windows.is_empty() {
-        Check::failed(format!(
-            "{known}; its limit is not known: set `limit` for the pot, or run: {} refresh",
-            world.program
-        ))
+        no_limit(world, pot, &known)
     } else {
         Check::passed(format!("{known}; its limit is known"))
+    }
+}
+
+/// What is said about a pot whose reading has no window, which is a reading
+/// that knows no limit; `known` is what the line says about the reading. A
+/// metered pot is in order, as it is without a reading: it has no quota to
+/// measure. A flat pot gets a note with the [`limit_advice`]. It is no
+/// failure, because everything `doctor` is there to find works on such a
+/// machine: the client, its hooks and the reading. Only a number is missing
+/// that nobody has stated yet.
+fn no_limit(world: &World, pot: &Pot, known: &str) -> Check {
+    if pot.cost == Cost::Metered {
+        return Check::passed(format!("{known}; metered, no quota to read"));
+    }
+    Check::note(format!("{known}; {}", limit_advice(world, pot)))
+}
+
+/// What makes the limit of a flat pot known whose reading knows none.
+///
+/// - The pot has a `limit` by now: the reading was taken before, and the
+///   next look at the client measures against it. `status` takes that look.
+/// - The client has a command that prints usage
+///   ([`crate::clients::Client::usage_command`]): `refresh` asks it, and the
+///   client's own count is the better answer than a number in a file.
+/// - The client has none: `refresh` would pass the pot over, so only a
+///   `limit` in the configuration is named.
+fn limit_advice(world: &World, pot: &Pot) -> String {
+    let program = world.program;
+    if pot.limit.is_some() {
+        return format!("it does not know the `limit` of the pot yet: run: {program} status");
+    }
+    let adapter = (world.clients)(pot.client);
+    match adapter.usage_command(pot, &world.dirs.home) {
+        Some(_) => {
+            format!("its limit is not known: run: {program} refresh (or set `limit` for the pot)")
+        }
+        None => "its limit is not known: set `limit` for the pot".to_string(),
     }
 }
 
@@ -259,7 +306,10 @@ fn reading_check(world: &World, pot: &Pot) -> Check {
 /// note that says how a reading comes about: the client has not been used
 /// yet, which is no fault of the installation. That the limit is not known
 /// is only said of a pot whose limit has to come from a reading; one with a
-/// `limit` of its own in the configuration has it already.
+/// `limit` of its own in the configuration has it already. The line sends
+/// nobody to `refresh`: using the client once brings a reading on every
+/// client, and `refresh` has nothing to ask on a client without a command
+/// that prints usage.
 fn no_reading(world: &World, pot: &Pot) -> Check {
     let id = &pot.id;
     if pot.cost == Cost::Metered {
@@ -285,31 +335,106 @@ fn age(seconds: i64) -> String {
     }
 }
 
-/// Whether an account variable of a client is set here that no pot of the
-/// client accounts for. Such a variable sends every session started from
-/// this environment to an account the configuration does not know. Names
-/// only: the value of such a variable is a token.
-fn account_check(world: &World, kind: ClientKind) -> Check {
+/// What is said about the account variables of a client: one line for each
+/// finding of [`stray_check`] and of [`dir_check`], or one line that says
+/// there is none. The two rules are kept apart because they are repaired in
+/// different places: a stray token in the shell or through `env_pass`, a
+/// stray directory by comparing it with the `home` of the pots.
+fn account_checks(world: &World, kind: ClientKind) -> Vec<Check> {
     let of_client = |pot: &&Pot| pot.client == kind;
     let pots: Vec<&Pot> = world.config.pots.iter().filter(of_client).collect();
-    let stray: Vec<&str> = (world.clients)(kind)
+    let findings = [
+        stray_check(world, kind, &pots),
+        dir_check(world, kind, &pots),
+    ];
+    let findings: Vec<Check> = findings.into_iter().flatten().collect();
+    if findings.is_empty() {
+        let text = format!("{kind}: no account variable is set that no pot expects");
+        vec![Check::passed(text)]
+    } else {
+        findings
+    }
+}
+
+/// Whether an account variable of a client is set here that none of its
+/// `pots` accounts for; `None` when there is no such variable. Such a
+/// variable sends every session started from this environment to an account
+/// the configuration does not know. Names only: the value of such a
+/// variable is a token. The variable that names the client's own directory
+/// is passed over, because [`dir_check`] judges it by another rule.
+fn stray_check(world: &World, kind: ClientKind, pots: &[&Pot]) -> Option<Check> {
+    let adapter = (world.clients)(kind);
+    let dir_env = adapter.dir_env();
+    let stray: Vec<&str> = adapter
         .account_env()
         .iter()
         .copied()
-        .filter(|name| (world.env)(name).is_some_and(|value| !value.is_empty()))
+        .filter(|name| Some(*name) != dir_env)
+        .filter(|name| is_set(world, name))
         .filter(|name| !pots.iter().any(|pot| expects(pot, name)))
         .collect();
-    if stray.is_empty() {
-        Check::passed(format!(
-            "{kind}: no account variable is set that no pot expects"
-        ))
-    } else {
+    (!stray.is_empty()).then(|| {
         Check::failed(format!(
             "{kind}: {} set in this environment, and no pot expects it through when_env or \
              env_pass",
             stray.join(", ")
         ))
+    })
+}
+
+/// Whether the variable that names the client's own directory
+/// ([`crate::clients::Client::dir_env`]) is set here to a directory none of
+/// the client's `pots` has; `None` when there is nothing to say.
+///
+/// Set to the directory of a pot, the variable is how a pot with a `home` is
+/// meant to be used, and a shell that exports it is in order. Set to another
+/// directory, every session started from this environment draws from
+/// something the configuration does not know, and that fails. Neither
+/// `when_env` nor `env_pass` excuses it: the hooks would not find the pot of
+/// such a session either. The adapter says whether a pot has the directory
+/// ([`crate::clients::Client::owns_session`]), so `doctor` and the hooks
+/// compare directories by one rule, the platform's rule for letter case
+/// included.
+///
+/// The line names the variable and lists the directories as the
+/// configuration writes them, so that the mismatch can be seen. What the
+/// variable holds is not part of it: no value of the environment is printed.
+fn dir_check(world: &World, kind: ClientKind, pots: &[&Pot]) -> Option<Check> {
+    let adapter = (world.clients)(kind);
+    let name = adapter.dir_env().filter(|name| is_set(world, name))?;
+    let home = &world.dirs.home;
+    if pots
+        .iter()
+        .any(|pot| adapter.owns_session(pot, world.env, home))
+    {
+        return None;
     }
+    Some(Check::failed(format!(
+        "{kind}: {name} set in this environment names a directory that no {kind} pot has; the \
+         configured pots have: {}",
+        pot_dirs(pots)
+    )))
+}
+
+/// The directories of these pots for a line of the report: the `home` of
+/// each as the configuration writes it, [`DEFAULT_DIR`] for a pot without
+/// one, each once and in the order of the file. The spelling of the
+/// configuration is the one the user wrote and has to compare with.
+fn pot_dirs(pots: &[&Pot]) -> String {
+    let mut dirs: Vec<&str> = Vec::new();
+    for pot in pots {
+        let dir = pot.home.as_deref().unwrap_or(DEFAULT_DIR);
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs.join(", ")
+}
+
+/// Whether the variable `name` is set in this environment. One that is set
+/// to nothing counts as unset, as it does where an adapter reads it.
+fn is_set(world: &World, name: &str) -> bool {
+    (world.env)(name).is_some_and(|value| !value.is_empty())
 }
 
 /// Whether a pot expects the variable `name` to be set: `when_env` gives it
@@ -333,7 +458,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::dealer::fixtures::{KIRO_ACCOUNT_ENV, Machine, NOW, reading, window};
+    use crate::dealer::fixtures::{
+        CLAUDE_ACCOUNT_ENV, CLAUDE_DIR_ENV, KIRO_ACCOUNT_ENV, Machine, NOW, reading, window,
+    };
 
     /// A flat Kiro pot for work and a metered Claude Code pot for work.
     const POTS: &str = r#"
@@ -368,9 +495,32 @@ cost = "metered"
         text.lines().map(str::to_string).collect()
     }
 
+    /// A flat Copilot pot for work. The stand-in for Copilot is the one with
+    /// a command that prints usage. The `require` entry is what a
+    /// configuration with two profiles asks of a Copilot pot.
+    const COPILOT_POT: &str = r#"
+[[pot]]
+id = "copilot-work"
+client = "copilot"
+profiles = ["work"]
+require = [{ file = "~/.example/config.json", contains = "example-user" }]
+"#;
+
+    /// The check of the reading of the pot `id`.
+    fn reading_check_of(machine: &Machine, id: &str) -> Check {
+        machine.with(|world| reading_check(world, world.config.pot(id).unwrap()))
+    }
+
     /// The check of the reading of the pot `kiro-work`.
     fn kiro_reading_check(machine: &Machine) -> Check {
-        machine.with(|world| reading_check(world, world.config.pot("kiro-work").unwrap()))
+        reading_check_of(machine, "kiro-work")
+    }
+
+    /// Store a reading for the pot `id` that was taken a minute ago and
+    /// knows no limit: it has no window.
+    fn store_reading_without_limit(machine: &Machine, id: &str) {
+        let stored = reading(id, 60, Vec::new());
+        machine.store.put_reading(&stored).unwrap();
     }
 
     #[test]
@@ -679,15 +829,69 @@ cost = "metered"
     }
 
     #[test]
-    fn a_reading_without_a_window_fails_because_the_limit_is_not_known() {
+    fn a_missing_reading_does_not_send_to_refresh_where_the_client_prints_no_usage() {
+        let check = kiro_reading_check(&machine());
+        assert!(!check.text.contains("refresh"), "{check:?}");
+    }
+
+    #[test]
+    fn a_flat_pot_whose_reading_knows_no_limit_is_a_note_and_no_failure() {
         let machine = machine();
-        let stored = reading("kiro-work", 60, Vec::new());
-        machine.store.put_reading(&stored).unwrap();
+        store_reading_without_limit(&machine, "kiro-work");
         let check = kiro_reading_check(&machine);
-        assert_eq!(check.verdict, Verdict::Failed);
-        assert!(
-            check.text.contains("; its limit is not known: set `limit`"),
-            "{check:?}"
+        assert_eq!(check.verdict, Verdict::Note, "{check:?}");
+    }
+
+    #[test]
+    fn a_limit_that_is_not_known_is_to_be_set_where_the_client_prints_no_usage() {
+        let machine = machine();
+        store_reading_without_limit(&machine, "kiro-work");
+        let expected = "pot kiro-work: reading from example-logs, taken 1m ago; its limit is not \
+                        known: set `limit` for the pot";
+        assert_eq!(kiro_reading_check(&machine).text, expected);
+    }
+
+    #[test]
+    fn a_limit_that_is_not_known_sends_to_refresh_where_the_client_prints_its_usage() {
+        let machine = Machine::new("", COPILOT_POT);
+        store_reading_without_limit(&machine, "copilot-work");
+        let expected = "pot copilot-work: reading from example-logs, taken 1m ago; its limit is \
+                        not known: run: tokendealer refresh";
+        let check = reading_check_of(&machine, "copilot-work");
+        assert!(check.text.starts_with(expected), "{check:?}");
+    }
+
+    #[test]
+    fn where_refresh_can_tell_the_limit_a_limit_of_the_pot_is_named_as_the_other_way() {
+        let machine = Machine::new("", COPILOT_POT);
+        store_reading_without_limit(&machine, "copilot-work");
+        let check = reading_check_of(&machine, "copilot-work");
+        let end = ": run: tokendealer refresh (or set `limit` for the pot)";
+        assert!(check.text.ends_with(end), "{check:?}");
+        assert_eq!(check.verdict, Verdict::Note);
+    }
+
+    #[test]
+    fn a_reading_that_misses_the_limit_the_pot_has_by_now_sends_to_status() {
+        let machine = machine_with_pot("limit = { amount = 1000, unit = \"credits\" }");
+        store_reading_without_limit(&machine, "kiro-work");
+        let expected = "pot kiro-work: reading from example-logs, taken 1m ago; it does not know \
+                        the `limit` of the pot yet: run: tokendealer status";
+        assert_eq!(
+            kiro_reading_check(&machine),
+            Check::note(expected.to_string())
+        );
+    }
+
+    #[test]
+    fn a_metered_pot_whose_reading_knows_no_limit_is_in_order() {
+        let machine = machine();
+        store_reading_without_limit(&machine, "claude-work");
+        let expected = "pot claude-work: reading from example-logs, taken 1m ago; metered, no \
+                        quota to read";
+        assert_eq!(
+            reading_check_of(&machine, "claude-work"),
+            Check::passed(expected.to_string())
         );
     }
 
@@ -698,12 +902,20 @@ cost = "metered"
         assert_eq!(machine.asked("kiro-work"), None);
     }
 
+    /// The check of the account variables of a client on a machine that has
+    /// one finding about them at most, and so one line.
+    fn account_check(machine: &Machine, kind: ClientKind) -> Check {
+        let mut checks = machine.with(|world| account_checks(world, kind));
+        assert_eq!(checks.len(), 1, "{checks:?}");
+        checks.remove(0)
+    }
+
     /// The check of the account variables of Kiro on a machine whose one pot
     /// has these lines and whose environment sets the account variable.
     fn account_check_with(lines: &str) -> Check {
         let mut machine = machine_with_pot(lines);
         machine.set(KIRO_ACCOUNT_ENV, "example-secret-value");
-        machine.with(|world| account_check(world, ClientKind::Kiro))
+        account_check(&machine, ClientKind::Kiro)
     }
 
     #[test]
@@ -721,7 +933,7 @@ cost = "metered"
 
     #[test]
     fn an_account_variable_that_is_not_set_is_no_finding() {
-        let check = machine().with(|world| account_check(world, ClientKind::Kiro));
+        let check = account_check(&machine(), ClientKind::Kiro);
         let expected = "kiro: no account variable is set that no pot expects";
         assert_eq!(check, Check::passed(expected.to_string()));
     }
@@ -730,7 +942,7 @@ cost = "metered"
     fn an_account_variable_that_is_set_to_nothing_is_no_finding() {
         let mut machine = machine();
         machine.set(KIRO_ACCOUNT_ENV, "");
-        let check = machine.with(|world| account_check(world, ClientKind::Kiro));
+        let check = account_check(&machine, ClientKind::Kiro);
         assert_eq!(check.verdict, Verdict::Passed);
     }
 
@@ -769,8 +981,172 @@ cost = "metered"
         );
         let mut machine = Machine::new("", &pots);
         machine.set(KIRO_ACCOUNT_ENV, "example-secret-value");
-        let check = machine.with(|world| account_check(world, ClientKind::Kiro));
+        let check = account_check(&machine, ClientKind::Kiro);
         assert_eq!(check.verdict, Verdict::Failed);
+    }
+
+    /// A Claude Code pot for work in a directory of its own. The stand-in
+    /// for Claude Code is the one with a directory variable.
+    const HOME_POT: &str = "[[pot]]\nid = \"claude-work\"\nclient = \"claude-code\"\n\
+                            profiles = [\"work\"]\nhome = \"~/.example-work\"\n";
+
+    /// A Claude Code pot for private in the default directory of its client.
+    const DEFAULT_POT: &str = "[[pot]]\nid = \"claude-private\"\nclient = \"claude-code\"\n\
+                               profiles = [\"private\"]\n";
+
+    /// A machine with these pots on which the directory variable of the
+    /// stand-in for Claude Code names `dir` below the home directory.
+    fn machine_in_dir(pots: &str, dir: &str) -> Machine {
+        let mut machine = Machine::new("", pots);
+        let dir = machine.dirs.home.join(dir);
+        machine.set(CLAUDE_DIR_ENV, &dir.to_string_lossy());
+        machine
+    }
+
+    /// What is said about the account variables of Claude Code on a machine
+    /// with these pots whose directory variable names `dir` below the home
+    /// directory.
+    fn checks_in_dir(pots: &str, dir: &str) -> Vec<Check> {
+        machine_in_dir(pots, dir).with(|world| account_checks(world, ClientKind::ClaudeCode))
+    }
+
+    /// The line that says that no account variable of Claude Code is astray.
+    fn nothing_astray() -> Check {
+        Check::passed("claude-code: no account variable is set that no pot expects".to_string())
+    }
+
+    #[test]
+    fn the_directory_variable_is_expected_where_it_names_the_home_of_a_pot() {
+        assert_eq!(checks_in_dir(HOME_POT, ".example-work"), [nothing_astray()]);
+    }
+
+    #[test]
+    fn the_directory_variable_is_expected_where_it_names_the_default_directory_of_a_pot() {
+        let checks = checks_in_dir(DEFAULT_POT, ".example-claude");
+        assert_eq!(checks, [nothing_astray()]);
+    }
+
+    #[test]
+    fn the_directory_variable_fails_where_it_names_a_directory_no_pot_has() {
+        let checks = checks_in_dir(HOME_POT, ".example-other");
+        let verdicts: Vec<Verdict> = checks.iter().map(|check| check.verdict).collect();
+        assert_eq!(verdicts, [Verdict::Failed]);
+    }
+
+    #[test]
+    fn a_directory_no_pot_has_is_answered_with_the_directories_the_pots_have() {
+        let checks = checks_in_dir(HOME_POT, ".example-other");
+        let expected = "claude-code: EXAMPLE_CLAUDE_DIR set in this environment names a \
+                        directory that no claude-code pot has; the configured pots have: \
+                        ~/.example-work";
+        assert_eq!(checks, [Check::failed(expected.to_string())]);
+    }
+
+    #[test]
+    fn the_value_of_the_directory_variable_is_never_part_of_the_line() {
+        let machine = machine_in_dir(HOME_POT, ".example-other");
+        let check = account_check(&machine, ClientKind::ClaudeCode);
+        let home = machine.dirs.home.to_string_lossy().into_owned();
+        assert!(!check.text.contains(".example-other"), "{check:?}");
+        assert!(!check.text.contains(&home), "{check:?}");
+    }
+
+    #[test]
+    fn a_pot_without_a_home_is_listed_as_the_default_directory_of_its_client() {
+        let pots = format!("{HOME_POT}\n{DEFAULT_POT}");
+        let machine = machine_in_dir(&pots, ".example-other");
+        let check = account_check(&machine, ClientKind::ClaudeCode);
+        let end = "; the configured pots have: ~/.example-work, the client's default directory";
+        assert!(check.text.ends_with(end), "{check:?}");
+    }
+
+    #[test]
+    fn a_directory_that_several_pots_have_is_listed_once() {
+        let second = HOME_POT
+            .replace("claude-work", "claude-backend")
+            .replace("home =", "when_env = { EXAMPLE_BACKEND = \"1\" }\nhome =");
+        let pots = format!("{HOME_POT}\n{second}");
+        let machine = machine_in_dir(&pots, ".example-other");
+        let check = account_check(&machine, ClientKind::ClaudeCode);
+        let end = "; the configured pots have: ~/.example-work";
+        assert!(check.text.ends_with(end), "{check:?}");
+    }
+
+    #[test]
+    fn a_directory_variable_that_is_set_to_nothing_is_no_finding() {
+        let mut machine = Machine::new("", HOME_POT);
+        machine.set(CLAUDE_DIR_ENV, "");
+        assert_eq!(
+            account_check(&machine, ClientKind::ClaudeCode),
+            nothing_astray()
+        );
+    }
+
+    #[test]
+    fn a_directory_variable_that_is_not_set_is_no_finding() {
+        let machine = Machine::new("", HOME_POT);
+        assert_eq!(
+            account_check(&machine, ClientKind::ClaudeCode),
+            nothing_astray()
+        );
+    }
+
+    #[test]
+    fn a_client_without_a_directory_variable_gets_no_finding_about_one() {
+        let machine = machine();
+        let finding = machine.with(|world| {
+            let pot = world.config.pot("kiro-work").unwrap();
+            dir_check(world, ClientKind::Kiro, &[pot])
+        });
+        assert_eq!(finding, None);
+    }
+
+    #[test]
+    fn env_pass_does_not_excuse_a_directory_variable_that_names_no_pot() {
+        let pots = format!("{HOME_POT}env_pass = [\"{CLAUDE_DIR_ENV}\"]\n");
+        let checks = checks_in_dir(&pots, ".example-other");
+        assert_eq!(checks.len(), 1, "{checks:?}");
+        assert!(checks[0].text.contains(" names a directory that no "));
+    }
+
+    #[test]
+    fn the_pot_of_another_client_does_not_lend_its_directory() {
+        let other = "[[pot]]\nid = \"kiro-work\"\nclient = \"kiro\"\nprofiles = [\"work\"]\n\
+                     home = \"~/.example-other\"\n";
+        let pots = format!("{HOME_POT}\n{other}");
+        let machine = machine_in_dir(&pots, ".example-other");
+        let check = account_check(&machine, ClientKind::ClaudeCode);
+        let end = "; the configured pots have: ~/.example-work";
+        assert!(check.text.ends_with(end), "{check:?}");
+    }
+
+    #[test]
+    fn beside_an_expected_directory_variable_another_account_variable_keeps_its_rule() {
+        let mut machine = machine_in_dir(HOME_POT, ".example-work");
+        machine.set(CLAUDE_ACCOUNT_ENV, "example-secret-value");
+        let expected = "claude-code: EXAMPLE_CLAUDE_ACCOUNT set in this environment, and no pot \
+                        expects it through when_env or env_pass";
+        assert_eq!(
+            account_check(&machine, ClientKind::ClaudeCode),
+            Check::failed(expected.to_string())
+        );
+    }
+
+    #[test]
+    fn a_stray_account_variable_and_a_directory_no_pot_has_are_two_findings() {
+        let mut machine = machine_in_dir(HOME_POT, ".example-other");
+        machine.set(CLAUDE_ACCOUNT_ENV, "example-secret-value");
+        let checks = machine.with(|world| account_checks(world, ClientKind::ClaudeCode));
+        let starts: Vec<&str> = checks
+            .iter()
+            .map(|check| check.text.split(" set in ").next().unwrap())
+            .collect();
+        let expected = [
+            "claude-code: EXAMPLE_CLAUDE_ACCOUNT",
+            "claude-code: EXAMPLE_CLAUDE_DIR",
+        ];
+        assert_eq!(starts, expected);
+        assert!(checks.iter().all(|check| check.verdict == Verdict::Failed));
     }
 
     #[test]

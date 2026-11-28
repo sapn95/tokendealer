@@ -95,7 +95,8 @@ pub const HOOK_FILE: &str = "tokendealer.json";
 /// Nano units per AI credit.
 pub const NANO_PER_CREDIT: f64 = 1_000_000_000.0;
 
-/// The variable that moves the client's directory.
+/// The variable that moves the client's directory. [`Client::dir_env`] hands
+/// it out, and that is where a reader of the variable asks for it.
 const HOME_ENV: &str = "COPILOT_HOME";
 
 /// The variable through which the client hands the id of a session to the
@@ -430,10 +431,11 @@ fn same_dir(one: &Path, other: &Path, windows: bool) -> bool {
     }
 }
 
-/// The directory a session's client works with: what `COPILOT_HOME` names,
-/// or [`DEFAULT_HOME`] below the home directory when it is unset or empty.
-fn session_home(env: Env, home: &Path) -> PathBuf {
-    match env(HOME_ENV).filter(|value| !value.is_empty()) {
+/// The directory a session's client works with: what `variable` names, which
+/// is the client's [`Client::dir_env`], or [`DEFAULT_HOME`] below the home
+/// directory when it is unset or empty.
+fn session_home(variable: Option<&str>, env: Env, home: &Path) -> PathBuf {
+    match variable.and_then(env).filter(|value| !value.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None => home.join(DEFAULT_HOME),
     }
@@ -950,12 +952,20 @@ impl Client for Copilot {
         Some(SESSION_ENV)
     }
 
+    /// `COPILOT_HOME`.
+    fn dir_env(&self) -> Option<&'static str> {
+        Some(HOME_ENV)
+    }
+
     /// True when `COPILOT_HOME`, or [`DEFAULT_HOME`] below the home directory
     /// without it, is the pot's directory. The two are compared in
     /// [`paths::normalize`]d form, on Windows without regard to ASCII case.
+    /// The variable is asked of [`Client::dir_env`], so that this rule and
+    /// `doctor` read the same one.
     fn owns_session(&self, pot: &Pot, env: Env, home: &Path) -> bool {
         let pot_dir = pot_home(pot, DEFAULT_HOME, home);
-        same_dir(&session_home(env, home), &pot_dir, cfg!(windows))
+        let session_dir = session_home(self.dir_env(), env, home);
+        same_dir(&session_dir, &pot_dir, cfg!(windows))
     }
 
     /// The event is named by `event_arg`: `sessionStart`, `userPromptSubmitted`,
@@ -2661,6 +2671,11 @@ mod tests {
     /// An environment without any variable.
     fn nothing_set(_: &str) -> Option<String> {
         None
+    }
+
+    #[test]
+    fn the_directory_variable_is_copilot_home() {
+        assert_eq!(Copilot.dir_env(), Some("COPILOT_HOME"));
     }
 
     #[test]

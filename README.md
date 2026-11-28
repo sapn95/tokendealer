@@ -99,6 +99,19 @@ Readings arrive as the clients are used. Until one has, a pot says `nothing
 known yet` and is assumed usable. `doctor` notes it on a line that starts with
 `--`. A note fails nothing, so right after a correct install `doctor` exits 0.
 
+A pot that has a reading and no known limit gets a note too. For a Kiro pot
+the note names `tokendealer refresh`, which reads the limit from the client.
+Copilot has no command that prints it, so there the note says to set `limit`
+for the pot.
+
+`doctor` also looks at the variables that choose an account. `COPILOT_HOME`
+and `CLAUDE_CONFIG_DIR` are expected when they name the directory of one of
+that client's pots, because that is how a pot with a `home` is used. When one
+of them names another directory the check fails, and the line lists the
+directories the pots have. Any other account variable, such as a token, fails
+the check unless a pot expects it through `when_env` or `env_pass`. A line
+names the variable and never prints what it holds.
+
 ## Profiles
 
 A profile is a context that must not mix with the others, such as `work` and

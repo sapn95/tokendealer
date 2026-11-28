@@ -232,9 +232,21 @@ pub trait Client: Sync {
         &[]
     }
 
+    /// The environment variable that names the client's own directory, if
+    /// the client has one: what a pot's `home` stands for, and what
+    /// [`Client::owns_session`] reads. `doctor` asks for it as well, because
+    /// this one account variable is expected to be set wherever it names the
+    /// directory of a configured pot. The name stands here and nowhere else,
+    /// so that the hooks and `doctor` cannot come to judge two variables.
+    /// Most clients keep one directory for all, so the default is none.
+    fn dir_env(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Whether a session whose hooks see `env` draws from `pot`, as far as the
-    /// client's own directory variable tells. A client without such a variable
-    /// answers `true` and leaves the choice to the pot's `when_env`.
+    /// client's own directory variable tells, which is the one
+    /// [`Client::dir_env`] names. A client without such a variable answers
+    /// `true` and leaves the choice to the pot's `when_env`.
     fn owns_session(&self, pot: &Pot, env: Env, home: &Path) -> bool;
 
     /// Turn a hook payload into an event. `event_arg` is the event name given
@@ -388,6 +400,11 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn a_client_names_no_directory_variable_unless_it_says_otherwise() {
+        assert_eq!(client(ClientKind::Kiro).dir_env(), None);
     }
 
     #[test]

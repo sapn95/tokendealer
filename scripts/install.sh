@@ -72,13 +72,18 @@ fi
 
 tar xzf "$work/$name.tar.gz" -C "$work"
 mkdir -p "$bin_dir"
-# Copied to a new name and moved, so a running tokendealer is never half
-# overwritten.
-cp "$work/$name/tokendealer" "$bin_dir/.tokendealer.new"
-chmod 755 "$bin_dir/.tokendealer.new"
-mv -f "$bin_dir/.tokendealer.new" "$bin_dir/tokendealer"
+# Copied to a name of its own and moved, so a running tokendealer is never
+# half overwritten and two installs at once do not write the same file.
+staged="$(mktemp "$bin_dir/.tokendealer.XXXXXX")"
+trap 'rm -rf "$work"; rm -f "$staged"' EXIT INT TERM
+cp "$work/$name/tokendealer" "$staged"
+chmod 755 "$staged"
+mv -f "$staged" "$bin_dir/tokendealer"
 
-echo "installed $("$bin_dir/tokendealer" --version) to $bin_dir/tokendealer"
+# A directory mounted noexec takes the file and refuses to start it.
+version="$("$bin_dir/tokendealer" --version)" ||
+    fail "$bin_dir/tokendealer was written but does not start"
+echo "installed $version to $bin_dir/tokendealer"
 case ":$PATH:" in
     *":$bin_dir:"*) ;;
     *) echo "note: $bin_dir is not on PATH yet" ;;

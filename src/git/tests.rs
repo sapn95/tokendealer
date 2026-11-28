@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::Path;
 
+#[cfg(unix)]
 use super::owner::*;
 use super::repo::*;
 use super::*;

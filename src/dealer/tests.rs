@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 use super::fixtures::{
     CLAUDE_DIR_ENV, CLAUDE_SESSION_ENV, KIRO_SESSION_ENV, Machine, NOW, reading, window,

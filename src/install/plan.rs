@@ -47,7 +47,7 @@ pub const COMMAND_PURPOSE: &str =
 ///
 /// A file there that does not carry [`COMMAND_MARKER`] on a line of its own
 /// is someone else's command of the same name. It is left alone, by an
-/// install and by a removal alike, and [`foreign_command`] names it, so that
+/// install and by a removal alike, and `foreign_command` names it, so that
 /// `install` and `doctor` can say so; the hook files are planned as ever.
 /// `None` when there is nothing to do.
 pub fn command_plan(

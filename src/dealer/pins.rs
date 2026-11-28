@@ -98,7 +98,7 @@ fn refuse_against_rule(world: &World, dir: &Path, profile: &str) -> Result<()> {
 }
 
 /// Where a profile comes from, for an error message. Unlike
-/// [`Resolved::because`] it names the rule and not the remote the rule
+/// [`Resolved::because`](crate::profile::Resolved::because) it names the rule and not the remote the rule
 /// matched: a remote is read from a repository, and what is read from a file
 /// stays out of error messages.
 pub(crate) fn source_name(source: &Source) -> String {

@@ -15,7 +15,7 @@ use super::refuse;
 /// How much of a `require` file is searched for its text.
 pub(super) const MAX_REQUIRE_BYTES: u64 = 1024 * 1024;
 
-/// Step 5 of [`choose`]: every `require` entry of the pot must hold. This is
+/// Step 5 of [`choose`](fn@super::choose): every `require` entry of the pot must hold. This is
 /// how a pot proves it is signed in to the account it is meant for. `doctor`
 /// asks the same question for every pot, without handing anything over.
 pub(crate) fn check_require(world: &World, pot: &Pot) -> Result<()> {

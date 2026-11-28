@@ -6,13 +6,38 @@ How to build, check and release tokendealer. For how the code is laid out, see
 ## The gate
 
 ```sh
-make check        # cargo fmt --check, clippy, shellcheck, the leak lint, markdownlint, cargo test
+make check        # formats, lints, tests and the coverage floor
 make format       # rewrites; never in CI
+make mutants      # slow: mutation testing, run weekly in CI
+prek run -a       # the same checks as hooks, before `git add`
 ```
+
+`make check` needs a few tools beyond cargo. The top of the `Makefile` lists
+how to install them:
+
+| Tool | What it checks |
+| --- | --- |
+| `cargo fmt`, `taplo`, `shfmt` | Rust, TOML and shell formatting (`.taplo.toml`, `.editorconfig`) |
+| `cargo clippy` | lints, with `-D warnings` |
+| `cargo doc` | every doc link resolves, private items included |
+| `cargo machete` | no unused dependency |
+| `cargo llvm-cov` | at least 95% of the lines are covered |
+| `shellcheck`, the leak lint | shell scripts, and no real address in the repository |
+| `typos` | spelling in code and documents (`_typos.toml`) |
+| `markdownlint-cli2`, `lychee` | Markdown style, and links inside the repository |
+| `actionlint`, `zizmor` | the workflows, and their security |
 
 `rust-toolchain.toml` pins the compiler CI builds with. A Homebrew or
 distribution cargo ignores that file, so keep the local one on the same
 release. `make install` builds the program into `~/.local/bin`.
+
+## Where code goes
+
+Each module is a short root file, `src/<module>.rs`, with its parts in
+`src/<module>/`. Unit tests sit in `src/<module>/tests.rs`, or in
+`src/<module>/tests/` split by topic. Tests that run the built binary are in
+`tests/`. A production file stays under about 500 lines and a function under
+about 80.
 
 ## CI
 
@@ -23,11 +48,17 @@ not need every time.
 | Job | What it runs |
 | --- | --- |
 | `format` | `cargo fmt` |
-| `lint` | clippy, clippy for the Windows target, shellcheck, the leak lint |
+| `lint` | clippy, clippy for the Windows target, rustdoc, shellcheck, the leak lint |
 | `workflows` | actionlint, yamllint, markdownlint |
+| `spelling, formats, links` | typos, taplo, shfmt, lychee, cargo-machete, zizmor, PSScriptAnalyzer |
 | `secrets` | gitleaks, a secret scan |
 | `dependencies` | `cargo deny` against `deny.toml` |
+| `coverage` | `cargo llvm-cov`, failing below 95% of the lines |
 | `test` | `cargo test --locked --no-fail-fast` on Linux, macOS and Windows, and a `cargo check` for the other architecture of each |
+
+`mutants.yml` runs `cargo mutants` every Monday in eight shards. It blocks
+nothing; a surviving mutant in its report points at a test that checks less
+than it seems to.
 
 ## Invented names
 

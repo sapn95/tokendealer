@@ -105,7 +105,7 @@ pub fn capture(plan: &ExecPlan, cwd: &Path, timeout_secs: u64, env: Env) -> Resu
     begin(plan, None, cwd, env, Reach::Program)?.finish(limits, env)
 }
 
-/// How long a program that [`capture_briefly`] ran out of time gets to end by
+/// How long a program that `capture_briefly` ran out of time gets to end by
 /// itself, and how long its output may stay open after it ended.
 const BRIEF_GRACE: Duration = Duration::from_millis(100);
 

@@ -4,9 +4,9 @@
 //! library, print. Two of them are started by other programs and follow rules
 //! of their own; see [`run`].
 //!
-//! The layout follows the responsibilities: [`args`] holds what clap reads,
-//! [`guard`] the rules the two client-started commands share, [`scene`] what
-//! a command knows of its machine, [`output`] what a command leaves behind,
+//! The layout follows the responsibilities: `args` holds what clap reads,
+//! `guard` the rules the two client-started commands share, `scene` what
+//! a command knows of its machine, `output` what a command leaves behind,
 //! and one module per subcommand (or family) does the work.
 
 mod args;
@@ -60,8 +60,8 @@ const NAME: &str = "tokendealer";
 ///   code 0 with at most one line on standard error; a panic hook that prints
 ///   nothing is installed first. The only non-zero exit a hook ever makes is
 ///   the one [`crate::clients::Client::render`] returned for a decision;
-/// - input is read on a thread of its own, up to [`guard::MAX_PAYLOAD_BYTES`]. If it
-///   has not ended after [`guard::HOOK_STDIN_WAIT_MS`], or standard input is a
+/// - input is read on a thread of its own, up to `MAX_PAYLOAD_BYTES`. If it
+///   has not ended after `HOOK_STDIN_WAIT_MS`, or standard input is a
 ///   terminal, the answer is nothing;
 /// - a watchdog ends the process with exit code 0 after
 ///   [`HOOK_DEADLINE_MS`], whatever it is doing, except that an answer being

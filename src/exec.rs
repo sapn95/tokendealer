@@ -67,7 +67,7 @@ pub struct Chosen<'a> {
     pub profile: String,
 }
 
-/// A refusal: the one error [`choose`] gives for everything a rule forbids.
+/// A refusal: the one error [`choose`](fn@choose) gives for everything a rule forbids.
 fn refuse<T>(reason: String) -> Result<T> {
     Err(Error::Policy(reason))
 }
@@ -90,11 +90,11 @@ fn check_installed_with(world: &World, chosen: &Chosen, find: ProgramFinder) -> 
     }
 }
 
-/// Hand over a task and wait for it: [`choose`], [`plan`], then
+/// Hand over a task and wait for it: [`choose`](fn@choose), [`plan`](fn@plan), then
 /// [`crate::process::run_to_end`] in the directory of the request after
 /// [`crate::paths::resolve_dir`]. Returns the client's exit code. The time
 /// limit is `request.timeout_secs`, at most `settings.run_timeout_secs`.
-/// Nothing is printed here: what would be started is [`describe`]d by the
+/// Nothing is printed here: what would be started is [`describe`](fn@describe)d by the
 /// caller that was asked for a dry run, which then does not call this.
 pub fn run(world: &World, request: &RunRequest) -> Result<i32> {
     let chosen = choose(world, request)?;

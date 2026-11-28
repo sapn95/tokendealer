@@ -14,7 +14,7 @@ use crate::render;
 use crate::store;
 use crate::time::{self, Unix};
 
-/// Steps 7 and 8 of [`handle`]: the notices that need usage. Usage is read
+/// Steps 7 and 8 of [`handle`](super::handle): the notices that need usage. Usage is read
 /// here and nowhere before, and only for the pots a due notice is about.
 pub(super) fn usage_notices(
     world: &World,

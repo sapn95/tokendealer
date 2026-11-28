@@ -16,7 +16,7 @@ use crate::paths::Env;
 
 /// Start the plan's program in `cwd` with `outputs` as its standard output
 /// and error, and begin feeding it its input. `raw_tail` is put behind the
-/// plan's arguments as it is; see [`ShellLine`]. With [`Reach::Group`] the
+/// plan's arguments as it is; see [`ShellLine`](super::shell::ShellLine). With [`Reach::Group`] the
 /// program leads a process group of its own on Unix.
 pub(super) fn start(
     plan: &ExecPlan,
@@ -93,7 +93,7 @@ fn append_verbatim(command: &mut Command, text: &str) {
 
 /// Put `text` behind the arguments of a command. Off Windows a program gets
 /// its arguments one by one and there is no command line to append to, so
-/// the text is one more argument. No [`shell_line`] asks for this there.
+/// the text is one more argument. No [`shell_line`](super::shell::shell_line) asks for this there.
 #[cfg(not(windows))]
 fn append_verbatim(command: &mut Command, text: &str) {
     command.arg(text);

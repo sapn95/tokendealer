@@ -5,5 +5,7 @@
     // The documents start at h1 and use one level of headings under it.
     "MD024": { "siblings_only": true }
   },
-  "globs": ["**/*.md"]
+  "globs": ["**/*.md"],
+  // Build output, rustdoc's bundled licence texts among it.
+  "ignores": ["target/**"]
 }

@@ -86,7 +86,7 @@ pub(crate) struct Briefly(Started);
 
 impl Briefly {
     /// What the command prints, within `limit` from its start; see
-    /// [`capture`] for what is an error. A command that runs out of its
+    /// [`capture`](super::capture) for what is an error. A command that runs out of its
     /// time gets 100 ms to end by itself instead of [`KILL_GRACE_SECS`](super::KILL_GRACE_SECS): it
     /// runs inside the deadline of a hook, where five seconds of grace would
     /// be longer than everything around it may take.

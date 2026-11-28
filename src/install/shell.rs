@@ -19,8 +19,8 @@ pub enum Shell {
 /// Quote the path of a program for the start of a command line that `shell`
 /// will read.
 ///
-/// A path that is plain for the shell (see [`quote_arg`]) and holds neither
-/// `=` nor `,` is returned as it is. Any other is quoted the way [`quote_arg`]
+/// A path that is plain for the shell (see `quote_arg`) and holds neither
+/// `=` nor `,` is returned as it is. Any other is quoted the way `quote_arg`
 /// quotes for that shell, and for PowerShell the call operator is put in
 /// front, because a quoted string alone is a value there and not a command:
 /// `& 'C:\Users\Example User\bin\tokendealer.exe'`.
@@ -113,7 +113,7 @@ pub(super) fn quote_arg(text: &str, shell: Shell) -> Result<String> {
 ///
 /// The word is written for the shell a person on this platform pastes into:
 /// a POSIX shell, and `cmd.exe` when `windows` is set. It is quoted the way
-/// [`quote_arg`] quotes, and also when it holds `=` or `,`, which are not
+/// `quote_arg` quotes, and also when it holds `=` or `,`, which are not
 /// safe bare where the word is the program. So a directory named `$(…)` or
 /// `it's` reaches the shell as that name and never as a command.
 ///
@@ -123,7 +123,7 @@ pub(super) fn quote_arg(text: &str, shell: Shell) -> Result<String> {
 /// expands `%NAME%`. PowerShell also reads the typographic double quotes
 /// U+201C to U+201E as quotes. No quoting is safe in all three, so a word
 /// that holds `$`, a backtick, `%` or any character outside ASCII is shown
-/// as [`PLACEHOLDER`], and the person fills in the path. `cmd.exe` cannot carry `"` or a line break inside quotes
+/// as `PLACEHOLDER`, and the person fills in the path. `cmd.exe` cannot carry `"` or a line break inside quotes
 /// either; such text is put in double quotes all the same, because no path
 /// on Windows holds one.
 pub fn shown_word(text: &str, windows: bool) -> String {

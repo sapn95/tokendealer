@@ -12,7 +12,7 @@ use crate::rank;
 /// Whether a session that draws from `pot` runs outside `profile`: its pot
 /// is known and does not allow the profile, or its client has pots and none
 /// of them fits the session. A client without pots is never outside. This is
-/// the one statement of step 5 of [`handle`]; the status line and `status`
+/// the one statement of step 5 of [`handle`](super::handle); the status line and `status`
 /// mark a mismatch by it as well.
 pub(crate) fn is_outside(profile: &Resolved, pot: SessionPot) -> bool {
     match pot {

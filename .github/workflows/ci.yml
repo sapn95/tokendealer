@@ -47,6 +47,12 @@ jobs:
         run: |
           rustup target add x86_64-pc-windows-msvc
           cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+      - name: rustdoc
+        # Every intra-doc link resolves, private items included, so a split
+        # or a rename cannot leave a link pointing nowhere.
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps --document-private-items
       - name: shellcheck
         run: shellcheck scripts/*.sh
       - name: leak lint

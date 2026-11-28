@@ -16,6 +16,7 @@ fmt:
 lint:
 	cargo clippy --locked --all-targets -- -D warnings
 	cargo machete
+	RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --document-private-items
 	shellcheck scripts/*.sh
 	./scripts/leak-lint.sh
 	typos

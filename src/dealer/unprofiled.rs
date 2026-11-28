@@ -8,7 +8,7 @@ use crate::config::UnknownProfile;
 use crate::install;
 use crate::store;
 
-/// Step 4 of [`handle`]: what a session without a profile is told.
+/// Step 4 of [`handle`](super::handle): what a session without a profile is told.
 pub(super) fn without_profile(world: &World, scene: &Scene) -> Decision {
     let settings = &world.config.settings;
     let profiles = profile_names(world.config);

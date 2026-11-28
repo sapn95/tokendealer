@@ -2161,8 +2161,8 @@ profiles = ["private"]
         let ok = Config::parse(&pot("kiro", "\"@example-tracker/get_issue\"")).unwrap();
         assert_eq!(ok.pots[0].read_tools, ["@example-tracker/get_issue"]);
         let bad_entries = [
-            "\"@atlassian\"",
-            "\"@atlassian/*\"",
+            "\"@example-tracker\"",
+            "\"@example-tracker/*\"",
             "\"jira_get_issue\"",
             "\"@a/b,c\"",
             "\"@a/ b\"",

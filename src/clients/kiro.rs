@@ -1994,18 +1994,18 @@ mod tests {
     #[test]
     fn the_read_tools_of_a_pot_are_trusted_in_read_and_write_mode() {
         let pot =
-            pot_with("read_tools = [\"@atlassian/jira_get_issue\", \"@atlassian/jira_search\"]");
+            pot_with("read_tools = [\"@example-tracker/get_issue\", \"@example-tracker/search\"]");
         let home = Path::new("/home/x");
         let read = Kiro.exec_plan(&pot, RunMode::Read, PROMPT, home);
         assert!(
             read.args.contains(
-                &"--trust-tools=fs_read,grep,glob,@atlassian/jira_get_issue,@atlassian/jira_search"
+                &"--trust-tools=fs_read,grep,glob,@example-tracker/get_issue,@example-tracker/search"
                     .to_string()
             )
         );
         let write = Kiro.exec_plan(&pot, RunMode::Write, PROMPT, home);
         assert!(write.args.contains(
-            &"--trust-tools=fs_read,fs_write,grep,glob,@atlassian/jira_get_issue,@atlassian/jira_search"
+            &"--trust-tools=fs_read,fs_write,grep,glob,@example-tracker/get_issue,@example-tracker/search"
                 .to_string()
         ));
         let full = Kiro.exec_plan(&pot, RunMode::Full, PROMPT, home);

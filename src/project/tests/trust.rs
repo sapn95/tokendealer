@@ -173,3 +173,146 @@ fn the_reasons_are_said_with_the_way_out() {
     assert!(owner.contains("does not belong to the owner of the home directory"));
     assert!(writable.contains("chmod go-w"));
 }
+
+/// Whether this process can open `file` for reading, which it cannot where a
+/// mode of 0200 is in force. As root it always can, and a test of a file that
+/// cannot be opened has nothing to show.
+#[cfg(unix)]
+fn can_be_opened(file: &Path) -> bool {
+    fs::File::open(file).is_ok()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_of_the_owner_that_the_owner_cannot_open_is_unreadable() {
+    let tree = Tree::new();
+    let file = tree.project(&tree.dir("home/repo"), "");
+    mode(&file, 0o200);
+    if can_be_opened(&file) {
+        return;
+    }
+    assert_eq!(trust(&file, &tree.home()), Err(Untrusted::Unreadable));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_of_another_owner_that_cannot_be_opened_is_the_other_owners_and_not_unreadable() {
+    let tree = Tree::new();
+    let file = tree.project(&tree.dir("home/repo"), "");
+    mode(&file, 0o200);
+    if can_be_opened(&file) {
+        return;
+    }
+    // A home directory whose owner cannot be read stands in for a file that
+    // belongs to somebody else: nothing is the owner's then.
+    let missing_home = tree.root.join("no-such-home");
+    assert_eq!(trust(&file, &missing_home), Err(Untrusted::Owner));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_file_of_the_owner_stops_run_and_one_of_another_owner_does_not() {
+    let tree = Tree::new();
+    let dir = tree.dir("home/repo");
+    let file = tree.project(&dir, "");
+    mode(&file, 0o200);
+    if can_be_opened(&file) {
+        return;
+    }
+    let config = config();
+    let own = effective(&config, &dir, &tree.home()).found;
+    assert_eq!(
+        own,
+        Found::Ignored {
+            file: file.clone(),
+            why: Untrusted::Unreadable
+        }
+    );
+    let said = own.stops_run().unwrap();
+    assert!(said.contains(&file.display().to_string()), "{said}");
+    assert!(said.contains("run does not go on without it"), "{said}");
+    let foreign = effective(&config, &dir, &tree.root.join("no-such-home")).found;
+    assert!(matches!(
+        foreign,
+        Found::Ignored {
+            why: Untrusted::Owner,
+            ..
+        }
+    ));
+    assert_eq!(foreign.stops_run(), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_others_can_write_does_not_stop_run() {
+    let tree = Tree::new();
+    let dir = tree.dir("home/repo");
+    let file = tree.project(&dir, "");
+    mode(&file, 0o666);
+    let found = effective(&config(), &dir, &tree.home()).found;
+    assert!(matches!(
+        found,
+        Found::Ignored {
+            why: Untrusted::Writable,
+            ..
+        }
+    ));
+    assert_eq!(found.stops_run(), None);
+    assert_eq!(Found::Nothing.stops_run(), None);
+}
+
+#[test]
+fn a_broken_file_stops_run_with_its_message() {
+    let found = Found::Broken {
+        file: PathBuf::from("example/.tokendealer.toml"),
+        message: "example message".to_string(),
+    };
+    assert_eq!(found.stops_run().as_deref(), Some("example message"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fifo_of_the_files_name_is_refused_and_never_waited_for() {
+    let tree = Tree::new();
+    let dir = tree.dir("home/repo");
+    let fifo = dir.join(FILE_NAME);
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+    assert!(made.unwrap().success());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let home = tree.home();
+    let at = fifo.clone();
+    // Opened for reading with nobody writing, a FIFO blocks for ever. The
+    // thread is left behind if the open does hang; the test then fails.
+    std::thread::spawn(move || {
+        let trusted = open_trusted(&at, &home).map(|_| ());
+        let found = effective(&config(), at.parent().unwrap(), &home).found;
+        let _ = sender.send((trusted, found));
+    });
+    let (trusted, found) = receiver
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("opening a FIFO waited for a writer");
+    assert_eq!(trusted, Err(Untrusted::NotRegular));
+    assert_eq!(
+        found,
+        Found::Ignored {
+            file: fifo,
+            why: Untrusted::NotRegular
+        }
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn without_a_known_flag_the_path_is_asked_before_it_is_opened() {
+    use crate::project::find::open_with_flag;
+    let tree = Tree::new();
+    let dir = tree.dir("home/repo");
+    let file = tree.project(&dir, "");
+    assert!(open_with_flag(&file, None).is_ok());
+    let fifo = dir.join("fifo");
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+    assert!(made.unwrap().success());
+    let refused = open_with_flag(&fifo, None).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(open_with_flag(&tree.root.join("missing"), None).is_err());
+}

@@ -62,29 +62,58 @@ hand the work over. `handover` sits between the two:
 - A call is allowed when its tool is in `settings.handover_tools`, or when it
   is a shell call whose command line does nothing but run this program: its
   first word is `tokendealer`, the word the hooks name the program by, or the
-  path this program runs from.
+  path this program runs from, and the line passes the grammar below.
 
 Whether a call is a shell call depends on its input having a `command` that
 is text, not on the tool's name, so it works the same for Claude Code, Kiro
-and Copilot. The command line is read by a small lexer (`src/commandline.rs`) that
-accepts only what a POSIX shell and PowerShell read the same way, because the
-client may run either. It refuses `;`, `&`, `|`, `<`, `>` and a line break
-outside quotes, `$` and a backtick outside single quotes (so `$(...)` inside
-double quotes is refused), and, to be safe, a parenthesis outside quotes. It
-refuses a backslash anywhere outside single quotes: in a POSIX shell it
-escapes a double quote, in PowerShell it does not, so `"task\"; whoami; #"` is
-one word to the first and runs `whoami` in the second. It refuses an unquoted
-program word with `*`, `?`, `[`, `]`, `{`, `}` or `~`, which a shell may
-expand into another program, and the typographic quotes that PowerShell reads
-as quotes. It runs nothing and expands nothing. Anything it does not
-understand is refused.
+and Copilot. The command line is read by a strict grammar
+(`src/commandline.rs`), not by a lexer that imitates a shell. The client may
+run a POSIX shell or PowerShell, and the two read the same characters
+differently, so only a form that both read the same way is accepted. Nothing
+is executed or expanded.
+
+A command is words separated by spaces or tabs. Each word is one of two
+things:
+
+- **Unquoted**, made only of `A-Z a-z 0-9 _ . / : = + -`. Every other
+  character is refused, so is any non-ASCII character, and so is `--%`.
+- **Single-quoted**, as a whole word: `'...'`. Inside, there is no `'`, none
+  of the typographic single quotes U+2018 to U+201B, and no control
+  character except a line feed and a tab, so a task of several lines works.
+  The closing quote must be followed by a space, a tab or the end of the
+  command.
+
+Double quotes are not accepted at all. The first word is the program and may
+not be quoted: in PowerShell a quoted first word is a string, not a command.
+It is `tokendealer`, the word the hooks name the program by, or the path this
+program runs from, when that path holds plain characters only.
+
+## How a session writes a hand-over command
+
+Write the task in single quotes and leave out apostrophes. Put no backslash,
+backtick, dollar sign, quote or shell operator outside the quotes. Name the
+program as `tokendealer`.
 
 ```sh
-tokendealer run -- 'summarise the open TODOs'      # allowed
-tokendealer run -- "fix the test; then stop"       # allowed, the ; is quoted
-tokendealer run -- go; rm -rf build                # refused
-tokendealer run -- $(cat task.txt)                 # refused
+tokendealer run -- 'summarise the open TODOs'                      # allowed
+tokendealer run --pot kiro-work --mode write -- 'Fix the build.
+Then run the tests.'                                               # allowed
+tokendealer run -- 'fix the test; then stop'                       # allowed, the ; is quoted
+tokendealer run -- "fix the test"                                  # refused, double quotes
+tokendealer run -- fix the test; rm -rf build                      # refused
+tokendealer run -- 'it's broken'                                   # refused, an apostrophe
+tokendealer run -- $(cat task.txt)                                 # refused
 ```
+
+An apostrophe in the task has to be written another way, such as "does not"
+for "doesn't".
+
+On Windows the program has to be on `PATH` as `tokendealer`. The path of the
+executable holds backslashes, which the grammar refuses, so a command that
+names the program by its path is not allowed there.
+
+The default `texts.handover_block` and `texts.handover` show their example in
+this form. A text you write yourself should too.
 
 A client that cannot refuse a tool call gets the context only. The command is
 looked at in memory and is never stored or printed
@@ -111,7 +140,8 @@ The mode says how much the task may do, and the default is `read`:
 `--mode`, so the third command above needs `max_mode = "write"`. A
 [project file](configuration.md#a-project-file) can lower `max_mode` for its
 tree and never raise it. `run` reads the file of the task's directory, and a
-file that may be read and is not valid stops the task.
+file that may be read and is not valid stops the task, and so does one of
+yours that cannot be opened, for example with mode 0200.
 
 A Kiro task runs on the client's v2 engine. On `kiro-cli` 3.6.2 the v3 engine,
 started without a terminal, built its list of tools before the MCP servers

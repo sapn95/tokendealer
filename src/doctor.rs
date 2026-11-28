@@ -10,7 +10,7 @@ use crate::git;
 use crate::paths::Env;
 use crate::process;
 use crate::profile::PathRule;
-use crate::project::Found;
+use crate::project::{Found, Untrusted};
 use crate::render;
 
 mod accounts;
@@ -142,7 +142,8 @@ pub fn report(world: &World, cwd: &Path) -> Vec<Check> {
 /// without one. One that applies is said with the keys it sets, one that is
 /// not read is a note with the reason, and one that may be read and is not
 /// valid is a failure with the line, because its settings do not hold and
-/// `run` refuses.
+/// `run` refuses. So does one of the user's own that cannot be opened. A file
+/// of another user is only a note: it is not the user's, and nothing reads it.
 fn project_check(world: &World, cwd: &Path) -> Option<Check> {
     let dir = dealer::resolved_dir(cwd);
     let effective = dealer::effective_in(world, &dir);
@@ -159,6 +160,13 @@ fn project_check(world: &World, cwd: &Path) -> Option<Check> {
                 file.display()
             ))
         }
+        Found::Ignored {
+            file,
+            why: why @ Untrusted::Unreadable,
+        } => Check::failed(format!(
+            "the project file {} is not read: {why}; run refuses until it can be",
+            file.display()
+        )),
         Found::Ignored { file, why } => Check::note(format!(
             "the project file {} is not read: {why}",
             file.display()

@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::git;
 use crate::paths;
 use crate::profile::{self, PathRules, Resolved};
-use crate::project::{self, Effective, Found};
+use crate::project::{self, Effective};
 use crate::store::Session;
 
 /// A directory from an event, a request or the command line in the one
@@ -69,15 +69,16 @@ pub fn effective_in<'a>(world: &World<'a>, dir: &Path) -> Effective<'a> {
 }
 
 /// [`effective_in`] for `run`, which fails closed: a project file that may be
-/// read and is not valid is an error, where a hook goes on without it. A file
-/// that is not read for its owner or its mode is no error, it is as if it
-/// were not there: it could only tighten, and a file that cannot be trusted
-/// does not get to.
+/// read and is not valid is an error, where a hook goes on without it, and so
+/// is one of the user's own that cannot be opened ([`project::Found::stops_run`]). A
+/// file that is not read for its owner or its mode is no error, it is as if
+/// it were not there: a file that cannot be trusted does not get to lower
+/// anything.
 pub fn project_for_run<'a>(world: &World<'a>, cwd: &Path) -> Result<Effective<'a>> {
     let effective = effective_in(world, &resolved_dir(cwd));
-    match &effective.found {
-        Found::Broken { message, .. } => Err(Error::Config(message.clone())),
-        _ => Ok(effective),
+    match effective.found.stops_run() {
+        Some(message) => Err(Error::Config(message)),
+        None => Ok(effective),
     }
 }
 

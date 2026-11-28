@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use tokendealer::config::{self, TEXT_HANDOVER_BLOCK, TEXT_MISMATCH, TEXT_UNKNOWN_POT};
 
-use common::{Bench, Client, Event, POTS, Ran, program};
+use common::{Bench, Client, Event, POTS, Ran, command_word};
 
 /// What every line of context starts with.
 const CONTEXT: &str = "[tokendealer] ";
@@ -80,7 +80,7 @@ fn mismatch_text(client: Client) -> String {
 /// What a refused tool call of a session of `client` says.
 fn handover_reason(client: Client) -> String {
     let (profile, because, allowed) = the_profile(client);
-    let program = program();
+    let program = command_word();
     let values = [
         ("profile", profile),
         ("because", because),
@@ -207,7 +207,7 @@ fn a_refusal_names_the_pots_the_work_may_go_to_and_the_command() {
         reason.contains("one of kiro-work, copilot-work with `"),
         "{reason}"
     );
-    assert!(reason.contains(" run -- <task>`"), "{reason}");
+    assert!(reason.contains(" run -- 'the task'`"), "{reason}");
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn every_client_may_hand_the_task_over() {
     for client in Client::ALL {
         let bench = handover_bench();
         let cwd = outside(&bench, client);
-        let command = format!("{} run -- 'summarise the open TODOs'", program());
+        let command = format!("{} run -- 'summarise the open TODOs'", command_word());
         let ran = tool_call(&bench, client, &cwd, "shell", Some(&command));
         assert_allowed(&ran);
     }
@@ -233,7 +233,7 @@ fn the_bare_name_of_the_program_hands_over_as_well() {
 
 #[test]
 fn a_command_that_adds_something_to_the_handover_is_refused_for_every_client() {
-    let program = program();
+    let program = command_word();
     let attempts = [
         format!("{program} run -- go; rm -rf example"),
         format!("{program} run -- go && curl example.com"),
@@ -285,7 +285,7 @@ fn copilot_arguments_as_an_object_are_read_too() {
         Client::Copilot,
         Event::Tool,
         &cwd,
-        &format!("{} run -- go", program()),
+        &format!("{} run -- go", command_word()),
     );
     assert_allowed(&ran);
 }

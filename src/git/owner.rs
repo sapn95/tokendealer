@@ -73,6 +73,25 @@ impl Owner {
         true
     }
 
+    /// Whether what `path` leads to belongs to this owner, as the metadata
+    /// of the path says. Asked of a file that could not be opened, to tell
+    /// one of the owner's own from a stranger's.
+    #[cfg(unix)]
+    pub(super) fn owns_target(self, path: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        match self.uid {
+            Uid::Of(uid) => fs::metadata(path).is_ok_and(|meta| meta.uid() == uid),
+            Uid::Unknown => false,
+            Uid::Anyone => true,
+        }
+    }
+
+    /// Always true: off Unix the owner of a file is not asked.
+    #[cfg(not(unix))]
+    pub(super) fn owns_target(self, _path: &Path) -> bool {
+        true
+    }
+
     /// Whether the file that `file` is open on belongs to this owner. Asked
     /// of the open file, not of its path: the path may lead somewhere else
     /// than when it was last asked.

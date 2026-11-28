@@ -228,9 +228,10 @@ require = [{ file = "~/.example/account.json" }]
 "#;
 
 /// The last line of the default brief when a task can go to `kiro-work`.
-const HANDOVER: &str = "A self-contained task can go to kiro-work instead: pipe its text \
-                            into `tokendealer run`. `tokendealer models` lists the models of \
-                            each pot, for `run --pot <pot> --model <id>`.";
+const HANDOVER: &str = "A self-contained task can go to kiro-work instead: hand its text \
+                            over with `tokendealer run -- 'the task'`, in single quotes and \
+                            without apostrophes. `tokendealer models` lists the models of each \
+                            pot, for `run --pot POT --model MODEL`.";
 
 /// What a session on `claude-private` is told in a work directory.
 const MISMATCH: &str = "This session draws from claude-private, which the profile work \

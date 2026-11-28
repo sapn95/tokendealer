@@ -21,7 +21,9 @@ pub enum Untrusted {
     Owner,
     /// Group or others may write to it.
     Writable,
-    /// It cannot be opened.
+    /// It belongs to the owner of the home directory and cannot be opened or
+    /// read, as with mode 0200. It is the user's own file, so `run` does not
+    /// go on without it: it may lower `max_mode`.
     Unreadable,
     /// What it leads to is not a regular file.
     NotRegular,
@@ -37,7 +39,9 @@ impl fmt::Display for Untrusted {
             Self::Writable => {
                 "group or others may write to it, so it is not read; run chmod go-w on it"
             }
-            Self::Unreadable => "it cannot be opened, so it is not read",
+            Self::Unreadable => {
+                "it cannot be opened by its owner, so it is not read; run chmod u+r on it"
+            }
             Self::NotRegular => "it is not a regular file, so it is not read",
         })
     }
@@ -47,7 +51,9 @@ impl fmt::Display for Untrusted {
 /// spelling [`crate::paths::resolve_dir`] gives. The search stops before the
 /// home directory and before the root of the file system, so neither is ever
 /// looked in, and after [`MAX_LEVELS`] directories. A directory of the
-/// file's name is no file and does not end the search.
+/// file's name is no file and does not end the search. Anything else of that
+/// name does, a FIFO or a device too, so that [`open_trusted`] refuses it by
+/// name and `doctor` can say so, instead of the search passing it by.
 pub(super) fn nearest(dir: &Path, home: &Path) -> Option<PathBuf> {
     let home = paths::normalize(home);
     dir.ancestors()
@@ -55,7 +61,7 @@ pub(super) fn nearest(dir: &Path, home: &Path) -> Option<PathBuf> {
         .take_while(|above| above.parent().is_some())
         .take_while(|above| !paths::same_dir(&paths::normalize(above), &home, cfg!(windows)))
         .map(|above| above.join(FILE_NAME))
-        .find(|candidate| fs::metadata(candidate).is_ok_and(|meta| meta.is_file()))
+        .find(|candidate| fs::metadata(candidate).is_ok_and(|meta| !meta.is_dir()))
 }
 
 /// Open the project file `file` if it may be read, and hand back the handle
@@ -70,7 +76,7 @@ pub(super) fn nearest(dir: &Path, home: &Path) -> Option<PathBuf> {
 /// Elsewhere the owner and the mode of a file are not asked, as in
 /// [`crate::git`].
 pub(super) fn open_trusted(file: &Path, home: &Path) -> Result<File, Untrusted> {
-    let handle = File::open(file).map_err(|_| Untrusted::Unreadable)?;
+    let handle = open_without_blocking(file).map_err(|_| why_not_opened(file, home))?;
     let meta = handle.metadata().map_err(|_| Untrusted::Unreadable)?;
     if !meta.is_file() {
         return Err(Untrusted::NotRegular);
@@ -82,6 +88,75 @@ pub(super) fn open_trusted(file: &Path, home: &Path) -> Result<File, Untrusted> 
         return Err(Untrusted::Writable);
     }
     Ok(handle)
+}
+
+/// `O_NONBLOCK` as the system headers of the targets that have been looked at
+/// define it, `None` for any other. The standard library has no name for it,
+/// and a dependency for one number is not worth it.
+#[cfg(unix)]
+const O_NONBLOCK: Option<i32> = if cfg!(any(target_os = "linux", target_os = "android")) {
+    Some(0o4000)
+} else if cfg!(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+)) {
+    Some(0x0004)
+} else {
+    None
+};
+
+/// Open `file` for reading without waiting. A FIFO opened for reading blocks
+/// until somebody opens it for writing, and a hook that waits there would
+/// hang the session for as long as a cloned repository wants. With
+/// `O_NONBLOCK` the open returns at once, and the type is asked of the handle
+/// afterwards. Where the flag is not known, the path is asked before it is
+/// opened, and anything but a regular file is refused. A regular file is read
+/// as always.
+#[cfg(unix)]
+fn open_without_blocking(file: &Path) -> std::io::Result<File> {
+    open_with_flag(file, O_NONBLOCK)
+}
+
+/// [`open_without_blocking`] with the value of `O_NONBLOCK` handed in, `None`
+/// for a target that has not been looked at.
+#[cfg(unix)]
+pub(super) fn open_with_flag(file: &Path, nonblock: Option<i32>) -> std::io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    match nonblock {
+        Some(flag) => {
+            options.custom_flags(flag);
+        }
+        None if !fs::metadata(file)?.is_file() => {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        None => {}
+    }
+    options.open(file)
+}
+
+/// Off Unix there is no FIFO to wait on, and a plain open does.
+#[cfg(not(unix))]
+fn open_without_blocking(file: &Path) -> std::io::Result<File> {
+    File::open(file)
+}
+
+/// Why `file` could not be opened. A directory or another thing that is no
+/// regular file is [`Untrusted::NotRegular`]. A file of another user, whose
+/// mode keeps the owner of the home directory out as well, is
+/// [`Untrusted::Owner`], as it would be if it could be opened: it is not the
+/// user's. Anything else is the user's own file that cannot be opened.
+fn why_not_opened(file: &Path, home: &Path) -> Untrusted {
+    match fs::metadata(file) {
+        Ok(meta) if !meta.is_file() => Untrusted::NotRegular,
+        Ok(_) if !git::target_owned_like_home(file, home) => Untrusted::Owner,
+        _ => Untrusted::Unreadable,
+    }
 }
 
 /// Whether group or others may write to the file that `meta` describes.

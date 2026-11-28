@@ -100,6 +100,9 @@ fn handover_line(
     if places.is_some_and(|(own, next)| own <= next) {
         return None;
     }
-    let values = [("next", next.id.as_str()), ("program", world.program)];
+    let values = [
+        ("next", next.id.as_str()),
+        ("program", super::handover::command_word(world)),
+    ];
     Some(config::fill(&world.config.settings.texts.handover, &values))
 }

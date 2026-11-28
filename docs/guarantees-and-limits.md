@@ -52,14 +52,16 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   calls that are not a plain call of this program. It does not stop an
   assistant that is allowed a tool from `handover_tools` from misusing that
   tool, so the default list holds only two tools that touch nothing.
-- The lexer that reads a shell command accepts only what a POSIX shell and
-  PowerShell read the same way. A backslash outside single quotes is refused
-  on every platform, because the two disagree on what it escapes. So a
-  command that names this program by a Windows path with backslashes is
-  refused, and the bare `tokendealer` works. An unquoted program word with
-  `*`, `?`, `[`, `]`, `{`, `}` or `~` is refused too, because a shell may
-  expand it into another program. A command that starts a program through
-  another one, such as `env tokendealer run`, is refused as well.
+- The grammar that reads a shell command accepts only what a POSIX shell and
+  PowerShell read the same way: unquoted words of `A-Z a-z 0-9 _ . / : = + -`
+  and whole single-quoted words. Double quotes, a backslash, `#`, `$`, a
+  backtick, a pattern character, `%`, `@`, `,` and every non-ASCII character
+  outside single quotes are refused on every platform. So a command that names
+  this program by a Windows path is refused, and on Windows the bare
+  `tokendealer` has to be on `PATH`. A task in single quotes may not hold an
+  apostrophe. A command that starts a program through another one, such as
+  `env tokendealer run`, is refused as well. See
+  [handover.md](handover.md#how-a-session-writes-a-hand-over-command).
 - A client that cannot refuse a tool call gets the context only. Today all
   three can.
 - A project file can tighten `max_mode` and can also switch guards off for its
@@ -69,7 +71,12 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   Read a project file after a `git clone`, as you would a `Makefile`.
 - A project file is judged by the owner of the home directory and by its mode,
   on Unix only. Where the home directory belongs to another user, no project
-  file is read.
+  file is read. A file of yours that you cannot open yourself, for example
+  with mode 0200, is not read by the hooks, and `run`, `doctor` and
+  `config check` refuse until it can be read, because it might lower
+  `max_mode`. A file that belongs to somebody else is only ignored. The
+  file is opened without waiting, so a FIFO of that name is refused and
+  cannot hang a hook.
 
 ## Known limits
 

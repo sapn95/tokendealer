@@ -58,7 +58,7 @@ fn block_text(world: &World, profile: &Resolved) -> String {
         ("profile", profile.profile.as_str()),
         ("because", because.as_str()),
         ("allowed", allowed.as_str()),
-        ("program", world.program),
+        ("program", command_word(world)),
     ];
     said(&world.config.settings.texts.handover_block, &values)
 }
@@ -82,8 +82,10 @@ fn allows(world: &World, tool: Option<&Tool>) -> bool {
 /// Whether `command` is one program call, with nothing of the shell in it,
 /// and that program is this one: `tokendealer` as `PATH` finds it, the word
 /// the hooks name this program by, or the path this process runs from. The
-/// words are read by [`commandline::plain_words`], which refuses whatever
-/// could start a second command or redirect one.
+/// words are read by [`commandline::plain_words`], a grammar that both POSIX
+/// shells and PowerShell read the same way. It refuses whatever could start a
+/// second command, and a program word that is quoted or holds a character
+/// outside its small set, so only a path of plain characters can match.
 pub(super) fn runs_this_program(world: &World, command: &str) -> bool {
     let Ok(words) = commandline::plain_words(command) else {
         return false;
@@ -94,15 +96,27 @@ pub(super) fn runs_this_program(world: &World, command: &str) -> bool {
     program_names(world).iter().any(|name| name == first)
 }
 
+/// How a text names this program in a command the assistant is to run: the
+/// word the hooks use when that is one plain word that the grammar of
+/// [`commandline`] lets stand first, else the bare name that `PATH` finds. A
+/// quoted path, or a Windows path with backslashes, would be refused when the
+/// assistant copies it, so a text never shows one.
+pub(super) fn command_word<'a>(world: &World<'a>) -> &'a str {
+    match commandline::plain_words(world.program).as_deref() {
+        Ok([_]) => world.program,
+        _ => PROGRAM,
+    }
+}
+
 /// The words a command may start with to run this program.
 fn program_names(world: &World) -> Vec<String> {
     let mut names = vec![PROGRAM.to_string()];
     if cfg!(windows) {
         names.push(format!("{PROGRAM}.exe"));
     }
-    // The word the hooks use is a bare name or a quoted path.
-    if let Ok(words) = commandline::plain_words(world.program) {
-        names.extend(words.into_iter().take(1));
+    // The word the hooks use counts when it is one plain word.
+    if command_word(world) != PROGRAM {
+        names.push(world.program.to_string());
     }
     if let Ok(exe) = std::env::current_exe() {
         names.push(exe.to_string_lossy().into_owned());

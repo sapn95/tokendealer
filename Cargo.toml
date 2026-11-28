@@ -13,6 +13,7 @@ categories = ["command-line-utilities", "development-tools"]
 # src/config.rs and src/project.rs build in, the decisions and the licence. The repository's
 # own tooling stays out.
 include = [
+    "/build.rs",
     "/src/**",
     "/tests/**",
     "/examples/config.toml",
@@ -43,6 +44,10 @@ serde = { version = "1", features = ["derive"] }
 # preserve_order keeps the key order of a settings file that `install` rewrites.
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "1"
+
+# Only build.rs uses it, and only when it builds for Windows on Windows.
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

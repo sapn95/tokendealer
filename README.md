@@ -80,6 +80,7 @@ yet` and is assumed usable.
 - [Guarantees and limits](https://github.com/sapn95/tokendealer/blob/main/docs/guarantees-and-limits.md): what it promises and where it falls short.
 - [Commands](https://github.com/sapn95/tokendealer/blob/main/docs/commands.md): the command table and exit codes.
 - [Uninstall](https://github.com/sapn95/tokendealer/blob/main/docs/uninstall.md): taking it out of a client and off the machine.
+- [Code signing policy](https://github.com/sapn95/tokendealer/blob/main/docs/code-signing.md): how the Windows executables are signed. Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 - [Architecture](https://github.com/sapn95/tokendealer/blob/main/docs/architecture.md): modules and data flow, for contributors.
 - [Development](https://github.com/sapn95/tokendealer/blob/main/docs/development.md): the gate, CI, releases and the decision records.
 

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The artifact configuration "release" of the SignPath project "tokendealer".
+  SignPath keeps its own copy; this one is here to be reviewed with the code.
+  The release workflow uploads tokendealer.exe as a GitHub artifact, which
+  SignPath receives as a zip file. It signs the executable only when its
+  version resource (build.rs) names tokendealer and the version being released.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="tokendealer.exe" product-name="tokendealer" product-version="${version}" file-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

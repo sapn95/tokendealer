@@ -1,7 +1,9 @@
 # Builds the program for the six targets of deny.toml when a tag `v*` is
 # pushed, attests where each archive came from, and publishes a release with
 # the archives, .deb and .rpm packages, the install script and their
-# checksums. The tag must match the version in Cargo.toml, so a release can
+# checksums. On a tag, SignPath signs the Windows executables before they are
+# packed, once the repository variable SIGNPATH_ORGANIZATION_ID is set
+# (docs/code-signing.md). The tag must match the version in Cargo.toml, so a release can
 # only show the version its binary reports. Started by hand, it builds and
 # attests the same archives and publishes nothing, to try the workflow before a
 # tag.
@@ -51,7 +53,8 @@ jobs:
     # A run started by hand has no tag to compare and skips that job.
     if: ${{ !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # A signing request waits for a person to approve it, for up to an hour.
+    timeout-minutes: 90
     permissions:
       contents: read
       id-token: write
@@ -66,8 +69,8 @@ jobs:
           - {os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl}
           - {os: macos-latest, target: aarch64-apple-darwin}
           - {os: macos-latest, target: x86_64-apple-darwin}
-          - {os: windows-latest, target: x86_64-pc-windows-msvc}
-          - {os: windows-11-arm, target: aarch64-pc-windows-msvc}
+          - {os: windows-latest, target: x86_64-pc-windows-msvc, sign: true}
+          - {os: windows-11-arm, target: aarch64-pc-windows-msvc, sign: true}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -84,6 +87,50 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: cargo build --locked --release --target "$TARGET"
+      # Signing is for releases: a run by hand would spend an approval on a
+      # build nobody publishes.
+      - name: unsigned
+        id: unsigned
+        if: matrix.sign && github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/tokendealer.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: version to sign
+        id: signed-version
+        if: steps.unsigned.outcome == 'success'
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: sign
+        if: steps.unsigned.outcome == 'success'
+        uses: SignPath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: tokendealer
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: release
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.signed-version.outputs.version }}"
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - name: take the signed executable
+        if: steps.unsigned.outcome == 'success'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signature = Get-AuthenticodeSignature signed/tokendealer.exe
+          if ($signature.Status -ne 'Valid') {
+            throw "the signed executable does not verify: $($signature.Status) $($signature.StatusMessage)"
+          }
+          Copy-Item signed/tokendealer.exe "target/$env:TARGET/release/tokendealer.exe" -Force
       - name: pack
         id: pack
         shell: bash
@@ -114,7 +161,7 @@ jobs:
           subject-path: ${{ steps.pack.outputs.file }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ${{ matrix.target }}
+          name: archive-${{ matrix.target }}
           path: ${{ steps.pack.outputs.file }}
           if-no-files-found: error
 
@@ -137,6 +184,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
+          pattern: archive-*
           merge-multiple: true
       - name: nfpm
         # A release asset pinned by its checksum rather than an action: nfpm
@@ -183,7 +231,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-        run: gh release create "$TAG" dist/* --repo "$REPO" --verify-tag --generate-notes
+        # SignPath Foundation asks for the policy on the release page as well.
+        run: |
+          gh release create "$TAG" dist/* --repo "$REPO" --verify-tag --generate-notes \
+            --notes "Code signing policy: https://github.com/$REPO/blob/main/docs/code-signing.md"
+
 
   crates-io:
     name: crates.io

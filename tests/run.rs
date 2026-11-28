@@ -228,7 +228,8 @@ fn the_client_is_started_with_the_arguments_of_a_read_only_task() {
     let args = bench.note("kiro-cli", "args").unwrap();
     let expected = [
         "chat",
-        "--v3",
+        "--agent-engine",
+        "v2",
         "--no-interactive",
         "--wrap",
         "never",

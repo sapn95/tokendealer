@@ -337,13 +337,27 @@ The mode says how much the task may do, and the default is `read`:
 `settings.max_mode` is `read` unless you raise it, and `run` refuses a higher
 `--mode`, so the third command above needs `max_mode = "write"`.
 
-On Kiro `write` allows more than the table says. The client's own help says of
-`--trust-tools` that on the v3 engine a name such as `fs_write` trusts every
-tool of its permission class, deleting files included. So the sentence a
-writing task is told about its access (`texts.access_write`) says, for every
-client, not to delete files and not to run commands, and on Kiro that sentence
-is all that keeps such a task from deleting one. On Kiro and Copilot `full`
-trusts every tool, whatever the client's own settings say.
+A Kiro task runs on the client's v2 engine. On `kiro-cli` 3.6.2 the v3 engine,
+started without a terminal, built its list of tools before the MCP servers
+that run as local programs had answered, so a task saw none of them; v2 waits
+for them. On v2 a `read` task read a file and was refused both writing one and
+running a command. `fs_write` creates and edits files; deleting one needs a
+command, which only `full` allows. That a `write` task cannot delete was not
+tried. The sentence a writing task is told about
+its access (`texts.access_write`) still says, for every client, not to delete
+files and not to run commands. On Kiro and Copilot `full` trusts every tool,
+whatever the client's own settings say.
+
+A Kiro pot can name MCP tools that a task may use without asking in `read` and
+`write` mode, one tool per entry, written `@server/tool`:
+
+```toml
+read_tools = ["@atlassian/jira_get_issue", "@atlassian/jira_search"]
+```
+
+tokendealer cannot tell what a tool does, so list only tools that read. An
+entry without a tool name, with a wildcard or with a comma is refused, and so
+is `read_tools` on a pot of another client.
 
 The client is found on `PATH` and started by its absolute path, without a
 shell, with the prompt on standard input. The task is wrapped in
@@ -399,7 +413,7 @@ prints the prompt or the value of a variable.
 | Claude Code, in a terminal | 2.1.332, for the hand-over | `settings.json`: session start and prompt. A prompt can be refused. | Its status line JSON, for subscription accounts: the client's own count of the 5h and 7d windows | `claude -p`. Read mode was run and had no shell tool and no tool that writes files. |
 | Claude Code, in the desktop app's code sessions | not recorded | not verified | not verified | `claude -p`, the same program |
 | Kiro IDE | not recorded for the IDE | `hooks/tokendealer.json`: session start and prompt. A prompt cannot be refused, a tool call can. | The session logs it shares with `kiro-cli` | goes through `kiro-cli` |
-| `kiro-cli` | 3.6.2 | The same file. Hooks fire on the v3 engine only. | The session logs, as an estimate. `refresh` runs `kiro-cli chat --v2 --no-interactive /usage`, which is the client's own count. | `kiro-cli chat --v3 --no-interactive` |
+| `kiro-cli` | 3.6.2 | The same file. Hooks fire on the v3 engine only; a hand-over runs on v2, which runs no hooks. | The session logs, as an estimate. `refresh` runs `kiro-cli chat --v2 --no-interactive /usage`, which is the client's own count. | `kiro-cli chat --agent-engine v2 --no-interactive` |
 | GitHub Copilot CLI | 1.0.117 | `hooks/tokendealer.json`, written for `bash` and `powershell`: prompt only. A prompt cannot be refused, a tool call can. | The event logs of its sessions, always an estimate | `copilot`. This command line has not yet been run against the real client. |
 
 The code treats Claude Code in a terminal and inside the desktop app as one
@@ -448,6 +462,10 @@ commands can start a client itself.
   `config.json` of its directory, which names the login; the `copilot-work`
   pot of the example has one. With more than one profile the configuration is
   refused until every Copilot pot has one.
+- **A Kiro hand-over is missing from the estimate.** It runs on the v2
+  engine, which keeps its sessions in `sessions/cli/` with a layout the log
+  scan does not read. Its credits show up with the next `tokendealer
+  refresh`, which takes the client's own count.
 - **An estimate is not the client's count.** Copilot's numbers are always an
   estimate. Kiro's are one until `tokendealer refresh` has taken the client's
   own figure, and again once the period of that figure has ended. Claude

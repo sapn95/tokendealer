@@ -246,6 +246,7 @@ mod tests {
             env: BTreeMap::new(),
             env_pass: Vec::new(),
             args: Vec::new(),
+            read_tools: Vec::new(),
             executor: true,
             require: Vec::new(),
         }

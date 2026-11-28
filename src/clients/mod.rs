@@ -139,8 +139,8 @@ pub enum RunMode {
     /// Read and search files; change nothing, run nothing.
     #[default]
     Read,
-    /// Also create and edit files in the working directory; run nothing. On
-    /// Kiro this trusts every tool that writes, deleting files included.
+    /// Also create and edit files in the working directory; run nothing, so
+    /// delete nothing either.
     Write,
     /// Commands included. On Kiro and Copilot this trusts every tool, whatever
     /// the client's own settings say.

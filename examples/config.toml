@@ -36,9 +36,8 @@ run_timeout_secs = 900
 # The most a handed-over task may do: "read" (look, change nothing), "write"
 # (also create and edit files, still no commands) or "full" (commands
 # included). `tokendealer run` refuses a higher --mode. Each client holds a
-# task to its mode with its own permissions, and on Kiro the permission that
-# allows writing also allows deleting files. A writing task is told not to
-# delete; see access_write below.
+# task to its mode with its own permissions. A writing task is also told not
+# to delete files; see access_write below.
 max_mode = "read"
 # Whether a pot that is paid per use may get a task without being named.
 run_metered = false
@@ -87,8 +86,8 @@ run_metered = false
 # What a task is told about its access. The three texts fill {access} in the
 # template and have no placeholders. This one is for the mode "read".
 # access_read = "read-only. Do not change files and do not run commands."
-# For the mode "write". No client lets such a task run a command. Deleting is
-# named because on Kiro only this text keeps a writing task from it.
+# For the mode "write". No client lets such a task run a command, and a
+# deletion needs one; the text says so as well.
 # access_write = "you may create and edit files here. Do not delete files and do not run commands."
 # For the mode "full".
 # access_full = "full. You may change files and run commands."
@@ -138,6 +137,10 @@ limit = { amount = 1000, unit = "credits" }
 # Whether tasks may be handed to this pot. With false it only serves sessions
 # you start yourself. true unless set.
 executor = true
+# MCP tools a handed-over task may use without asking, also in read mode,
+# written @server/tool. Kiro pots only. List tools that read and nothing else:
+# tokendealer cannot tell what a tool does. Empty unless set.
+read_tools = ["@example-tracker/get_issue"]
 
 [[pot]]
 id = "claude-private"

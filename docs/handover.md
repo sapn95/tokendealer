@@ -82,7 +82,8 @@ read it.
 - Claude Code: `--model`, `--fallback-model` and `--settings` with the
   absolute path of a settings file, or one that starts with `~/`. A relative
   path, which the task's directory would decide, and inline JSON are
-  refused.
+  refused, and so is `--settings=~/...` in one word: `~` is expanded only in
+  an argument of its own, so write `--settings` and the path as two entries.
 - Kiro: `--agent` and `--model`.
 - Copilot: `--model` and `--agent`.
 
@@ -127,7 +128,9 @@ into the other that way. A pot gets a variable back by naming it in
 `GH_CONFIG_DIR` has to say so. Two kinds of variable cannot come back:
 `COPILOT_ALLOW_ALL`, and the variables through which a session names itself.
 `config check` refuses them in a pot's `when_env`, `env` and `env_pass`, and
-an `env_pass` prefix such as `COPILOT_*` that covers one of them as well. A
+an `env_pass` prefix such as `COPILOT_*` that covers one of them as well.
+An `env_pass` prefix that covers tokendealer's own variables, such as
+`TOKEN*`, is refused too, so a task cannot inherit `TOKENDEALER_CONFIG`. A
 pot's `home` has to be an absolute path or start with `~/`.
 [ADR 0001](adr/0001-official-surfaces-only.md) has the command line of
 each client and the reason for each list.

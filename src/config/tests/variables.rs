@@ -201,6 +201,25 @@ fn a_pot_may_not_pass_on_one_of_tokendealers_own_variables() {
 }
 
 #[test]
+fn a_pot_may_not_pass_on_a_prefix_that_covers_tokendealers_own_variables() {
+    for entry in ["TOKEN*", "T*", "token*", "TOKENDEALER*"] {
+        let line = format!("env_pass = [\"{entry}\"]");
+        let message = refusal(&with("limit = { amount = 1000 }", &line));
+        let expected = format!("pot \"kiro-work\": env_pass names \"{entry}\";");
+        assert!(message.starts_with(&expected), "{message}");
+    }
+}
+
+#[test]
+fn a_prefix_that_does_not_reach_tokendealers_own_variables_is_kept() {
+    for entry in ["TOKENS*", "TOKENDEALERS*", "TOKEN", "AWS_*"] {
+        let line = format!("env_pass = [\"{entry}\"]");
+        let pot = first_pot(&with("limit = { amount = 1000 }", &line));
+        assert_eq!(pot.env_pass, [entry], "{entry}");
+    }
+}
+
+#[test]
 fn tokendealers_own_variables_are_known_in_any_case() {
     assert!(is_own("TOKENDEALER_STATE"));
     assert!(is_own("tokendealer_state"));

@@ -63,7 +63,8 @@ impl Config {
     ///   pot's `env_pass` is such a name, or a non-empty prefix of one
     ///   followed by a single `*`;
     /// - no name in a pot's `when_env`, `env` or `env_pass` starts with
-    ///   `TOKENDEALER_`, in whatever case;
+    ///   `TOKENDEALER_`, in whatever case, and no `env_pass` prefix covers
+    ///   such a name, as `TOKEN*` would;
     /// - a pot's `env` sets no variable that its `when_env` wants unset;
     /// - a `claude-code` pot has no `limit`, and the `limit.unit` of a `kiro`
     ///   pot is credits;

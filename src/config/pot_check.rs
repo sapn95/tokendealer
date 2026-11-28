@@ -147,7 +147,7 @@ impl Pot {
                 ));
             };
             if flag == "--settings" {
-                self.check_settings_file(value)?;
+                self.check_settings_file(value, inline.is_some())?;
             }
         }
         Ok(())
@@ -157,8 +157,10 @@ impl Pot {
     /// owner controls. A value that starts with `{` is inline JSON, which
     /// could grant anything. A relative path would be read in the directory
     /// of the task, which the repository and the assistant control, and a
-    /// settings file can hold hooks that run commands.
-    fn check_settings_file(&self, value: &str) -> Result<()> {
+    /// settings file can hold hooks that run commands. A leading `~` is expanded
+    /// in the separate form only, so `--settings=~/x` would reach the client
+    /// as written; `inline` says the value came after an `=`.
+    fn check_settings_file(&self, value: &str, inline: bool) -> Result<()> {
         if value.trim_start().starts_with('{') {
             return self.invalid(
                 "args has --settings with inline JSON; it takes the path of a settings file",
@@ -167,6 +169,12 @@ impl Pot {
         if !is_anchored(value) {
             return self.invalid(
                 "args has --settings with a relative path; write it from the root or from ~/",
+            );
+        }
+        if inline && is_below_home(value) {
+            return self.invalid(
+                "args has --settings=<path> with a path that starts at ~; write the path from \
+                 the root, or give --settings and the path as two entries",
             );
         }
         Ok(())
@@ -244,8 +252,9 @@ impl Pot {
     /// that set, passed or selected on one of them could point a task at
     /// another configuration or let it hand over again.
     fn check_own_variables(&self) -> Result<()> {
-        let env_pass = self.env_pass.iter().map(|entry| ("env_pass", entry));
-        match self.names().chain(env_pass).find(|(_, name)| is_own(name)) {
+        let names = self.names().find(|(_, name)| is_own(name));
+        let passed = self.env_pass.iter().find(|entry| covers_own(entry));
+        match names.or(passed.map(|entry| ("env_pass", entry))) {
             Some((table, name)) => self.invalid(format!(
                 "{table} names {}; variables that start with {OWN_PREFIX} are tokendealer's own",
                 quote(name)
@@ -356,6 +365,21 @@ fn valid_read_tool(text: &str) -> bool {
 pub(super) fn is_own(name: &str) -> bool {
     name.get(..OWN_PREFIX.len())
         .is_some_and(|start| start.eq_ignore_ascii_case(OWN_PREFIX))
+}
+
+/// Whether an `env_pass` entry covers a variable of tokendealer's own. A
+/// prefix does so when it starts with the own prefix, and also when the own
+/// prefix starts with it: `TOKEN*` covers `TOKENDEALER_CONFIG` all the same.
+fn covers_own(entry: &str) -> bool {
+    match entry.strip_suffix('*') {
+        Some(prefix) => {
+            is_own(prefix)
+                || OWN_PREFIX
+                    .get(..prefix.len())
+                    .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+        }
+        None => is_own(entry),
+    }
 }
 
 /// Whether `path` is the home directory or lies below it. `~\` counts on

@@ -114,6 +114,18 @@ fn claude_code_settings_from_a_relative_path_are_refused() {
 }
 
 #[test]
+fn claude_code_settings_after_an_equals_sign_may_not_start_at_the_home_directory() {
+    // `~` is expanded in a separate argument only, so the joined form would
+    // reach the client as a path that starts with a literal `~`.
+    let error = args_refusal("claude-code", "\"--settings=~/example.json\"");
+    assert!(error.contains("two entries"), "{error}");
+    assert!(args_accepted(
+        "claude-code",
+        "\"--settings=/srv/example.json\", \"--settings\", \"~/example.json\""
+    ));
+}
+
+#[test]
 fn claude_code_settings_given_as_inline_json_are_refused() {
     for args in [
         "\"--settings\", \"{\\\"permissions\\\": {}}\"",

@@ -30,6 +30,17 @@ fn handover_bench() -> Bench {
     Bench::new("on_mismatch = \"handover\"\nbrief = false", POTS)
 }
 
+/// A bench in handover mode whose commands can name the program the way
+/// [`command_word`] says. On Windows a path is never a plain word, so there
+/// `PATH` has to lead to the binary for a hand-over to be allowed at all.
+fn handover_bench_that_can_hand_over() -> Bench {
+    let bench = handover_bench();
+    if cfg!(windows) {
+        bench.put_binary_on_path();
+    }
+    bench
+}
+
 /// A directory in which the session of `client` runs on a pot its profile
 /// may not use. Claude Code draws from `claude-private`, so it works in a
 /// directory of `work`. The pots of Kiro and Copilot are for `work`, so they
@@ -222,7 +233,7 @@ fn a_refusal_names_the_pots_the_work_may_go_to_and_the_command() {
 #[test]
 fn every_client_may_hand_the_task_over() {
     for client in Client::ALL {
-        let bench = handover_bench();
+        let bench = handover_bench_that_can_hand_over();
         let cwd = outside(&bench, client);
         let command = format!("{} run -- 'summarise the open TODOs'", command_word());
         let ran = tool_call(&bench, client, &cwd, "shell", Some(&command));
@@ -299,7 +310,7 @@ fn the_default_tools_are_the_two_harmless_ones() {
 
 #[test]
 fn copilot_arguments_as_an_object_are_read_too() {
-    let bench = handover_bench();
+    let bench = handover_bench_that_can_hand_over();
     let cwd = outside(&bench, Client::Copilot);
     let ran = bench.hook(
         Client::Copilot,

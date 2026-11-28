@@ -1,7 +1,9 @@
 //! `on_mismatch = "handover"`: told on every prompt, tool calls refused unless
 //! they hand the task over.
 
-use super::super::fixtures::{fakes_that_cannot_refuse_tools, link_to_this_program};
+use super::super::fixtures::fakes_that_cannot_refuse_tools;
+#[cfg(unix)]
+use super::super::fixtures::link_to_this_program;
 use super::super::handover::{command_word, runs_allowed_command};
 use super::*;
 use crate::commandline;
@@ -378,6 +380,8 @@ fn runs_with_program(machine: &Machine, program: &'static str, command: &str) ->
     })
 }
 
+// A path is a plain word only where it holds no backslash.
+#[cfg(unix)]
 #[test]
 fn a_plain_word_the_hooks_name_the_program_by_is_this_program_too() {
     let machine = machine_with(SETTINGS);

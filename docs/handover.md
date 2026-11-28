@@ -69,13 +69,17 @@ hand the work over. `handover` sits between the two:
   file of that name on `PATH` is another build, and then only the spelled-out
   forms count.
 
-Whether a call is a shell call depends on its input having a `command` that
-is text, not on the tool's name, so it works the same for Claude Code, Kiro
-and Copilot. The command line is read by a strict grammar
-(`src/commandline.rs`), not by a lexer that imitates a shell. The client may
-run a POSIX shell or PowerShell, and the two read the same characters
-differently, so only a form that both read the same way is accepted. Nothing
-is executed or expanded.
+A call is a shell call only when two things hold: its tool is a shell tool of
+the client that made the call, and its input has a `command` that is text. A
+`command` member on any other tool does not count, so a file tool with an
+extra `command` beside its own input is refused like any other tool. The
+shell tools of each client are in [clients.md](clients.md#shell-tools). A tool
+name that is not on that list never gets the allowance, whatever its input
+says, and names are compared exactly, with case. The command line is read by a
+strict grammar (`src/commandline.rs`), not by a lexer that imitates a shell. The
+client may run a POSIX shell or PowerShell, and the two read the same
+characters differently, so only a form that both read the same way is
+accepted. Nothing is executed or expanded.
 
 A command is words separated by spaces or tabs. Each word is one of two
 things:

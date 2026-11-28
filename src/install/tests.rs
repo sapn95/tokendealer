@@ -115,6 +115,10 @@ impl Client for Echo {
         "example-client"
     }
 
+    fn shell_tools(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     fn account_env(&self) -> &'static [&'static str] {
         &[]
     }

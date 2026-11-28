@@ -217,11 +217,36 @@ fn a_command_that_only_runs_allowed_command_is_allowed() {
 }
 
 #[test]
-fn the_tool_name_does_not_matter_for_a_shell_call() {
+fn only_the_shell_tools_of_the_client_may_carry_the_handover_command() {
     let machine = machine_with(SETTINGS);
-    for name in ["Bash", "shell", "execute_bash", "powershell", ""] {
+    for name in ["Bash", "PowerShell"] {
         let call = tool_call(&machine, name, Some("tokendealer run -- go"));
         assert!(allowed(&machine, &call), "{name:?}");
+    }
+}
+
+#[test]
+fn a_command_member_on_another_tool_is_no_shell_call() {
+    // A file tool with an extra `command` beside its own input would write.
+    let machine = machine_with(SETTINGS);
+    let names = [
+        "Write",
+        "Edit",
+        "Read",
+        "mcp__example__run",
+        // The shell tools of the other clients, and near misses, are no
+        // shell tool of Claude Code.
+        "shell",
+        "execute_bash",
+        "bash",
+        "powershell",
+        "bash ",
+        "BASH",
+        "",
+    ];
+    for name in names {
+        let call = tool_call(&machine, name, Some("tokendealer status"));
+        assert_eq!(answer(&machine, &call), refuses(REFUSED), "{name:?}");
     }
 }
 

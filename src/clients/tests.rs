@@ -124,3 +124,11 @@ fn a_client_names_no_other_directory_and_no_account_unless_it_says_so() {
     assert_eq!(client(ClientKind::Kiro).home_siblings(), None);
     assert!(client(ClientKind::Copilot).home_siblings().is_some());
 }
+
+#[test]
+fn each_client_names_its_shell_tools_exactly() {
+    let names = |kind| client(kind).shell_tools();
+    assert_eq!(names(ClientKind::ClaudeCode), ["Bash", "PowerShell"]);
+    assert_eq!(names(ClientKind::Kiro), ["execute_bash", "shell"]);
+    assert_eq!(names(ClientKind::Copilot), ["bash", "powershell"]);
+}

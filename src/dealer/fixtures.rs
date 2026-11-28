@@ -188,6 +188,15 @@ impl Client for Fake {
         self.accounts
     }
 
+    /// The names of the real clients' shell tools.
+    fn shell_tools(&self) -> &'static [&'static str] {
+        match self.kind {
+            ClientKind::ClaudeCode => &["Bash", "PowerShell"],
+            ClientKind::Kiro => &["execute_bash", "shell"],
+            ClientKind::Copilot => &["bash", "powershell"],
+        }
+    }
+
     fn session_env(&self) -> Option<&'static str> {
         self.session
     }

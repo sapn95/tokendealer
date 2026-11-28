@@ -9,7 +9,7 @@ use super::outside::{allowed_pots, is_outside, outside_text};
 use super::session::SessionPot;
 use super::text::{block, said};
 use crate::cli;
-use crate::clients::{Decision, EventKind, Tool};
+use crate::clients::{Client, Decision, EventKind, Tool};
 use crate::commandline;
 use crate::paths;
 use crate::process;
@@ -51,7 +51,7 @@ pub(super) fn handover_answer(
             let adapter = (world.clients)(scene.client);
             let refusable = adapter.can_block(EventKind::PreToolUse);
             let outside = is_outside(profile, pot);
-            if !(refusable && outside) || allows(world, scene.tool) {
+            if !(refusable && outside) || allows(world, adapter, scene.tool) {
                 return None;
             }
             Some(block(&block_text(world, profile)))
@@ -86,20 +86,23 @@ pub(super) fn with_path_note(world: &World, text: String) -> String {
 }
 
 /// Whether a session outside its profile may make this tool call: the tool
-/// is one of `settings.handover_tools`, or the call is a shell command that
-/// does nothing but run one of the commands of this program that
-/// [`cli::HANDOVER_COMMANDS`] lists. A call that names no tool and carries
-/// no command is not allowed.
-fn allows(world: &World, tool: Option<&Tool>) -> bool {
+/// is one of `settings.handover_tools`, or it is a shell tool of the client
+/// ([`Client::shell_tools`]) and its command does nothing but run one of the
+/// commands of this program that [`cli::HANDOVER_COMMANDS`] lists. A
+/// `command` in the input of any other tool does not count: a file tool with
+/// an extra `command` member is still a file tool. A call that names no tool
+/// is not allowed.
+fn allows(world: &World, client: &dyn Client, tool: Option<&Tool>) -> bool {
     let Some(tool) = tool else {
         return false;
     };
     let listed = &world.config.settings.handover_tools;
     listed.contains(&tool.name)
-        || tool
-            .command
-            .as_deref()
-            .is_some_and(|command| runs_allowed_command(world, command))
+        || (client.shell_tools().contains(&tool.name.as_str())
+            && tool
+                .command
+                .as_deref()
+                .is_some_and(|command| runs_allowed_command(world, command)))
 }
 
 /// Whether `command` is one program call, with nothing of the shell in it,

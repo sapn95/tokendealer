@@ -215,7 +215,7 @@ fn every_client_has_a_tool_call_refused_with_the_handover_text() {
     for client in Client::ALL {
         let bench = handover_bench();
         let cwd = outside(&bench, client);
-        let ran = tool_call(&bench, client, &cwd, "shell", Some("ls -la"));
+        let ran = tool_call(&bench, client, &cwd, client.shell_tool(), Some("ls -la"));
         assert_refused(client, &ran, &handover_reason(client));
     }
 }
@@ -236,7 +236,7 @@ fn every_client_may_hand_the_task_over() {
         let bench = handover_bench_that_can_hand_over();
         let cwd = outside(&bench, client);
         let command = format!("{} run -- 'summarise the open TODOs'", command_word());
-        let ran = tool_call(&bench, client, &cwd, "shell", Some(&command));
+        let ran = tool_call(&bench, client, &cwd, client.shell_tool(), Some(&command));
         assert_allowed(&ran);
     }
 }
@@ -247,7 +247,13 @@ fn the_bare_name_of_the_program_hands_over_when_path_leads_to_it() {
         let bench = handover_bench();
         bench.put_binary_on_path();
         let cwd = outside(&bench, client);
-        let ran = tool_call(&bench, client, &cwd, "shell", Some("tokendealer run -- go"));
+        let ran = tool_call(
+            &bench,
+            client,
+            &cwd,
+            client.shell_tool(),
+            Some("tokendealer run -- go"),
+        );
         assert_allowed(&ran);
     }
 }
@@ -257,7 +263,13 @@ fn the_bare_name_is_refused_while_path_does_not_lead_to_this_program() {
     for client in Client::ALL {
         let bench = handover_bench();
         let cwd = outside(&bench, client);
-        let ran = tool_call(&bench, client, &cwd, "shell", Some("tokendealer run -- go"));
+        let ran = tool_call(
+            &bench,
+            client,
+            &cwd,
+            client.shell_tool(),
+            Some("tokendealer run -- go"),
+        );
         assert_refused(client, &ran, &handover_reason(client));
     }
 }
@@ -279,9 +291,39 @@ fn a_command_that_adds_something_to_the_handover_is_refused_for_every_client() {
         let bench = handover_bench();
         let cwd = outside(&bench, client);
         for command in &attempts {
-            let ran = tool_call(&bench, client, &cwd, "shell", Some(command));
+            let ran = tool_call(&bench, client, &cwd, client.shell_tool(), Some(command));
             assert_refused(client, &ran, &handover_reason(client));
         }
+    }
+}
+
+#[test]
+fn a_command_on_a_tool_that_is_not_the_shell_tool_is_refused_for_every_client() {
+    // A write tool with an extra `command` member would still write.
+    let program = command_word();
+    for client in Client::ALL {
+        let bench = handover_bench_that_can_hand_over();
+        let cwd = outside(&bench, client);
+        let command = format!("{program} status");
+        let other_clients = Client::ALL
+            .into_iter()
+            .filter(|other| *other != client)
+            .map(Client::shell_tool);
+        let names = ["Write", "write_file", "fs_write", "edit", ""]
+            .into_iter()
+            .chain(other_clients)
+            .filter(|name| *name != client.shell_tool());
+        for name in names {
+            let ran = tool_call(&bench, client, &cwd, name, Some(&command));
+            assert_refused(client, &ran, &handover_reason(client));
+        }
+        assert_allowed(&tool_call(
+            &bench,
+            client,
+            &cwd,
+            client.shell_tool(),
+            Some(&command),
+        ));
     }
 }
 

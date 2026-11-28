@@ -120,6 +120,16 @@ impl Client for Claude {
         PROGRAM
     }
 
+    /// `Bash`, and `PowerShell` for the Windows shell tool.
+    ///
+    /// Measured on this machine: `claude --help` names "Bash, PowerShell" as
+    /// the tools that run commands (under `--restricted`), and `Bash` is the
+    /// `tool_name` of every shell call in its session transcripts. `PowerShell`
+    /// is taken from that help text alone: no PowerShell call was seen here.
+    fn shell_tools(&self) -> &'static [&'static str] {
+        &["Bash", "PowerShell"]
+    }
+
     /// `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`,
     /// `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`,
     /// `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` and

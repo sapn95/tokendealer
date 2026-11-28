@@ -139,6 +139,15 @@ impl Client {
         }
     }
 
+    /// The name the client gives its shell tool in a tool-call hook.
+    pub fn shell_tool(self) -> &'static str {
+        match self {
+            Client::Claude => "Bash",
+            Client::Kiro => "execute_bash",
+            Client::Copilot => "bash",
+        }
+    }
+
     /// The client's own name for an event.
     fn event_name(self, event: Event) -> &'static str {
         match (self, event) {
@@ -191,9 +200,12 @@ impl Client {
         match (self, event) {
             (Client::Copilot, Event::Start) => vec![("initialPrompt", json!(text))],
             (Client::Copilot, Event::Tool) => {
-                vec![("toolName", json!("shell")), ("toolArgs", input)]
+                vec![("toolName", json!(self.shell_tool())), ("toolArgs", input)]
             }
-            (_, Event::Tool) => vec![("tool_name", json!("Bash")), ("tool_input", input)],
+            (_, Event::Tool) => vec![
+                ("tool_name", json!(self.shell_tool())),
+                ("tool_input", input),
+            ],
             (_, Event::Start) => Vec::new(),
             (_, Event::Prompt) => vec![("prompt", json!(text))],
         }

@@ -322,6 +322,9 @@ mod stub {
         fn program(&self) -> &'static str {
             "stub-cli"
         }
+        fn shell_tools(&self) -> &'static [&'static str] {
+            &[]
+        }
         fn program_names(&self) -> Vec<&'static str> {
             vec!["stub-cli-old", "stub-cli"]
         }

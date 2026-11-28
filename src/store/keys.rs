@@ -109,9 +109,18 @@ pub(super) fn key_fault(key: &str) -> Option<&'static str> {
         return Some("has a component made only of dots");
     }
     // A write to this key would rename a new file over the lock while another
-    // process holds it.
-    if key == LOCK_FILE {
+    // process holds it. A volume that folds case, and Windows, which also
+    // trims dots and blanks off the end of a name, reach the same file by
+    // `.LOCK` or `.lock.`.
+    if names_the_lock(key) {
         return Some("names the lock file");
     }
     None
+}
+
+/// Whether `key` leads to the lock file on some system: it is `.lock` in any
+/// letter case, with any dots and blanks behind it.
+fn names_the_lock(key: &str) -> bool {
+    key.trim_end_matches(['.', ' '])
+        .eq_ignore_ascii_case(LOCK_FILE)
 }

@@ -49,6 +49,18 @@ fn the_key_of_the_lock_file_is_refused() {
 }
 
 #[test]
+fn a_spelling_that_reaches_the_lock_file_on_another_system_is_refused() {
+    // A volume that folds case, and Windows with its trimmed dots and
+    // blanks, open the lock file by each of these.
+    for key in [".LOCK", ".Lock", ".lock.", ".lock..", ".lock ", ".LOCK. "] {
+        assert_eq!(key_fault(key), Some("names the lock file"), "{key:?}");
+    }
+    for key in [".lock.json", "x/.lock", "lock", ".locks", "pots/.LOCK"] {
+        assert_eq!(key_fault(key), None, "{key:?}");
+    }
+}
+
+#[test]
 fn the_keys_this_crate_builds_are_accepted() {
     let keys = [
         PINS.to_string(),

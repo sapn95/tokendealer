@@ -112,13 +112,39 @@ fn parse_fault(fault: &serde_json::Error) -> String {
 
 /// Write `value` as JSON to `path`, creating the directories above it.
 pub(super) fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    store_bytes(path, &encode(path, value)?)
+}
+
+/// Write `value` like [`save`], but refuse one that [`load_strict`] would not
+/// read back: more than [`MAX_FILE_BYTES`] as written. The file at `path` is
+/// then left as it is, so that the decisions in it are not traded for a file
+/// that every later strict read reports as damaged.
+pub(super) fn save_strict<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    let bytes = encode(path, value)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        let text = format!("would be larger than {MAX_FILE_BYTES} bytes, so it is not written");
+        return Err(Error::io(
+            path,
+            io::Error::new(io::ErrorKind::InvalidData, text),
+        ));
+    }
+    store_bytes(path, &bytes)
+}
+
+/// `value` as the text of a state file: pretty JSON and a line end.
+fn encode<T: Serialize>(path: &Path, value: &T) -> Result<Vec<u8>> {
     let mut bytes =
         serde_json::to_vec_pretty(value).map_err(|source| Error::io(path, source.into()))?;
     bytes.push(b'\n');
+    Ok(bytes)
+}
+
+/// Put `bytes` at `path`, creating the directories above it.
+fn store_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         create_dirs(dir)?;
     }
-    replace(path, &bytes)
+    replace(path, bytes)
 }
 
 /// Put `bytes` at `path` in one step: write a temporary file next to it and

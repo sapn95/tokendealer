@@ -26,7 +26,8 @@ const HOOK_FILE_PURPOSE: &str = "hooks that let GitHub Copilot CLI call tokendea
 /// The events the hook file asks for. The prompt is where a session is told
 /// things. A tool hook runs before every tool call, and one that fails
 /// denies the call, so it is installed only where a setting can refuse
-/// something: a prompt cannot be refused, a tool call can.
+/// something: a prompt cannot be refused, a tool call can. `handover` refuses
+/// tool calls as well.
 ///
 /// The start of a session is not among them. The client does not pass what
 /// a session-start hook answers on to the model (see the module doc), so a
@@ -35,7 +36,10 @@ const HOOK_FILE_PURPOSE: &str = "hooks that let GitHub Copilot CLI call tokendea
 fn hook_events(settings: &Settings) -> Vec<&'static str> {
     let mut events = vec![PROMPT_SUBMITTED];
     let refuses = settings.unknown_profile == UnknownProfile::Block
-        || settings.on_mismatch == OnMismatch::Block;
+        || matches!(
+            settings.on_mismatch,
+            OnMismatch::Block | OnMismatch::Handover
+        );
     if refuses {
         events.push(PRE_TOOL_USE);
     }

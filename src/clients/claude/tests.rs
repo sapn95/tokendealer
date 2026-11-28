@@ -8,8 +8,8 @@ use tempfile::TempDir;
 use super::install_plan::{commands, settings_dirs};
 use super::jsonc::{without_comments, without_trailing_commas};
 use super::*;
-use crate::clients::FilePlan;
 use crate::clients::pots::same_dir;
+use crate::clients::{FilePlan, Tool};
 use crate::config::{Config, Pot};
 use crate::error::Error;
 use crate::install;
@@ -183,6 +183,7 @@ fn event(kind: EventKind) -> Event {
         kind,
         session_id: Some(SESSION.to_string()),
         cwd: Some(PathBuf::from(PROJECT)),
+        tool: None,
     }
 }
 
@@ -356,3 +357,5 @@ mod run_plan;
 mod session;
 mod settings_files;
 mod statusline;
+mod tool;
+mod tool_hook;

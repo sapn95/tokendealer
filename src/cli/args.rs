@@ -236,8 +236,12 @@ pub(super) enum ConfigAction {
     /// Print a commented example configuration
     Example,
     /// Write the example configuration where `config path` says, unless a file is there
-    Init,
-    /// Read the file at `config path` and say what it holds; standard input is not read
+    Init {
+        /// Write a commented project file, `.tokendealer.toml`, into the current directory instead
+        #[arg(long)]
+        project: bool,
+    },
+    /// Read the file at `config path` and say what it holds, and which project file applies here; standard input is not read
     Check,
 }
 

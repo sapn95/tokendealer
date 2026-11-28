@@ -42,7 +42,7 @@ const LIST_GLUE: [&str; 4] = ["", "one of ", ", ", " or "];
 /// message quotes the offending value, and either may be a token that was
 /// written in the wrong place; standard error is read by the assistant that
 /// started the command. [`shape_problem`] says the same in fixed words.
-pub(super) fn shape_error(text: &str, error: &toml::de::Error) -> Error {
+pub(crate) fn shape_error(text: &str, error: &toml::de::Error) -> Error {
     let problem = shape_problem(error.message());
     match error.span() {
         Some(span) => Error::Config(format!("line {}: {problem}", line_of(text, span.start))),

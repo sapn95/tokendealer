@@ -2,6 +2,7 @@
 
 mod args;
 mod config;
+mod config_project;
 mod config_report;
 mod dispatch;
 mod guard;

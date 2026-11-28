@@ -22,7 +22,7 @@ pub(super) const UTF16_LE_MARK: [u8; 2] = [0xFF, 0xFE];
 const UTF16_BE_MARK: [u8; 2] = [0xFE, 0xFF];
 
 /// Read the file as text, but no more than [`MAX_BYTES`] of it.
-pub(super) fn read_bounded(file: &Path) -> Result<String> {
+pub(crate) fn read_bounded(file: &Path) -> Result<String> {
     let handle = File::open(file).map_err(|error| unreadable(file, &error))?;
     let mut bytes = Vec::new();
     // One byte more than allowed is asked for, to tell "full" from "too long".
@@ -84,7 +84,7 @@ fn unreadable(file: &Path, error: &io::Error) -> Error {
 
 /// Put the file's path in front of a configuration error, so that a message
 /// from a hook says which file to open.
-pub(super) fn in_file(file: &Path, error: Error) -> Error {
+pub(crate) fn in_file(file: &Path, error: Error) -> Error {
     match error {
         Error::Config(text) => Error::Config(format!("{}: {text}", file.display())),
         other => other,

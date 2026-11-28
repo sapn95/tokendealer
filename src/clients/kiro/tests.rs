@@ -18,6 +18,7 @@ use super::run_plan::trust_flag;
 use super::scan::LOG_FILE;
 use super::usage::SESSIONS_DIR;
 use super::*;
+use crate::clients::Tool;
 use crate::clients::hook_files::platform_shell;
 use crate::config::{Config, Pot};
 use crate::error::Error;
@@ -113,6 +114,7 @@ fn event(kind: EventKind) -> Event {
         kind,
         session_id: Some(SESSION.to_string()),
         cwd: Some(PathBuf::from(CWD)),
+        tool: None,
     }
 }
 
@@ -301,3 +303,4 @@ mod reading;
 mod run_plan;
 mod scan;
 mod session;
+mod tool;

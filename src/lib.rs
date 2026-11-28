@@ -18,6 +18,7 @@
 
 pub mod cli;
 pub mod clients;
+pub mod commandline;
 pub mod config;
 pub mod dealer;
 pub mod doctor;
@@ -29,6 +30,7 @@ pub mod install;
 pub mod paths;
 pub mod process;
 pub mod profile;
+pub mod project;
 pub mod quota;
 pub mod rank;
 pub mod render;

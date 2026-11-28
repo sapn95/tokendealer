@@ -1,0 +1,42 @@
+# A project file for tokendealer, kept in the root of a directory tree as
+# `.tokendealer.toml`. It adjusts a few settings for the sessions that work
+# anywhere below it. The nearest file above a session's directory wins, and
+# the search stops before your home directory.
+#
+# A cloned repository is not to be trusted, so this file can say very little.
+# It cannot define pots, profiles, rules, texts, environment variables, homes,
+# arguments or `require` entries: any key that is not below is an error that
+# names this file and the line. It is also only read when you own it and
+# neither group nor others can write to it (`chmod 600` does that); `tokendealer
+# doctor` says when a file is passed over. Everything below is optional, and
+# `tokendealer config check` shows what applies in the current directory.
+
+# The profile this tree belongs to. It acts like a pin on this directory:
+# a rule in your configuration still beats it, and a pin you set on a deeper
+# directory or on a session beats it. The name has to be a profile of your
+# configuration.
+# profile = "work"
+
+[settings]
+# What a hook does when a session runs on a pot its profile may not use:
+# "warn", "block", "ignore" or "handover".
+# on_mismatch = "handover"
+
+# What a hook does when no rule and no pin names a profile: "ask", "block"
+# or "ignore".
+# unknown_profile = "ask"
+
+# Whether a session opens with an overview of the pots.
+# brief = true
+
+# Percent of a window at which the session's own pot is mentioned once.
+# warn_at = [80, 95]
+
+# The tools a session on the wrong pot may still use when on_mismatch is
+# "handover". The names are the ones the client gives its tools. Shell calls
+# that do nothing but run tokendealer are allowed whatever this says.
+# handover_tools = ["AskUserQuestion", "TodoWrite"]
+
+# The most a handed-over task may do: "read", "write" or "full". A project may
+# only lower what your configuration allows, never raise it.
+# max_mode = "read"

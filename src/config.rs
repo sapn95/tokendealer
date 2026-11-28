@@ -8,8 +8,8 @@ use std::path::Path;
 
 use crate::error::Result;
 
-use self::read::{in_file, read_bounded};
-use self::shape::shape_error;
+pub(crate) use self::read::{in_file, read_bounded};
+pub(crate) use self::shape::shape_error;
 
 mod check;
 mod defaults;
@@ -19,13 +19,15 @@ mod schema;
 mod shape;
 mod texts;
 
-pub use defaults::{DEFAULT_ENV_CLEAR, DEFAULT_TEMPLATE};
+pub use defaults::{DEFAULT_ENV_CLEAR, DEFAULT_HANDOVER_TOOLS, DEFAULT_TEMPLATE};
 pub use schema::{
-    Config, Cost, Limit, OnMismatch, Pot, Profile, Require, Settings, Unit, UnknownProfile,
+    Config, Cost, Limit, OnMismatch, Pot, Profile, ProjectScope, Require, Settings, Unit,
+    UnknownProfile,
 };
 pub use texts::{
     TEXT_ACCESS_FULL, TEXT_ACCESS_READ, TEXT_ACCESS_WRITE, TEXT_ASK, TEXT_BLOCK, TEXT_BLOCK_NOTICE,
-    TEXT_HANDOVER, TEXT_MISMATCH, TEXT_THRESHOLD, TEXT_UNKNOWN_POT, Texts, fill,
+    TEXT_HANDOVER, TEXT_HANDOVER_BLOCK, TEXT_MISMATCH, TEXT_THRESHOLD, TEXT_UNKNOWN_POT, Texts,
+    fill,
 };
 
 /// A commented configuration to start from, written by `tokendealer config
@@ -52,6 +54,7 @@ impl Config {
     ///   `-`, one to 32 characters, starting with a letter or digit;
     /// - every pot lists at least one profile and every listed profile exists;
     /// - `default_profile`, when set, exists;
+    /// - every `handover_tools` entry is one word of 1 to 128 characters;
     /// - `reserve_percent` is at most 90, each `warn_at` is 1 to 99, and
     ///   `warn_at` is sorted and without duplicates after parsing;
     /// - a `limit.amount` is finite and greater than zero;

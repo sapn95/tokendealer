@@ -18,7 +18,7 @@ command-line program.
 | `tokendealer install <client> [--apply] [--remove]` | Show the hook files a client needs, write or remove them |
 | `tokendealer setup [--yes] [--dry-run] [--force] [--scan <dir>]` | Find the clients on this machine, ask a few questions, write the configuration, offer the hook install and end with the `doctor` summary |
 | `tokendealer doctor` | Check configuration, state, clients and hook files; exits 1 when a check fails. A line that starts with `--` is a note and fails nothing |
-| `tokendealer config path\|example\|init\|check` | Work with the configuration file |
+| `tokendealer config path\|example\|init\|check` | Work with the configuration file. `init --project` writes a commented `.tokendealer.toml` into the current directory, and `check` also says which project file applies there |
 | `tokendealer hook <client> [<event>]` | Started by a client's hook |
 | `tokendealer statusline` | Started by Claude Code for its status line |
 

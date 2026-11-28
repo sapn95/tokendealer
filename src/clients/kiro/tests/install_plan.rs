@@ -120,6 +120,15 @@ fn blocking_a_mismatch_adds_the_tool_hook() {
 }
 
 #[test]
+fn handing_over_on_a_mismatch_adds_the_tool_hook() {
+    let home = tempfile::tempdir().unwrap();
+    let settings = "unknown_profile = \"ignore\"\non_mismatch = \"handover\"";
+    let planned = plans(&config(settings, ""), home.path(), false);
+    let expected = ["SessionStart", "UserPromptSubmit", "PreToolUse"];
+    assert_eq!(triggers(&planned[0]), expected);
+}
+
+#[test]
 fn the_tool_hook_is_named_and_runs_the_same_command() {
     let content = hook_file("tokendealer hook kiro", true);
     let file: serde_json::Value = serde_json::from_str(&content).unwrap();

@@ -27,7 +27,15 @@ fn an_agent_spawn_is_a_session_start() {
 #[test]
 fn a_tool_payload_is_a_tool_use() {
     let parsed = Kiro.parse_event(None, &tool_payload()).unwrap();
-    assert_eq!(parsed, event(EventKind::PreToolUse));
+    let tool = Tool {
+        name: "read_file".to_string(),
+        command: None,
+    };
+    let expected = Event {
+        tool: Some(tool),
+        ..event(EventKind::PreToolUse)
+    };
+    assert_eq!(parsed, expected);
 }
 
 #[test]

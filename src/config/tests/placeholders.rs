@@ -5,7 +5,7 @@ use super::*;
 /// The placeholders the design gives each text, written out a second
 /// time on purpose: a change to the table in [`Texts::all`] has to be
 /// made here as well.
-const PLACEHOLDERS: [(&str, &[&str]); 10] = [
+const PLACEHOLDERS: [(&str, &[&str]); 11] = [
     ("ask", &["profiles", "command"]),
     ("block", &["cwd", "profiles", "command"]),
     ("block_notice", &["cwd", "profiles", "command"]),
@@ -13,6 +13,10 @@ const PLACEHOLDERS: [(&str, &[&str]); 10] = [
     ("unknown_pot", &["client", "profile", "because", "allowed"]),
     ("threshold", &["pot", "percent", "window", "reset", "next"]),
     ("handover", &["next", "program"]),
+    (
+        "handover_block",
+        &["profile", "because", "allowed", "program"],
+    ),
     ("access_read", &[]),
     ("access_write", &[]),
     ("access_full", &[]),

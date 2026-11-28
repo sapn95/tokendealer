@@ -12,8 +12,9 @@
 //! `{"sessionId":"…","timestamp":1795821794452,"cwd":"…","prompt":"…"}`;
 //! a session start carries the first prompt as `initialPrompt`, and a tool
 //! call adds `toolName` and `toolArgs`. The payload does not name its event,
-//! so the hook command does. Only `sessionId` and `cwd` are read here, never
-//! the prompt. A hook answers with JSON on standard output and exit code 0:
+//! so the hook command does. Only `sessionId`, `cwd`, `toolName` and the
+//! `command` of `toolArgs` are read here, never the prompt. `toolArgs` is
+//! documented as a string that holds a JSON object; an object is read as well. A hook answers with JSON on standard output and exit code 0:
 //!
 //! - context, on a prompt: `{"additionalContext":"<text>"}`
 //! - refuse a tool call:
@@ -361,8 +362,8 @@ impl Client for Copilot {
     /// none. It holds a `userPromptSubmitted` hook that runs
     /// `<exe> hook copilot userPromptSubmitted` with `timeoutSec` 5, written
     /// once for `bash` and once for `powershell`, on every system. A
-    /// `preToolUse` hook is added only when `unknown_profile` or
-    /// `on_mismatch` is `block`, because it runs before every tool call and a
+    /// `preToolUse` hook is added only when `unknown_profile` is
+    /// `block` or `on_mismatch` is `block` or `handover`, because it runs before every tool call and a
     /// tool hook that fails denies the call. There is no `sessionStart`
     /// hook: its answer would not reach the model.
     ///

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::clients::answer::{json_output, spoken};
-use crate::clients::payload::{read_object, text_or_absent};
+use crate::clients::payload::{command_or_absent, read_object, text_or_absent, tool_of};
 use crate::clients::{ClientKind, Decision, Event, EventKind, HookOutput};
 use crate::error::Result;
 
@@ -18,7 +18,7 @@ pub(super) const SESSION_START: &str = "SessionStart";
 pub(super) const PROMPT_SUBMIT: &str = "UserPromptSubmit";
 
 /// The client's name for a tool call that is about to happen.
-const PRE_TOOL_USE: &str = "PreToolUse";
+pub(super) const PRE_TOOL_USE: &str = "PreToolUse";
 
 /// The message of the error for a payload that cannot be read.
 const UNREADABLE: &str = "the hook payload of Claude Code is not a JSON object";
@@ -37,6 +37,12 @@ struct HookPayload {
     /// The client's name for what happened.
     #[serde(default, deserialize_with = "text_or_absent")]
     hook_event_name: Option<String>,
+    /// The tool a `PreToolUse` event is about.
+    #[serde(default, deserialize_with = "text_or_absent")]
+    tool_name: Option<String>,
+    /// The command line of that tool, when its input has one as text.
+    #[serde(default, rename = "tool_input", deserialize_with = "command_or_absent")]
+    command: Option<String>,
 }
 
 /// Turn a hook payload into an event. The event is named by
@@ -50,6 +56,7 @@ pub(super) fn parse_event(event_arg: Option<&str>, payload: &str) -> Result<Even
         kind: name.map_or(EventKind::Other, event_kind),
         session_id: payload.session_id,
         cwd: payload.cwd.map(PathBuf::from),
+        tool: tool_of(payload.tool_name, payload.command),
     })
 }
 

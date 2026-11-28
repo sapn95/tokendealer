@@ -97,6 +97,8 @@ pub(crate) struct Fake {
     usage_command: bool,
     /// Whether its hooks can refuse a prompt.
     refuses_prompts: bool,
+    /// Whether its hooks can refuse a tool call.
+    refuses_tools: bool,
     /// Whether what a hook says on session start reaches its assistant.
     context_on_start: bool,
 }
@@ -111,6 +113,7 @@ static CLAUDE: Fake = Fake {
     dir_env: Some(CLAUDE_DIR_ENV),
     usage_command: false,
     refuses_prompts: true,
+    refuses_tools: true,
     context_on_start: true,
 };
 
@@ -124,6 +127,7 @@ static KIRO: Fake = Fake {
     dir_env: None,
     usage_command: false,
     refuses_prompts: false,
+    refuses_tools: true,
     context_on_start: true,
 };
 
@@ -138,8 +142,25 @@ static COPILOT: Fake = Fake {
     dir_env: None,
     usage_command: true,
     refuses_prompts: false,
+    refuses_tools: true,
     context_on_start: false,
 };
+
+/// Stands in for a Claude Code whose hooks cannot refuse a tool call.
+static CLAUDE_WITHOUT_TOOL_REFUSAL: Fake = Fake {
+    refuses_tools: false,
+    ..CLAUDE
+};
+
+/// The stand-ins for clients that cannot refuse a tool call, which no real
+/// client is yet; what a test puts into [`World::clients`] to see what a hook
+/// does then.
+pub(crate) fn fakes_that_cannot_refuse_tools(kind: ClientKind) -> &'static dyn Client {
+    match kind {
+        ClientKind::ClaudeCode => &CLAUDE_WITHOUT_TOOL_REFUSAL,
+        other => fakes(other),
+    }
+}
 
 /// The stand-in for a client; what a test puts into [`World::clients`].
 pub(crate) fn fakes(kind: ClientKind) -> &'static dyn Client {
@@ -215,7 +236,7 @@ impl Client for Fake {
     /// refuses prompts.
     fn can_block(&self, kind: EventKind) -> bool {
         match kind {
-            EventKind::PreToolUse => true,
+            EventKind::PreToolUse => self.refuses_tools,
             EventKind::PromptSubmit => self.refuses_prompts,
             _ => false,
         }

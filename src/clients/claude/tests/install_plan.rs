@@ -56,7 +56,7 @@ fn on_windows_two_spellings_that_differ_in_case_are_one_directory() {
 
 #[test]
 fn the_commands_are_quoted_for_a_posix_shell() {
-    let commands = commands(Path::new("/opt/example tools/tokendealer"), false).unwrap();
+    let commands = commands(Path::new("/opt/example tools/tokendealer"), false, false).unwrap();
     assert_eq!(
         (commands.hook.as_str(), commands.status.as_str()),
         (
@@ -69,7 +69,7 @@ fn the_commands_are_quoted_for_a_posix_shell() {
 #[test]
 fn on_windows_the_commands_are_quoted_for_cmd() {
     let exe = Path::new("C:\\Program Files\\tokendealer\\tokendealer.exe");
-    let commands = commands(exe, true).unwrap();
+    let commands = commands(exe, true, false).unwrap();
     assert_eq!(
         (commands.hook.as_str(), commands.status.as_str()),
         (

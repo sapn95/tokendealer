@@ -1,11 +1,11 @@
 //! `tokendealer config`: the example, the place of the file, what the file
 //! holds, or a first file.
 
-use std::io;
-use std::path::Path;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 use super::args::ConfigAction;
-use super::config_report::config_report;
+use super::config_report::{config_report, project_report};
 use super::output::Output;
 use super::scene::this_program;
 use crate::config::{self, Config};
@@ -13,6 +13,7 @@ use crate::dealer;
 use crate::error::{Error, Result};
 use crate::install;
 use crate::paths::{self, Dirs};
+use crate::project::{self, Found};
 use crate::render;
 
 /// `tokendealer config`: the example, the place of the file, what the file
@@ -25,9 +26,20 @@ pub(super) fn run(action: &ConfigAction) -> Result<Output> {
     match action {
         ConfigAction::Example => Ok(Output::text(config::EXAMPLE.to_string())),
         ConfigAction::Path => Ok(show_path(&dirs()?)),
-        ConfigAction::Check => check(&dirs()?),
-        ConfigAction::Init => init(&dirs()?, &this_program(&paths::process_env).word),
+        ConfigAction::Check => check(&dirs()?, &here()),
+        ConfigAction::Init { project: false } => {
+            init(&dirs()?, &this_program(&paths::process_env).word)
+        }
+        ConfigAction::Init { project: true } => {
+            init_project(&here(), &this_program(&paths::process_env).word)
+        }
     }
+}
+
+/// The directory this process was started in; empty when it has none, which
+/// has no project file.
+fn here() -> PathBuf {
+    std::env::current_dir().unwrap_or_default()
 }
 
 /// `config path`: where the configuration file is expected.
@@ -35,16 +47,23 @@ fn show_path(dirs: &Dirs) -> Output {
     Output::text(format!("{}\n", dirs.config_file.display()))
 }
 
-/// `config check`: read the file and say what it holds; see
-/// [`config_report`].
-pub(super) fn check(dirs: &Dirs) -> Result<Output> {
+/// `config check`: read the file and say what it holds, then which project
+/// file applies in `cwd` and what it sets; see [`config_report`] and
+/// [`project_report`]. A project file that may be read and is not valid is
+/// reported and ends the command with exit code 4, as an invalid
+/// configuration does.
+pub(super) fn check(dirs: &Dirs, cwd: &Path) -> Result<Output> {
     let config = Config::load(&dirs.config_file)?;
     let rules = dealer::path_rules(&config, &dirs.home);
-    Ok(Output::text(config_report(
-        &dirs.config_file,
-        &config,
-        &rules,
-    )))
+    let home = dealer::resolved_home_of(&dirs.home);
+    let effective = project::effective(&config, &dealer::resolved_dir(cwd), &home);
+    let mut output = Output::text(config_report(&dirs.config_file, &config, &rules));
+    output.stdout.push_str(&project_report(&effective.found));
+    if let Found::Broken { message, .. } = &effective.found {
+        output.stderr = Output::failure(&Error::Config(message.clone())).stderr;
+        output.code = Error::Config(String::new()).exit_code();
+    }
+    Ok(output)
 }
 
 /// `config init`: write the example configuration where `config path` says,
@@ -74,6 +93,32 @@ pub(super) fn init(dirs: &Dirs, program: &str) -> Result<Output> {
         }
         Err(source) if source.kind() == io::ErrorKind::AlreadyExists => Err(already_there(file)),
         Err(source) => Err(Error::io(file, source)),
+    }
+}
+
+/// `config init --project`: write a commented project file into `dir`, and say
+/// what to do next. A file of that name is never written over. On Unix the
+/// file is for its owner alone, which a project file has to be to be read at
+/// all.
+pub(super) fn init_project(dir: &Path, program: &str) -> Result<Output> {
+    let file = dir.join(project::FILE_NAME);
+    match write_new_file(&file, project::EXAMPLE) {
+        Ok(()) => {
+            let line = format!(
+                "{}: written; edit it, then run: {program} config check",
+                file.display()
+            );
+            let mut output = Output::default();
+            output.push_line(&render::printable(&line));
+            Ok(output)
+        }
+        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
+            Err(Error::Config(format!(
+                "{} is there already and is not written over; move it away first",
+                file.display()
+            )))
+        }
+        Err(source) => Err(Error::io(&file, source)),
     }
 }
 

@@ -91,6 +91,15 @@ pub fn has_include(dir: &Path, home: &Path) -> bool {
         .any(|config| includes(&config))
 }
 
+/// Whether `path`, and on Unix what it leads to as well, belongs to the owner
+/// of `home`. This is the test a repository has to pass, and a project file
+/// is judged by it too ([`crate::project`]). Off Unix every path passes. A
+/// path that cannot be looked at, and a home directory whose owner cannot be
+/// read, do not pass.
+pub fn owned_like_home(path: &Path, home: &Path) -> bool {
+    Owner::of(home).owns(path)
+}
+
 /// Why [`remotes`] passes over a repository around `dir` on Unix, when it
 /// does so for its owner: its files belong to another user than `home`, or
 /// the owner of `home` cannot be read. `None` when every repository around

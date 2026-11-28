@@ -19,6 +19,14 @@ An adapter reads the payload, keeps four fields and drops the rest. The event
 it returns holds the client, the kind of event, the session id and the working
 directory. The prompt is deliberately not part of it.
 
+A tool call adds one more part: the tool's name and, when the tool's input
+has a `command` that is text, that command. `on_mismatch = "handover"` needs
+it to tell a call that hands the task over from one that does the work. The
+command is held in memory for the length of one decision. It is not written to
+a record, a block or a context, and the `Debug` form of an event shows only
+whether there was one. The other members of a tool input are skipped like the
+prompt.
+
 The payload is read into a struct that declares only those fields. Every other
 member, the prompt first of all, is skipped by the parser without ever
 becoming a value, and a field of the wrong type counts as absent. A payload

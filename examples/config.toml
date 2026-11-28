@@ -24,8 +24,21 @@ unknown_profile = "ask"
 # Or name a profile to assume in that case. It wins over unknown_profile.
 # default_profile = "private"
 # What a hook does when a session runs on a pot its profile may not use:
-# "warn", "block" or "ignore".
+#   "warn"      the assistant is told once per session
+#   "block"     the prompt is refused; where a client cannot refuse a prompt,
+#               every tool call is refused instead
+#   "handover"  the assistant is told on every prompt, and every tool call is
+#               refused unless it hands the task over with `tokendealer run`
+#               or is a tool listed in handover_tools
+#   "ignore"    nothing
 on_mismatch = "warn"
+# The tools a session on the wrong pot may still use when on_mismatch is
+# "handover", by the names its client gives them. AskUserQuestion puts a
+# question to you and TodoWrite keeps the assistant's own list; neither
+# touches a file, a process or a network. Kiro and Copilot name their tools
+# otherwise, so add theirs here. Shell calls that do nothing but run
+# tokendealer are allowed whatever this says.
+handover_tools = ["AskUserQuestion", "TodoWrite"]
 # Open each session with a short overview of the pots.
 brief = true
 # Say so once when the session's own pot has used this many percent of a
@@ -83,6 +96,8 @@ run_metered = false
 # threshold = "Pot {pot} has used {percent}% of its {window} window, which resets in {reset}. Next best: {next}."
 # As the last line of the overview, when another pot is the better choice.
 # handover = "A self-contained task can go to {next} instead: pipe its text into `{program} run`. `{program} models` lists the models of each pot, for `run --pot <pot> --model <id>`."
+# As the reason, when on_mismatch is "handover" and a tool call is refused.
+# handover_block = "this session runs on a pot the profile {profile} ({because}) may not use, so this tool call is refused. Hand the task over to one of {allowed} with `{program} run -- <task>`, and do not do the work in this session."
 # What a task is told about its access. The three texts fill {access} in the
 # template and have no placeholders. This one is for the mode "read".
 # access_read = "read-only. Do not change files and do not run commands."

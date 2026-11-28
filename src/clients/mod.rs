@@ -118,6 +118,32 @@ pub struct Event {
     pub session_id: Option<String>,
     /// The directory the session works in.
     pub cwd: Option<PathBuf>,
+    /// The tool a tool-use event is about, when the payload names one.
+    pub tool: Option<Tool>,
+}
+
+/// The tool a [`EventKind::PreToolUse`] event is about. Only the name and,
+/// for a tool that takes a command line, that command are kept, and only in
+/// memory: the decision to allow or refuse a call needs them, and nothing
+/// stores or prints them (ADR 0006).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Tool {
+    /// The client's name for the tool. Empty when the payload has none.
+    pub name: String,
+    /// The `command` of the tool input, when it is text: what marks a call
+    /// as a shell call, whatever the client calls the tool.
+    pub command: Option<String>,
+}
+
+impl fmt::Debug for Tool {
+    /// The name only. A command line can hold anything a user typed, so it
+    /// never reaches a log by way of a debug print.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tool")
+            .field("name", &self.name)
+            .field("has_command", &self.command.is_some())
+            .finish()
+    }
 }
 
 /// What a hook answers.
@@ -161,6 +187,17 @@ pub enum RunMode {
     /// Commands included. On Kiro and Copilot this trusts every tool, whatever
     /// the client's own settings say.
     Full,
+}
+
+impl RunMode {
+    /// The mode as the configuration and the command line spell it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Write => "write",
+            Self::Full => "full",
+        }
+    }
 }
 
 /// A command to start, without a shell in between.

@@ -1,0 +1,82 @@
+//! What the project file of the task's tree changes about a hand-over.
+
+use super::*;
+use crate::project::FILE_NAME;
+
+/// A project file in `dir`, for its owner alone.
+fn project_file(dir: &Path, text: &str) {
+    let file = dir.join(FILE_NAME);
+    fs::write(&file, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+}
+
+/// A request for `mode` from `dir`.
+fn asking(dir: &Path, mode: RunMode) -> RunRequest {
+    RunRequest {
+        mode,
+        ..request(dir)
+    }
+}
+
+#[test]
+fn a_project_file_lowers_the_mode_a_task_may_ask_for() {
+    let machine = Machine::new("max_mode = \"write\"", POTS);
+    let repo = machine.dir("work/repo");
+    assert!(chosen(&machine, &asking(&repo, RunMode::Write)).is_ok());
+    project_file(&repo, "[settings]\nmax_mode = \"read\"\n");
+    let reason = refusal(chosen(&machine, &asking(&repo, RunMode::Write)));
+    assert!(reason.starts_with("the mode write is above settings.max_mode, which is read"));
+    assert!(chosen(&machine, &asking(&repo, RunMode::Read)).is_ok());
+}
+
+#[test]
+fn a_project_file_does_not_lower_the_mode_for_a_task_elsewhere() {
+    let machine = Machine::new("max_mode = \"write\"", POTS);
+    project_file(
+        &machine.dir("work/repo"),
+        "[settings]\nmax_mode = \"read\"\n",
+    );
+    let other = machine.dir("work/other");
+    assert!(chosen(&machine, &asking(&other, RunMode::Write)).is_ok());
+}
+
+#[test]
+fn a_project_file_cannot_raise_the_mode_it_is_refused_instead() {
+    let machine = machine();
+    let repo = machine.dir("work/repo");
+    project_file(&repo, "[settings]\nmax_mode = \"write\"\n");
+    let error = chosen(&machine, &asking(&repo, RunMode::Read)).unwrap_err();
+    assert_eq!(error.exit_code(), 4);
+    assert!(error.to_string().contains("only lower it"), "{error}");
+}
+
+#[test]
+fn a_project_file_that_is_not_valid_stops_a_task_even_without_a_mode() {
+    let machine = machine();
+    let repo = machine.dir("work/repo");
+    project_file(&repo, "texts = 1\n");
+    let error = chosen(&machine, &request(&repo)).unwrap_err();
+    assert!(error.to_string().contains(FILE_NAME), "{error}");
+}
+
+#[test]
+fn a_project_file_that_names_a_profile_gives_a_task_that_profile() {
+    let machine = machine();
+    let repo = machine.dir("elsewhere/repo");
+    project_file(&machine.dir("elsewhere"), "profile = \"work\"\n");
+    let decision = chosen(&machine, &request(&repo)).unwrap();
+    assert_eq!(decision, goes_to("kiro-work", "work"));
+}
+
+#[test]
+fn a_rule_beats_the_profile_of_a_project_file_for_a_task_as_well() {
+    let machine = machine();
+    let repo = machine.dir("work/repo");
+    project_file(&machine.dir("work"), "profile = \"private\"\n");
+    let decision = chosen(&machine, &request(&repo)).unwrap();
+    assert_eq!(decision, goes_to("kiro-work", "work"));
+}

@@ -48,6 +48,46 @@ sequenceDiagram
     Note over R,X: after run_timeout_secs: kill -TERM, then kill five seconds later, exit 124
 ```
 
+## When the session is on the wrong subscription
+
+A session can run on a pot its profile may not use, such as a work session on
+a private subscription. With `on_mismatch = "warn"` the assistant hears about
+it once and soon forgets. With `block` it cannot even run `tokendealer run` to
+hand the work over. `handover` sits between the two:
+
+- Every prompt of such a session gets the text `texts.mismatch` (or
+  `texts.unknown_pot`) as context, not once. The prompt is not refused.
+- Every tool call is refused with `texts.handover_block`, which names the pots
+  the work may go to and the command to use, unless the call is allowed.
+- A call is allowed when its tool is in `settings.handover_tools`, or when it
+  is a shell call whose command line does nothing but run this program: its
+  first word is `tokendealer`, the word the hooks name the program by, or the
+  path this program runs from.
+
+Whether a call is a shell call depends on its input having a `command` that
+is text, not on the tool's name, so it works the same for Claude Code, Kiro
+and Copilot. The command line is read by a small lexer for POSIX quoting
+(`src/commandline.rs`). It refuses `;`, `&`, `|`, `<`, `>` and a line break
+outside quotes, `$` and a backtick outside single quotes (so `$(...)` inside
+double quotes is refused), and, to be safe, a parenthesis outside quotes. It
+runs nothing and expands nothing. Anything it does not understand is refused.
+
+```sh
+tokendealer run -- 'summarise the open TODOs'      # allowed
+tokendealer run -- "fix the test; then stop"       # allowed, the ; is quoted
+tokendealer run -- go; rm -rf build                # refused
+tokendealer run -- $(cat task.txt)                 # refused
+```
+
+A client that cannot refuse a tool call gets the context only. The command is
+looked at in memory and is never stored or printed
+([ADR 0006](adr/0006-the-text-of-a-prompt-is-never-stored.md)).
+
+`install` writes the tool hook while `on_mismatch` is `handover`: a
+`PreToolUse` entry for Claude Code and Kiro, a `preToolUse` one for Copilot.
+Run `install <client> --apply` again after switching. A hook before every
+tool call starts one process per call, which is the price of this mode.
+
 ## Modes
 
 The mode says how much the task may do, and the default is `read`:
@@ -59,7 +99,10 @@ The mode says how much the task may do, and the default is `read`:
 | `full` | commands included | nothing added, the client's own settings apply | `--trust-all-tools` | `--allow-all-tools` |
 
 `settings.max_mode` is `read` unless you raise it, and `run` refuses a higher
-`--mode`, so the third command above needs `max_mode = "write"`.
+`--mode`, so the third command above needs `max_mode = "write"`. A
+[project file](configuration.md#a-project-file) can lower `max_mode` for its
+tree and never raise it. `run` reads the file of the task's directory, and a
+file that may be read and is not valid stops the task.
 
 A Kiro task runs on the client's v2 engine. On `kiro-cli` 3.6.2 the v3 engine,
 started without a terminal, built its list of tools before the MCP servers

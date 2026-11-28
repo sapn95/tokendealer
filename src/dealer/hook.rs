@@ -3,14 +3,15 @@
 
 use std::path::PathBuf;
 
+use super::handover::handover_answer;
 use super::notices::usage_notices;
 use super::outside::{mismatch_key, outside_text};
-use super::resolve::{profile_in, resolved_dir, ruled};
+use super::resolve::{effective_in, profile_in, resolved_dir, ruled};
 use super::session::{SessionPot, session_pot};
 use super::text::{block, context};
 use super::unprofiled::without_profile;
 use super::{MAX_NOTIFIED, World, handed_over};
-use crate::clients::{ClientKind, Decision, Event, EventKind};
+use crate::clients::{ClientKind, Decision, Event, EventKind, Tool};
 use crate::config::{OnMismatch, Pot};
 use crate::paths;
 use crate::profile::Resolved;
@@ -31,6 +32,8 @@ pub(super) struct Scene<'e> {
     /// `dir` in [`crate::paths::normalize`]d form, as records and commands
     /// hold it.
     pub(super) cwd: String,
+    /// The tool of a tool-use event, as far as the payload named it.
+    pub(super) tool: Option<&'e Tool>,
 }
 
 impl<'e> Scene<'e> {
@@ -56,6 +59,7 @@ impl<'e> Scene<'e> {
             session: event.session_id.as_deref().filter(|id| !id.is_empty()),
             cwd: paths::normalize(&dir),
             dir,
+            tool: event.tool.as_ref(),
         })
     }
 
@@ -74,6 +78,7 @@ impl<'e> Scene<'e> {
             session: None,
             dir: self.dir.clone(),
             cwd: self.cwd.clone(),
+            tool: self.tool,
         }
     }
 }
@@ -135,6 +140,12 @@ impl Notes {
             self.lines.extend(text.split('\n').map(str::to_string));
             self.keys.push(key);
         }
+    }
+
+    /// Add the notice `text` whether or not the session was told before. It
+    /// has no key, so nothing remembers it.
+    pub(super) fn always(&mut self, text: &str) {
+        self.lines.extend(text.split('\n').map(str::to_string));
     }
 
     /// The notices as what the hook answers.
@@ -230,6 +241,10 @@ pub fn handle(world: &World, event: &Event) -> Decision {
     let Some(scene) = Scene::of(world, event) else {
         return Decision::nothing();
     };
+    // The settings are those of the directory the session works in, which
+    // the project file of its tree may have adjusted.
+    let effective = effective_in(world, &scene.dir);
+    let world = &world.with_config(&effective.config);
     let decision = decide(world, &scene);
     if scene.kind == EventKind::SessionStart {
         renew_this_session(world, &scene);
@@ -321,6 +336,9 @@ fn mismatch_answer(
     // that is still due. A session that was warned reads nothing more.
     let key = mismatch_key(&profile.profile, pot.pot());
     let mode = world.config.settings.on_mismatch;
+    if mode == OnMismatch::Handover {
+        return handover_answer(world, scene, profile, pot, notes);
+    }
     let refusing = mode == OnMismatch::Block
         && matches!(scene.kind, EventKind::PromptSubmit | EventKind::PreToolUse);
     let warning = mode == OnMismatch::Warn && told.due(&key);

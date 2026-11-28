@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::clients::answer::{json_output, spoken};
-use crate::clients::payload::{read_object, text_or_absent};
+use crate::clients::payload::{command_or_absent, read_object, text_or_absent, tool_of};
 use crate::clients::{ClientKind, Decision, Event, EventKind, HookOutput};
 use crate::error::Result;
 
@@ -32,9 +32,10 @@ const EVENTS: [(&str, EventKind); 5] = [
 /// about the payload itself, which holds the user's prompt.
 const UNREADABLE: &str = "the hook payload of copilot is not a JSON object";
 
-/// What is read of a hook payload: the session and its directory. The prompt,
-/// the first prompt of a session and the arguments of a tool call are not
-/// declared, so they are skipped without ever becoming a value.
+/// What is read of a hook payload: the session and its directory, and of a
+/// tool call the tool's name and the `command` among its arguments. The
+/// prompt and the first prompt of a session are not declared, so they are
+/// skipped without ever becoming a value.
 #[derive(Deserialize)]
 struct Payload {
     /// The client's id for the session.
@@ -43,6 +44,41 @@ struct Payload {
     /// The directory the session works in.
     #[serde(default, deserialize_with = "text_or_absent")]
     cwd: Option<String>,
+    /// The tool a `preToolUse` event is about.
+    #[serde(default, rename = "toolName", deserialize_with = "text_or_absent")]
+    tool_name: Option<String>,
+    /// The command line of that tool, when its arguments have one as text.
+    #[serde(default, rename = "toolArgs", deserialize_with = "command_in_args")]
+    command: Option<String>,
+}
+
+/// Read `toolArgs`. The client documents them as a string that holds a JSON
+/// object, and that is read as a tool input; an object is read the same way,
+/// in case a version sends one. Anything else, and text that is no JSON
+/// object, gives none.
+fn command_in_args<'de, D>(deserializer: D) -> std::result::Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    /// The arguments as a payload carries them.
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Args {
+        /// Text: the JSON of the arguments.
+        Text(String),
+        /// An object, or anything else.
+        Input(#[serde(deserialize_with = "command_or_absent")] Option<String>),
+    }
+    Ok(match Args::deserialize(deserializer)? {
+        Args::Text(text) => {
+            let mut inner = serde_json::Deserializer::from_str(&text);
+            let command = command_or_absent(&mut inner).ok().flatten();
+            // Text that goes on after the object is not what the client
+            // would run.
+            command.filter(|_| inner.end().is_ok())
+        }
+        Args::Input(command) => command,
+    })
 }
 
 /// Turn a hook payload into an event. The payload does not name its event,
@@ -54,6 +90,7 @@ pub(super) fn parse_event(event_arg: Option<&str>, payload: &str) -> Result<Even
         kind: event_kind(event_arg),
         session_id: payload.session_id,
         cwd: payload.cwd.map(PathBuf::from),
+        tool: tool_of(payload.tool_name, payload.command),
     })
 }
 

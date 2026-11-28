@@ -35,6 +35,9 @@ pub enum Source {
         /// The rule that matched.
         pattern: String,
     },
+    /// The project file of the tree names it, and nothing above it in this
+    /// list answered. The file is shown as the command line spells it.
+    Project(String),
     /// No rule matched, nothing is pinned, and the configuration names a
     /// default.
     Default,
@@ -58,6 +61,7 @@ impl Resolved {
             Source::DirPin(dir) => format!("pinned to {dir}"),
             Source::Remote { pattern, remote } => format!("remote {remote} matches {pattern}"),
             Source::Path { pattern } => format!("directory matches {pattern}"),
+            Source::Project(file) => format!("named by {file}"),
             Source::Default => "the default profile".to_string(),
         }
     }
@@ -216,7 +220,8 @@ fn join_pattern(dir: &str, rest: &str) -> String {
 /// Tried in this order, first answer wins:
 /// 1. the rules, as [`by_rule`] reads them;
 /// 2. the session's own pin;
-/// 3. the directory pin on `cwd` or its nearest pinned ancestor;
+/// 3. the directory pin on `cwd` or its nearest pinned ancestor, the project
+///    file of the tree counting as a pin on its own directory;
 /// 4. `settings.default_profile`.
 ///
 /// A pin that names a profile the configuration no longer has is skipped.
@@ -271,16 +276,31 @@ fn session_pin(config: &Config, session: Option<&Session>) -> Option<Resolved> {
 }
 
 /// The pin on `cwd` or on the nearest directory above it. A pin whose profile
-/// is gone counts as no pin, so a pin farther up can still answer.
+/// is gone counts as no pin, so a pin farther up can still answer. The project
+/// file of the tree counts as a pin on its own directory: the nearest answer
+/// wins, and where a pin and the file are on one directory, the pin does.
 fn dir_pin(config: &Config, pins: &Pins, cwd: &str, windows: bool) -> Option<Resolved> {
     ancestors(cwd).find_map(|dir| {
-        pins.dirs
+        let pinned = pins
+            .dirs
             .iter()
             .find(|(pinned, profile)| same_dir(pinned, dir, windows) && config.has_profile(profile))
             .map(|(pinned, profile)| Resolved {
                 profile: profile.clone(),
                 source: Source::DirPin(pinned.clone()),
-            })
+            });
+        pinned.or_else(|| project_pin(config, dir, windows))
+    })
+}
+
+/// The profile the project file names, when it lies in `dir`.
+fn project_pin(config: &Config, dir: &str, windows: bool) -> Option<Resolved> {
+    let scope = config.project.as_ref()?;
+    let name = scope.profile.as_ref()?;
+    let here = same_dir(&scope.dir, dir, windows);
+    (here && config.has_profile(name)).then(|| Resolved {
+        profile: name.clone(),
+        source: Source::Project(scope.file.clone()),
     })
 }
 

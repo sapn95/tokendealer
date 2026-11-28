@@ -171,9 +171,11 @@ impl Client for Claude {
         owns_session(pot, self.dir_env(), DEFAULT_HOME, env, home, cfg!(windows))
     }
 
-    /// Reads `session_id`, `cwd` and `hook_event_name` and nothing else; the
-    /// prompt is never touched. Each counts only when it is text that is not
-    /// empty.
+    /// Reads `session_id`, `cwd` and `hook_event_name`, and of a tool call
+    /// `tool_name` and the `command` of `tool_input`; the prompt is never
+    /// touched, and a tool input that is no object has no command. Each
+    /// counts only when it is text that is not empty. The command is held in
+    /// memory for the decision and never stored or printed.
     ///
     /// The event is named by `hook_event_name` in the payload; `event_arg` is
     /// only used when the payload has none. `SessionStart`,
@@ -247,7 +249,9 @@ impl Client for Claude {
     /// In each, `hooks.SessionStart` and `hooks.UserPromptSubmit` get one
     /// entry `{"hooks":[{"type":"command","command":"<exe> hook claude-code","timeout":5}]}`,
     /// replacing an earlier one of ours and leaving every other entry and key
-    /// alone. There is no tool hook: this client can refuse the prompt.
+    /// alone. There is no tool hook, except under `on_mismatch = "handover"`,
+    /// which refuses tool calls and so adds `hooks.PreToolUse`: this client
+    /// can refuse a prompt itself, so `block` needs none.
     /// `statusLine` becomes `{"type":"command","command":"<exe> statusline"}`
     /// and keeps its other keys; a status line command that was there before
     /// and is not ours is carried along as `--chain-b64 <command in

@@ -157,6 +157,7 @@ mod command;
 mod describe;
 mod handover;
 mod models;
+mod project;
 mod refresh;
 mod require;
 mod run;

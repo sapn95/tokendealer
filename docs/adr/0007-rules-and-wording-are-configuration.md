@@ -20,7 +20,10 @@ Everything a person may want to change lives in one file,
 `~/.config/tokendealer/config.toml`, and none of it in code: the profiles with
 their `remotes` and `paths`, the pots with what selects them and what a
 handed-over task gets, the switches under `[settings]`, the wrapper around a
-task (`settings.template`) and the ten sentences under `[settings.texts]`.
+task (`settings.template`) and the eleven sentences under `[settings.texts]`.
+A project file may adjust a few switches for one directory tree and nothing
+else; [ADR 0008](0008-project-files-may-tighten-and-never-widen.md) says why
+it may not carry rules or wording.
 
 The file is read strictly. An unknown key is an error, because a misspelt rule
 that is silently ignored is a rule that does not protect anything. A text may

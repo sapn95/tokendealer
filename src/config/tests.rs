@@ -72,6 +72,7 @@ fn the_valid_fixture_parses() {
 mod accessors;
 mod defaults;
 mod example;
+mod handover;
 mod load;
 mod placeholders;
 mod pot_arguments;

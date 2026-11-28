@@ -252,6 +252,7 @@ fn work_by_remote() -> Resolved {
 
 mod brief;
 mod context_events;
+mod fixtures_link;
 mod handover;
 mod handover_mode;
 mod hook;

@@ -80,3 +80,45 @@ fn a_rule_beats_the_profile_of_a_project_file_for_a_task_as_well() {
     let decision = chosen(&machine, &request(&repo)).unwrap();
     assert_eq!(decision, goes_to("kiro-work", "work"));
 }
+
+#[test]
+fn a_broken_project_file_in_the_directory_of_the_calling_session_stops_the_task() {
+    let mut machine = Machine::new("max_mode = \"write\"", POTS);
+    let repo = machine.dir("work/repo");
+    let elsewhere = machine.dir("elsewhere");
+    called_from_session(&mut machine, |record| record.cwd = recorded(&repo));
+    // The file widens max_mode, so it is not valid. The task's own directory
+    // has none, and the rules would give the session the profile work.
+    project_file(&repo, "[settings]\nmax_mode = \"full\"\n");
+    let error = chosen(&machine, &request(&elsewhere)).unwrap_err();
+    assert_eq!(error.exit_code(), 4, "{error}");
+    assert!(error.to_string().contains(FILE_NAME), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_that_cannot_be_searched_stops_the_task_and_not_a_hook() {
+    use std::os::unix::fs::PermissionsExt;
+    let machine = Machine::new("max_mode = \"write\"", POTS);
+    let repo = machine.dir("work/repo");
+    project_file(&repo, "[settings]\nmax_mode = \"read\"\n");
+    let shut = machine.dir("work/repo/shut");
+    let inner = machine.dir("work/repo/shut/inner");
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o600)).unwrap();
+    let blind = fs::metadata(inner.join(FILE_NAME))
+        .is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound);
+    let result = chosen(&machine, &asking(&inner, RunMode::Write));
+    let effective = machine.with(|world| {
+        crate::dealer::effective_in(world, &crate::dealer::resolved_dir(&inner)).found
+    });
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o700)).unwrap();
+    if !blind {
+        // Root searches every directory.
+        return;
+    }
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 4, "{error}");
+    assert!(error.to_string().contains("cannot be searched"), "{error}");
+    // The hook only ignores it.
+    assert!(matches!(effective, crate::project::Found::Ignored { .. }));
+}

@@ -6,12 +6,19 @@ use super::hook::{Notes, Scene};
 use super::outside::{allowed_pots, is_outside, outside_text};
 use super::session::SessionPot;
 use super::text::{block, said};
+use crate::cli;
 use crate::clients::{Decision, EventKind, Tool};
 use crate::commandline;
 use crate::profile::Resolved;
 
 /// The name this program is called by when `PATH` finds it.
-const PROGRAM: &str = "tokendealer";
+pub(super) const PROGRAM: &str = "tokendealer";
+
+/// What a text adds when this process is not the program `PATH` finds as
+/// `tokendealer`, and no other plain word names it: the command the text
+/// shows would not start, or would start another build.
+const NOT_ON_PATH: &str = " Note: tokendealer is not on PATH as a plain word here, so this command \
+    cannot start yet; put tokendealer on PATH, or link it there, first.";
 
 /// Step 5 of [`handle`](super::handle) for `on_mismatch = "handover"`.
 ///
@@ -58,14 +65,26 @@ fn block_text(world: &World, profile: &Resolved) -> String {
         ("profile", profile.profile.as_str()),
         ("because", because.as_str()),
         ("allowed", allowed.as_str()),
-        ("program", command_word(world)),
+        ("program", command_word(world).unwrap_or(PROGRAM)),
     ];
-    said(&world.config.settings.texts.handover_block, &values)
+    let text = said(&world.config.settings.texts.handover_block, &values);
+    with_path_note(world, text)
+}
+
+/// `text`, with [`NOT_ON_PATH`] added when [`command_word`] has no word to
+/// name this program by.
+pub(super) fn with_path_note(world: &World, text: String) -> String {
+    if command_word(world).is_some() {
+        text
+    } else {
+        text + NOT_ON_PATH
+    }
 }
 
 /// Whether a session outside its profile may make this tool call: the tool
 /// is one of `settings.handover_tools`, or the call is a shell command that
-/// does nothing but run this program. A call that names no tool and carries
+/// does nothing but run one of the commands of this program that
+/// [`cli::HANDOVER_COMMANDS`] lists. A call that names no tool and carries
 /// no command is not allowed.
 fn allows(world: &World, tool: Option<&Tool>) -> bool {
     let Some(tool) = tool else {
@@ -76,35 +95,38 @@ fn allows(world: &World, tool: Option<&Tool>) -> bool {
         || tool
             .command
             .as_deref()
-            .is_some_and(|command| runs_this_program(world, command))
+            .is_some_and(|command| runs_allowed_command(world, command))
 }
 
 /// Whether `command` is one program call, with nothing of the shell in it,
-/// and that program is this one: `tokendealer` as `PATH` finds it, the word
+/// that program is this one, and the words after it are a command a session
+/// outside its profile may run ([`cli::handover_may_run`]): `tokendealer` as `PATH` finds it, the word
 /// the hooks name this program by, or the path this process runs from. The
 /// words are read by [`commandline::plain_words`], a grammar that both POSIX
 /// shells and PowerShell read the same way. It refuses whatever could start a
 /// second command, and a program word that is quoted or holds a character
 /// outside its small set, so only a path of plain characters can match.
-pub(super) fn runs_this_program(world: &World, command: &str) -> bool {
+pub(super) fn runs_allowed_command(world: &World, command: &str) -> bool {
     let Ok(words) = commandline::plain_words(command) else {
         return false;
     };
     let Some(first) = words.first() else {
         return false;
     };
-    program_names(world).iter().any(|name| name == first)
+    program_names(world).iter().any(|name| name == first) && cli::handover_may_run(&words)
 }
 
 /// How a text names this program in a command the assistant is to run: the
 /// word the hooks use when that is one plain word that the grammar of
-/// [`commandline`] lets stand first, else the bare name that `PATH` finds. A
-/// quoted path, or a Windows path with backslashes, would be refused when the
-/// assistant copies it, so a text never shows one.
-pub(super) fn command_word<'a>(world: &World<'a>) -> &'a str {
+/// [`commandline`] lets stand first. A quoted path, or a Windows path with
+/// backslashes, would be refused when the assistant copies it, so a text
+/// never shows one. `None` when there is no such word: then `tokendealer`
+/// is not this program as `PATH` finds it, and a text says so
+/// ([`with_path_note`]) instead of showing a command that cannot start.
+pub(super) fn command_word<'a>(world: &World<'a>) -> Option<&'a str> {
     match commandline::plain_words(world.program).as_deref() {
-        Ok([_]) => world.program,
-        _ => PROGRAM,
+        Ok([_]) => Some(world.program),
+        _ => None,
     }
 }
 
@@ -115,8 +137,8 @@ fn program_names(world: &World) -> Vec<String> {
         names.push(format!("{PROGRAM}.exe"));
     }
     // The word the hooks use counts when it is one plain word.
-    if command_word(world) != PROGRAM {
-        names.push(world.program.to_string());
+    if let Some(word) = command_word(world).filter(|word| *word != PROGRAM) {
+        names.push(word.to_string());
     }
     if let Ok(exe) = std::env::current_exe() {
         names.push(exe.to_string_lossy().into_owned());

@@ -62,7 +62,8 @@ hand the work over. `handover` sits between the two:
 - A call is allowed when its tool is in `settings.handover_tools`, or when it
   is a shell call whose command line does nothing but run this program: its
   first word is `tokendealer`, the word the hooks name the program by, or the
-  path this program runs from, and the line passes the grammar below.
+  path this program runs from, the line passes the grammar below, and the
+  command is on the list of commands further down.
 
 Whether a call is a shell call depends on its input having a `command` that
 is text, not on the tool's name, so it works the same for Claude Code, Kiro
@@ -88,6 +89,41 @@ not be quoted: in PowerShell a quoted first word is a string, not a command.
 It is `tokendealer`, the word the hooks name the program by, or the path this
 program runs from, when that path holds plain characters only.
 
+## Which commands a session may run
+
+Running this program is not enough of a limit. `statusline --chain-b64` runs
+a shell command, and `install`, `config init` and `profile set` write files. So
+after the grammar, the words are read with the real command line definition
+(the same parser `tokendealer` itself uses), and the subcommand it finds has
+to be on this list:
+
+| Command | Why it is allowed |
+| --- | --- |
+| `run` | It is the hand-over. It takes the options clap defines for it and the task after `--`. `settings.max_mode` still limits the task. |
+| `status` | Shows where the tasks of the profile can go. |
+| `next` | Shows the pot to turn to. |
+| `models` | Lists the models `run --model` accepts. |
+| `doctor` | Shows what is wrong with the setup. |
+| `--version`, `--help`, `-h`, `help` | They print text and change nothing. |
+
+Everything else is refused, and so is a command line the parser does not
+accept, such as an unknown option or an option that conflicts with another.
+In particular:
+
+- `statusline` and `hook` run what a client or a caller gives them.
+- `install`, `setup` and `config` in every form write files.
+- `refresh` writes readings.
+- `profile` in every form is refused: a session must not pin itself out of the
+  refusal. A rule beats a pin, but a tree that is held by a pin alone could
+  otherwise be left.
+
+The program has no global option, so none can redirect the configuration or
+the state. The list is the constant `HANDOVER_COMMANDS` in `src/cli/allow.rs`.
+
+No other part of the program allows commands of itself. A session without a
+profile under `unknown_profile = "block"` has every tool call refused, so the
+user records the answer with `profile set` in their own terminal.
+
 ## How a session writes a hand-over command
 
 Write the task in single quotes and leave out apostrophes. Put no backslash,
@@ -110,7 +146,11 @@ for "doesn't".
 
 On Windows the program has to be on `PATH` as `tokendealer`. The path of the
 executable holds backslashes, which the grammar refuses, so a command that
-names the program by its path is not allowed there.
+names the program by its path is not allowed there. Whenever no plain word
+names this program, which also happens when another build of `tokendealer`
+stands first on `PATH`, the refusal text and the last line of the brief end
+with a note that `tokendealer` has to be put on `PATH`, or linked there. They
+do not present a command that cannot start.
 
 The default `texts.handover_block` and `texts.handover` show their example in
 this form. A text you write yourself should too.
@@ -141,7 +181,10 @@ The mode says how much the task may do, and the default is `read`:
 [project file](configuration.md#a-project-file) can lower `max_mode` for its
 tree and never raise it. `run` reads the file of the task's directory, and a
 file that may be read and is not valid stops the task, and so does one of
-yours that cannot be opened, for example with mode 0200.
+yours that cannot be opened, for example with mode 0200. The same holds for
+the directory the calling session works in, when that is another one, and for
+a directory on the way up that cannot be searched, because then it is not
+known whether a file is there.
 
 A Kiro task runs on the client's v2 engine. On `kiro-cli` 3.6.2 the v3 engine,
 started without a terminal, built its list of tools before the MCP servers

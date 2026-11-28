@@ -132,6 +132,10 @@ fn caller_profile(
     let record = certain(world.store.session(client, id))?;
     let seen_in = record.and_then(|record| record.cwd).map(PathBuf::from);
     let dir = seen_in.as_deref().unwrap_or(&request.cwd);
+    // The directory of the session gets the strict look of `run` too: a project
+    // file there that is broken or cannot be read stops the task, as it does
+    // in the directory of the task itself.
+    dealer::project_for_run(world, dir)?;
     let Some(profile) = certain(dealer::session_profile(world, Some((client, id)), dir))? else {
         return refuse(format!(
             "this {client} session has no profile, so it gets no task; set one with: \

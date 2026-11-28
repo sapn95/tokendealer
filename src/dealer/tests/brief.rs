@@ -129,3 +129,31 @@ fn a_line_break_in_a_window_name_does_not_add_a_line_to_the_brief() {
     let lines = brief_lines(&machine(), Some("kiro-work"), known);
     assert_eq!(lines.len(), 3);
 }
+
+#[test]
+fn the_handover_line_says_so_when_the_program_is_not_on_path_as_a_plain_word() {
+    let machine = machine_with_clients("");
+    let line = |program: &'static str| {
+        machine.with(|world| {
+            let mut world = world.with_config(world.config);
+            world.program = program;
+            let pots = world.config.pots_for("work");
+            let readings = BTreeMap::new();
+            let ranked = rank::rank(&pots, &readings, world.now);
+            let own = world.config.pot("claude-work");
+            brief(&world, &work_by_remote(), own, &ranked, &readings)
+        })
+    };
+    let note = "put tokendealer on PATH, or link it there, first.";
+    assert!(!line("tokendealer").contains(note));
+    let unplain = line("'/opt/example tools/tokendealer'");
+    assert!(unplain.lines().count() <= 4, "{unplain}");
+    assert!(unplain.ends_with(note), "{unplain}");
+    // The word of the hooks is named when it is plain.
+    let by_path = line("/opt/example/tokendealer");
+    assert!(
+        by_path.contains("`/opt/example/tokendealer run --"),
+        "{by_path}"
+    );
+    assert!(!by_path.contains(note), "{by_path}");
+}

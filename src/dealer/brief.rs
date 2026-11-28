@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::World;
+use super::{World, handover};
 use crate::config::{self, Pot};
 use crate::exec;
 use crate::process;
@@ -102,7 +102,11 @@ fn handover_line(
     }
     let values = [
         ("next", next.id.as_str()),
-        ("program", super::handover::command_word(world)),
+        (
+            "program",
+            handover::command_word(world).unwrap_or(handover::PROGRAM),
+        ),
     ];
-    Some(config::fill(&world.config.settings.texts.handover, &values))
+    let text = config::fill(&world.config.settings.texts.handover, &values);
+    Some(handover::with_path_note(world, text))
 }

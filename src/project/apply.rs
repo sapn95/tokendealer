@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use super::file::{self, ProjectSettings};
 use super::find::{self, Untrusted};
 use crate::clients::RunMode;
-use crate::config::{Config, ProjectScope, in_file};
+use crate::config::{Config, OnMismatch, ProjectScope, UnknownProfile, in_file};
 use crate::error::{Error, Result};
 use crate::paths;
 
@@ -129,15 +129,34 @@ fn check_profile(config: &Config, file: &Path, name: &str) -> Result<()> {
 }
 
 /// Put the settings a project file writes into `config`, and say what was
-/// set. `max_mode` may only go down.
+/// set. A project file sits in a tree that may have been cloned from anyone,
+/// so it may only tighten a guard, never loosen one: `on_mismatch`,
+/// `unknown_profile` and `max_mode` may only go up in strictness or down in
+/// reach, and `handover_tools` may only drop tools.
 fn set_settings(config: &mut Config, wanted: &ProjectSettings, file: &Path) -> Result<Vec<String>> {
     let settings = &mut config.settings;
     let mut changes = Vec::new();
     if let Some(mode) = wanted.on_mismatch {
+        if mismatch_rank(mode) < mismatch_rank(settings.on_mismatch) {
+            return Err(loosens(
+                file,
+                "on_mismatch",
+                settings.on_mismatch.as_str(),
+                mode.as_str(),
+            ));
+        }
         settings.on_mismatch = mode;
         changes.push(format!("on_mismatch = {}", mode.as_str()));
     }
     if let Some(mode) = wanted.unknown_profile {
+        if unknown_rank(mode) < unknown_rank(settings.unknown_profile) {
+            return Err(loosens(
+                file,
+                "unknown_profile",
+                settings.unknown_profile.as_str(),
+                mode.as_str(),
+            ));
+        }
         settings.unknown_profile = mode;
         changes.push(format!("unknown_profile = {}", mode.as_str()));
     }
@@ -152,6 +171,16 @@ fn set_settings(config: &mut Config, wanted: &ProjectSettings, file: &Path) -> R
         changes.push(format!("warn_at = {:?}", settings.warn_at));
     }
     if let Some(tools) = &wanted.handover_tools {
+        if let Some(extra) = tools
+            .iter()
+            .find(|tool| !settings.handover_tools.contains(tool))
+        {
+            return Err(Error::Config(format!(
+                "{}: settings.handover_tools names {extra:?}, which the configuration does not \
+                 allow; a project file may only leave tools out",
+                file.display()
+            )));
+        }
         settings.handover_tools.clone_from(tools);
         changes.push(format!("handover_tools = {}", tools.join(", ")));
     }
@@ -163,6 +192,34 @@ fn set_settings(config: &mut Config, wanted: &ProjectSettings, file: &Path) -> R
         changes.push(format!("max_mode = {}", mode.as_str()));
     }
     Ok(changes)
+}
+
+/// How firmly each `on_mismatch` mode keeps a session to its profile.
+fn mismatch_rank(mode: OnMismatch) -> u8 {
+    match mode {
+        OnMismatch::Ignore => 0,
+        OnMismatch::Warn => 1,
+        OnMismatch::Handover => 2,
+        OnMismatch::Block => 3,
+    }
+}
+
+/// How firmly each `unknown_profile` mode asks for a profile.
+fn unknown_rank(mode: UnknownProfile) -> u8 {
+    match mode {
+        UnknownProfile::Ignore => 0,
+        UnknownProfile::Ask => 1,
+        UnknownProfile::Block => 2,
+    }
+}
+
+/// The refusal for a project setting that is weaker than the configuration's.
+fn loosens(file: &Path, key: &str, global: &str, asked: &str) -> Error {
+    Error::Config(format!(
+        "{}: settings.{key} is {asked}, which is weaker than the {global} of the configuration; \
+         a project file may only make it stricter",
+        file.display()
+    ))
 }
 
 /// The refusal for a `max_mode` above the configuration's own.

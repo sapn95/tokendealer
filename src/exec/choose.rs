@@ -55,9 +55,15 @@ pub(super) fn choose_with<'a>(
     }
     // The project file of the task's tree may have lowered the mode. One that
     // cannot be read stops the task: `run` fails closed.
-    let project = dealer::project_for_run(world, &request.cwd)?;
+    // It is read once: the same result gives the limit and the profile.
+    let dir = dealer::resolved_dir(&request.cwd);
+    let project = dealer::project_for_run_in(world, &dir)?;
     check_mode(&project.config, request.mode)?;
-    let profile = task_profile(world, request)?;
+    let task = Look {
+        dir: &dir,
+        config: &project.config,
+    };
+    let profile = task_profile(world, request, &task)?;
     let pot = match &request.pot {
         Some(id) => named_pot(world, id, &profile)?,
         // An age of zero makes every stored reading too old: the client's
@@ -70,8 +76,16 @@ pub(super) fn choose_with<'a>(
     Ok(Chosen { pot, profile })
 }
 
+/// A directory, resolved, and the configuration that holds there, as `run`
+/// read it once.
+struct Look<'a> {
+    dir: &'a std::path::Path,
+    config: &'a Config,
+}
+
 /// Step 2 of [`choose`]: a task may not ask for more than the configuration
-/// allows any task.
+/// allows any task, and the same holds for the configuration of the directory
+/// of the session that asks, see [`caller_profile`].
 fn check_mode(config: &Config, mode: RunMode) -> Result<()> {
     let max = config.settings.max_mode;
     if mode <= max {
@@ -90,14 +104,20 @@ pub(crate) fn mode_name(mode: RunMode) -> &'static str {
 }
 
 /// Step 3 of [`choose`]: the profile a task runs under.
-fn task_profile(world: &World, request: &RunRequest) -> Result<String> {
+fn task_profile(world: &World, request: &RunRequest, task: &Look) -> Result<String> {
     if let Some(named) = &request.profile {
         dealer::require_profile(world.config, named)?;
     }
-    let here = certain(dealer::session_profile(world, None, &request.cwd))?;
+    let here = certain(dealer::profile_under(world, task.config, None, task.dir))?;
     let caller = dealer::calling_session(world);
     let found = match &caller {
-        Some((client, id)) => Some(caller_profile(world, *client, id, request, here.as_ref())?),
+        Some((client, id)) => Some(caller_profile(
+            world,
+            (*client, id),
+            request,
+            task,
+            here.as_ref(),
+        )?),
         None => here,
     };
     match (found, &request.profile) {
@@ -122,21 +142,40 @@ fn task_profile(world: &World, request: &RunRequest) -> Result<String> {
 /// `here` is the profile of the task's directory looked at on its own, which
 /// must not be a different one: a session of one profile does not send a
 /// task into a directory of another.
+///
+/// The configuration of the session's own directory limits the task as well:
+/// its `max_mode` and the task directory's, whichever is lower, bound the
+/// mode, so a task cannot be handed to a tree with a wider limit than the
+/// session's own tree has.
 fn caller_profile(
     world: &World,
-    client: ClientKind,
-    id: &str,
+    (client, id): (ClientKind, &str),
     request: &RunRequest,
+    task: &Look,
     here: Option<&Resolved>,
 ) -> Result<Resolved> {
     let record = certain(world.store.session(client, id))?;
     let seen_in = record.and_then(|record| record.cwd).map(PathBuf::from);
-    let dir = seen_in.as_deref().unwrap_or(&request.cwd);
+    let dir = dealer::resolved_dir(seen_in.as_deref().unwrap_or(&request.cwd));
     // The directory of the session gets the strict look of `run` too: a project
     // file there that is broken or cannot be read stops the task, as it does
-    // in the directory of the task itself.
-    dealer::project_for_run(world, dir)?;
-    let Some(profile) = certain(dealer::session_profile(world, Some((client, id)), dir))? else {
+    // in the directory of the task itself. Where it is the same directory, the
+    // reading of the task's directory is used.
+    let own;
+    let config: &Config = if dir == task.dir {
+        task.config
+    } else {
+        own = dealer::project_for_run_in(world, &dir)?;
+        check_mode(&own.config, request.mode)?;
+        &own.config
+    };
+    let Some(profile) = certain(dealer::profile_under(
+        world,
+        config,
+        Some((client, id)),
+        &dir,
+    ))?
+    else {
         return refuse(format!(
             "this {client} session has no profile, so it gets no task; set one with: \
              {} profile set <name> --client {client} {}",

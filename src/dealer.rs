@@ -36,7 +36,9 @@ pub use self::handover::NOT_ON_PATH;
 pub use self::hook::handle;
 pub use self::pins::{pin_dir, pin_session, require_profile, unpin_dir, unpin_session};
 pub use self::readings::readings;
-pub use self::resolve::{effective_in, path_rules, project_for_run, session_profile};
+pub use self::resolve::{
+    effective_in, path_rules, profile_under, project_for_run, project_for_run_in, session_profile,
+};
 pub use self::session::{SessionPot, calling_session, session_pot};
 
 pub(crate) use self::notices::with_own;

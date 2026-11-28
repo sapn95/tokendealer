@@ -244,3 +244,23 @@ fn run_takes_the_lower_max_mode_of_the_project_file() {
     });
     assert_eq!(mode, crate::clients::RunMode::Read);
 }
+
+#[test]
+fn the_profile_of_a_directory_comes_from_the_configuration_handed_in() {
+    // `run` reads the project file once and takes the limit and the profile
+    // from that one result: the profile is not looked up again from disk.
+    let machine = machine_with("");
+    let repo = machine.dir("elsewhere/repo");
+    let file = project_file(&machine.dir("elsewhere"), "profile = \"work\"\n");
+    let dir = resolved_dir(&repo);
+    let (read, bare) = machine.with(|world| {
+        let effective = project_for_run_in(world, &dir).unwrap();
+        // The file is gone by the time the profile is asked for.
+        fs::remove_file(&file).unwrap();
+        let read = profile_under(world, &effective.config, None, &dir).unwrap();
+        let bare = profile_under(world, world.config, None, &dir).unwrap();
+        (read, bare)
+    });
+    assert_eq!(read.map(|found| found.profile), Some("work".to_string()));
+    assert_eq!(bare, None);
+}

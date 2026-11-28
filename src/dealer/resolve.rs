@@ -59,6 +59,22 @@ pub fn session_profile(
     Ok(profile)
 }
 
+/// The profile of a session working in the resolved directory `dir`, under
+/// `config`, the configuration that already holds there, usually from
+/// [`project_for_run_in`]. Nothing is read of the project file again, so the
+/// profile and the limits that were taken from `config` cannot come from two
+/// readings of the file. Like [`session_profile`], it has no fallback: a pins
+/// file or a session record that cannot be read is an error.
+pub fn profile_under(
+    world: &World,
+    config: &Config,
+    session: Option<(ClientKind, &str)>,
+    dir: &Path,
+) -> Result<Option<Resolved>> {
+    let (profile, _) = profile_in(&world.with_config(config), session, dir)?;
+    Ok(profile)
+}
+
 /// The configuration for a session working in the resolved directory `dir`:
 /// the one of the world, adjusted by the project file of the tree where there
 /// is one that applies; see [`crate::project::effective`]. Every place that
@@ -75,7 +91,13 @@ pub fn effective_in<'a>(world: &World<'a>, dir: &Path) -> Effective<'a> {
 /// it were not there: a file that cannot be trusted does not get to lower
 /// anything.
 pub fn project_for_run<'a>(world: &World<'a>, cwd: &Path) -> Result<Effective<'a>> {
-    let effective = effective_in(world, &resolved_dir(cwd));
+    project_for_run_in(world, &resolved_dir(cwd))
+}
+
+/// [`project_for_run`] for a directory that is resolved already, so that a
+/// caller that needs the same answer twice reads the file once.
+pub fn project_for_run_in<'a>(world: &World<'a>, dir: &Path) -> Result<Effective<'a>> {
+    let effective = effective_in(world, dir);
     match effective.found.stops_run() {
         Some(message) => Err(Error::Config(message)),
         None => Ok(effective),

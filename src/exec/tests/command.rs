@@ -457,6 +457,41 @@ fn changed_access_texts_are_used() {
     assert_eq!(lines, ["Access: look", "Access: edit", "Access: anything"]);
 }
 
+/// A layer of variables for [`merge_env`].
+fn layer(entries: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+    let owned = |(name, value): &(&str, &str)| (name.to_string(), value.to_string());
+    entries.iter().map(owned).collect()
+}
+
+#[test]
+fn on_windows_a_later_layer_replaces_a_name_that_differs_in_case_only() {
+    let mut env = layer(&[("example_mode", "when_env"), ("EXAMPLE_KEEP", "1")]);
+    merge_env(&mut env, layer(&[("EXAMPLE_MODE", "pot")]), true);
+    assert_eq!(
+        env,
+        layer(&[("EXAMPLE_KEEP", "1"), ("EXAMPLE_MODE", "pot")])
+    );
+}
+
+#[test]
+fn off_windows_names_that_differ_in_case_are_two_variables() {
+    let mut env = layer(&[("example_mode", "when_env")]);
+    merge_env(&mut env, layer(&[("EXAMPLE_MODE", "pot")]), false);
+    let both = layer(&[("example_mode", "when_env"), ("EXAMPLE_MODE", "pot")]);
+    assert_eq!(env, both);
+}
+
+#[test]
+fn the_entries_a_task_keeps_are_the_ones_the_plan_keeps() {
+    let machine = env_machine();
+    let repo = machine.dir("work/repo");
+    for id in ["kiro-work", "claude-work"] {
+        let plan = planned(&machine, id, &request(&repo));
+        let kept = machine.with(|world| passed(world, world.config.pot(id).unwrap()));
+        assert_eq!(kept, plan.env_keep, "{id}");
+    }
+}
+
 #[test]
 fn a_changed_template_is_used() {
     let machine = Machine::new("template = \"{access} | {task}\"", POTS);

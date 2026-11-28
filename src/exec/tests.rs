@@ -5,7 +5,7 @@ use super::choose::choose_with;
 #[cfg(unix)]
 use super::model::models_of;
 use super::model::{ModelList, models_key};
-use super::plan::plan_with;
+use super::plan::{merge_env, passed, plan_with};
 use super::require::{MAX_REQUIRE_BYTES, file_contains, require_fault};
 use super::usage::usage_plan;
 use super::*;

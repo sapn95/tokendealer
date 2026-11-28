@@ -28,6 +28,7 @@ pub use self::describe::describe;
 pub use self::handover::handover_pot;
 pub(crate) use self::handover::no_pots;
 pub use self::model::{check_model, models};
+pub(crate) use self::plan::passed;
 pub use self::plan::plan;
 pub(crate) use self::require::check_require;
 pub use self::usage::refresh;

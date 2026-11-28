@@ -1,0 +1,48 @@
+# What a dependency has to satisfy before it is allowed into the binary.
+# `cargo deny check` reads this; CI runs it on every pull request.
+
+[graph]
+# The six targets the releases are built for. Crates that only other targets
+# pull in are not part of what ships.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+
+[advisories]
+# A crate that is unmaintained is reported like one with a known hole: both are
+# a reason to look, and neither is one to wait on.
+unmaintained = "all"
+
+[licenses]
+# An allow list rather than a list of refused licenses: a licence nobody has
+# looked at fails the check instead of slipping through.
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "Unicode-3.0", "Zlib"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# The tool talks to no network. A crate that exists to open connections has no
+# business in the tree, however it got there.
+deny = [
+    { name = "curl" },
+    { name = "hyper" },
+    { name = "mio" },
+    { name = "native-tls" },
+    { name = "openssl" },
+    { name = "reqwest" },
+    { name = "rustls" },
+    { name = "socket2" },
+    { name = "tokio" },
+    { name = "ureq" },
+]
+
+[sources]
+# Everything comes from crates.io; a git or path dependency would bypass the
+# registry's checksums.
+unknown-registry = "deny"
+unknown-git = "deny"

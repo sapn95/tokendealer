@@ -16,7 +16,7 @@ use crate::error::Result;
 use crate::install;
 
 /// The file in the client's directory that holds hooks and the status line.
-const SETTINGS_FILE: &str = "settings.json";
+pub(super) const SETTINGS_FILE: &str = "settings.json";
 
 /// What a plan of this adapter says its file is for.
 const WHAT: &str = "Claude Code hooks and status line";

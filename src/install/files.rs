@@ -56,3 +56,28 @@ pub(super) fn sibling(path: &Path, suffix: &str) -> Result<PathBuf> {
     name.push(suffix);
     Ok(path.with_file_name(name))
 }
+
+/// Create `dir` and the directories above it that are missing. On Unix the
+/// new ones are for their owner only, as the state directory is; directories
+/// that exist are left alone.
+pub fn create_private_dirs(dir: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
+}
+
+/// Create the file `path` with `text` in it, on Unix readable and writable
+/// by its owner only: a configuration may name accounts and directories that
+/// are nobody else's business. A file, a link or anything else of that name
+/// makes this fail with `AlreadyExists`, and nothing is written.
+pub fn write_new_private(path: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
+    file.write_all(text.as_bytes())
+}

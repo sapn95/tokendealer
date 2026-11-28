@@ -55,7 +55,7 @@ use crate::clients::{
     Client, ClientKind, Decision, Event, EventKind, ExecPlan, FilePlan, HookOutput, Model, RunMode,
     SourceCtx,
 };
-use crate::config::{Config, Pot};
+use crate::config::{Config, Pot, Unit};
 use crate::error::Result;
 use crate::paths::Env;
 use crate::quota::Reading;
@@ -78,6 +78,11 @@ impl Client for Kiro {
     /// `kiro-cli`.
     fn program(&self) -> &'static str {
         PROGRAM
+    }
+
+    /// Credits, which is all Kiro counts.
+    fn limit_units(&self) -> &'static [Unit] {
+        &[Unit::Credits]
     }
 
     /// `KIRO_API_KEY`.

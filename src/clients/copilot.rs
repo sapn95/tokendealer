@@ -63,6 +63,7 @@
 //! so a pot proves its account with a `require` entry on the `config.json` of
 //! its directory that contains the login.
 
+mod accounts;
 mod hooks;
 mod install_plan;
 mod lines;
@@ -76,9 +77,9 @@ use std::path::{Path, PathBuf};
 use crate::clients::pots::owns_session;
 use crate::clients::{
     Client, ClientKind, Decision, Event, EventKind, ExecPlan, FilePlan, HookOutput, Model, RunMode,
-    SourceCtx,
+    Siblings, SourceCtx,
 };
-use crate::config::{Config, Pot};
+use crate::config::{Config, Pot, Unit};
 use crate::error::Result;
 use crate::paths::Env;
 use crate::quota::Reading;
@@ -181,6 +182,32 @@ impl Client for Copilot {
     /// `COPILOT_HOME`.
     fn dir_env(&self) -> Option<&'static str> {
         Some(HOME_ENV)
+    }
+
+    /// `~/.copilot-<suffix>`, where there is a `config.json` or a
+    /// `session-state`: the two things this adapter reads of a directory.
+    fn home_siblings(&self) -> Option<Siblings> {
+        Some(Siblings {
+            prefix: ".copilot-",
+            markers: &[accounts::CONFIG_FILE, reading::SESSION_STATE],
+        })
+    }
+
+    /// The logins that `config.json` of the directory lists under
+    /// `loggedInUsers`; the file a pot's `require` entry reads.
+    fn accounts(&self, dir: &Path) -> Vec<String> {
+        accounts::logins(dir)
+    }
+
+    /// `config.json` of the directory.
+    fn account_file(&self, dir: &Path) -> Option<PathBuf> {
+        Some(dir.join(accounts::CONFIG_FILE))
+    }
+
+    /// Premium requests, which most plans count, and credits, which
+    /// usage-billed plans count.
+    fn limit_units(&self) -> &'static [Unit] {
+        &[Unit::Requests, Unit::Credits]
     }
 
     /// True when `COPILOT_HOME`, or `.copilot` below the home directory

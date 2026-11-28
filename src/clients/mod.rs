@@ -13,18 +13,21 @@
 //! does: reading hook payloads and answering them, reading usage, planning
 //! `install`, and planning `run`. What the adapters have in common lives
 //! beside them: `pots` (a pot's directories), `payload` and `answer` (hook input
-//! and output), `logs` (the byte budget of a log scan) and `hook_files`
-//! (hook files that are ours alone).
+//! and output), `logs` (the byte budget of a log scan), `hook_files`
+//! (hook files that are ours alone) and `discover` (what `setup` asks of an
+//! adapter to find its client).
 
 mod answer;
 pub mod claude;
 pub mod copilot;
+mod discover;
 mod hook_files;
 pub mod kiro;
 mod logs;
 mod payload;
 mod pots;
 
+pub use discover::Siblings;
 pub use pots::{pot_args, pot_env, pot_home};
 
 use std::collections::BTreeMap;
@@ -33,7 +36,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Config, Pot};
+use crate::config::{Config, Pot, Unit};
 use crate::error::Result;
 use crate::paths::Env;
 use crate::quota::Reading;
@@ -274,6 +277,77 @@ pub trait Client: Sync {
     /// Most clients keep one directory for all, so the default is none.
     fn dir_env(&self) -> Option<&'static str> {
         None
+    }
+
+    /// The names the client's program may have on `PATH`, the usual one
+    /// first. `setup` looks for each and takes the first it finds. Most
+    /// clients have one name, so the default is [`Client::program`] alone.
+    fn program_names(&self) -> Vec<&'static str> {
+        vec![self.program()]
+    }
+
+    /// The arguments with which the program prints its version. `setup`
+    /// starts the program with them, for a moment, and reads the first line.
+    fn version_args(&self) -> &'static [&'static str] {
+        &["--version"]
+    }
+
+    /// The directory the client uses when nothing names another one, below
+    /// `home`. It need not exist.
+    fn default_home(&self, home: &Path) -> PathBuf {
+        discover::default_home(self, home)
+    }
+
+    /// How the client names other directories of its own next to the default
+    /// one, for [`Client::discover_homes`]. Only a directory that holds one
+    /// of the markers counts, so that it is a place the adapter can read.
+    /// Most clients have none, so the default is `None`.
+    fn home_siblings(&self) -> Option<Siblings> {
+        None
+    }
+
+    /// The directories of this client that exist on this machine, for
+    /// `setup`: the default one, the one [`Client::dir_env`] names in `env`,
+    /// and what [`Client::home_siblings`] recognises. Only directories the
+    /// adapter can read belong here. An adapter overrides this only when its
+    /// client keeps its directories in a way those three cannot say.
+    fn discover_homes(&self, home: &Path, env: Env) -> Vec<PathBuf> {
+        discover::homes(self, home, env)
+    }
+
+    /// The accounts the files in `dir` already say the client is signed in
+    /// to, for people to recognise: a login name, never a secret. Offline,
+    /// and only from files the adapter reads anyway. Most clients keep no
+    /// such file that is documented, so the default is none.
+    fn accounts(&self, _dir: &Path) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The file in `dir` that [`Client::accounts`] reads, which a pot's
+    /// `require` entry can name to prove which account the pot is. Most
+    /// clients have none, so the default is none.
+    fn account_file(&self, _dir: &Path) -> Option<PathBuf> {
+        None
+    }
+
+    /// The units a pot of this client may state its `limit` in, for `setup`
+    /// to ask about a limit; the first is the usual one. A client that
+    /// reports its own limits, or whose limit nobody has stated how to
+    /// count, has none, so the default is none and `setup` asks nothing.
+    fn limit_units(&self) -> &'static [Unit] {
+        &[]
+    }
+
+    /// The files in `dir` in which `install` writes entries of ours. Most
+    /// clients take a file of ours alone in `hooks/`, which is the default.
+    fn hook_files(&self, dir: &Path) -> Vec<PathBuf> {
+        vec![dir.join("hooks").join("tokendealer.json")]
+    }
+
+    /// Whether the hooks of tokendealer are installed in `dir`: one of
+    /// [`Client::hook_files`] holds a command of ours.
+    fn hooks_installed(&self, dir: &Path) -> bool {
+        discover::hooks_installed(self, dir)
     }
 
     /// Whether a session whose hooks see `env` draws from `pot`, as far as the

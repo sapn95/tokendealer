@@ -119,9 +119,16 @@ fn claude_code_settings_after_an_equals_sign_may_not_start_at_the_home_directory
     // reach the client as a path that starts with a literal `~`.
     let error = args_refusal("claude-code", "\"--settings=~/example.json\"");
     assert!(error.contains("two entries"), "{error}");
+    // An absolute path in the joined form is fine; what counts as absolute
+    // depends on the system.
+    let absolute = if cfg!(windows) {
+        "C:\\\\srv\\\\example.json"
+    } else {
+        "/srv/example.json"
+    };
     assert!(args_accepted(
         "claude-code",
-        "\"--settings=/srv/example.json\", \"--settings\", \"~/example.json\""
+        &format!("\"--settings={absolute}\", \"--settings\", \"~/example.json\"")
     ));
 }
 

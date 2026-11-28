@@ -1,4 +1,3 @@
-
 use super::*;
 
 /// The remote every fixture means when it has just one, and its short form.

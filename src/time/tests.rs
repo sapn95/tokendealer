@@ -1,4 +1,3 @@
-
 use super::*;
 
 /// One day of the test calendar: year, month, day and its midnight.

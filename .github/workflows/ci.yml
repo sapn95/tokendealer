@@ -103,6 +103,67 @@ jobs:
         # Known holes, licences and sources of every crate in Cargo.lock,
         # against deny.toml.
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+  tooling:
+    name: spelling, formats, links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: typos,taplo,shfmt,lychee,cargo-machete,zizmor
+      - name: typos
+        run: typos
+      - name: taplo
+        # .taplo.toml names the files and the width.
+        run: taplo fmt --check
+      - name: shfmt
+        # .editorconfig holds the indentation.
+        run: shfmt -d scripts/*.sh
+      - name: links
+        # Links inside the repository only; the web is too flaky to block on.
+        run: lychee --offline --no-progress '**/*.md'
+      - name: unused dependencies
+        run: cargo machete
+      - name: zizmor
+        # A security audit of the workflows themselves: injection through
+        # expressions, credentials left on disk, unpinned actions.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --format github .github/workflows
+      - name: PowerShell
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Force -Scope CurrentUser
+          $found = Invoke-ScriptAnalyzer -Path packaging -Recurse -Severity Warning,Error
+          $found | Format-Table -AutoSize
+          if ($found) { exit 1 }
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: |
+          rustup toolchain install
+          rustup component add llvm-tools
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-llvm-cov
+      - name: cargo llvm-cov
+        # The unit tests and the tests that run the built binary both count.
+        # Below 95% of the lines the job fails, so coverage cannot erode one
+        # pull request at a time.
+        run: cargo llvm-cov --locked --summary-only --fail-under-lines 95
+
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

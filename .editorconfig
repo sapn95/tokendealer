@@ -1,0 +1,23 @@
+# Read by editors and by shfmt, which formats the shell scripts with it.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{rs,toml,sh}]
+indent_style = space
+indent_size = 4
+
+[*.sh]
+switch_case_indent = true
+
+[*.{yml,yaml,md,json,rb}]
+indent_style = space
+indent_size = 2
+
+[*.ps1]
+indent_style = space
+indent_size = 2

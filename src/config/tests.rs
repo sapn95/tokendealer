@@ -1,4 +1,3 @@
-
 use super::*;
 
 /// A small valid configuration. Each negative test replaces one piece of

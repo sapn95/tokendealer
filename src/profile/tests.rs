@@ -1,4 +1,3 @@
-
 use super::*;
 
 /// Two profiles as a user would write them, the stricter one first.

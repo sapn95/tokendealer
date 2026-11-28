@@ -1,0 +1,47 @@
+# Mutation testing: cargo-mutants changes the code one small step at a time
+# (a `<` for a `<=`, a return value for a default) and expects some test to
+# fail each time. A mutant that survives points at a test that checks less
+# than it seems to. It takes far too long for every pull request, so it runs
+# once a week and on demand, in eight shards, and blocks nothing.
+name: mutants
+
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutants
+  cancel-in-progress: true
+
+jobs:
+  mutants:
+    name: mutants (${{ matrix.shard }}/8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-mutants
+      - name: cargo mutants
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: cargo mutants --locked --shard "$SHARD/8" --baseline skip --no-shuffle
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: mutants-${{ matrix.shard }}
+          path: mutants.out
+          if-no-files-found: ignore

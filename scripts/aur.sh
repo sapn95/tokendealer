@@ -20,8 +20,8 @@ UPSTREAM='tokendealer'
 URL='https://github.com/sapn95/tokendealer'
 
 die() {
-	printf 'aur.sh: %s\n' "$*" >&2
-	exit 1
+    printf 'aur.sh: %s\n' "$*" >&2
+    exit 1
 }
 
 [ "$#" -eq 3 ] || die 'usage: aur.sh VERSION SHA256SUMS_FILE OUT_DIR'
@@ -33,7 +33,7 @@ out=$3
 # as 1.0.0-rc.1 cannot be mapped to a package version and must not reach the
 # AUR, which should only carry stable releases anyway.
 printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
-	die "VERSION '$version' is not X.Y.Z (no leading v, no pre-release suffix)"
+    die "VERSION '$version' is not X.Y.Z (no leading v, no pre-release suffix)"
 [ -f "$sums" ] || die "checksum file '$sums' not found"
 [ -d "$out" ] || die "output directory '$out' does not exist"
 
@@ -41,12 +41,12 @@ printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
 # as a substring, so x86_64 and aarch64 can never be confused. sha256sum marks
 # binary mode with a leading "*" on the name; accept it.
 checksum_for() {
-	asset=$1
-	sum=$(awk -v f="$asset" '{ n = $2; sub(/^\*/, "", n); if (n == f) { print $1; exit } }' "$sums")
-	[ -n "$sum" ] || die "no checksum line for $asset in $sums"
-	printf '%s\n' "$sum" | grep -Eq '^[0-9a-f]{64}$' ||
-		die "checksum for $asset is not 64 lowercase hex characters"
-	printf '%s\n' "$sum"
+    asset=$1
+    sum=$(awk -v f="$asset" '{ n = $2; sub(/^\*/, "", n); if (n == f) { print $1; exit } }' "$sums")
+    [ -n "$sum" ] || die "no checksum line for $asset in $sums"
+    printf '%s\n' "$sum" | grep -Eq '^[0-9a-f]{64}$' ||
+        die "checksum for $asset is not 64 lowercase hex characters"
+    printf '%s\n' "$sum"
 }
 
 asset_x86=$UPSTREAM-v$version-x86_64-unknown-linux-musl.tar.gz

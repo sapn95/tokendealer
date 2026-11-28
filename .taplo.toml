@@ -1,0 +1,8 @@
+# taplo formats and checks the TOML files; `make lint` and CI run the check.
+include = ["*.toml", ".cargo/*.toml", "examples/*.toml", ".taplo.toml"]
+
+[formatting]
+# The same width yamllint allows, so a short array stays on one line.
+column_width = 120
+indent_string = "    "
+reorder_keys = false

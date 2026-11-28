@@ -260,6 +260,30 @@ fn a_replaced_file_keeps_its_permissions() {
     assert_eq!(mode & 0o777, 0o640);
 }
 
+#[test]
+fn a_temporary_file_that_is_already_there_is_never_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let temporary = dir.path().join("settings.json.tokendealer-tmp");
+    fs::write(&temporary, "somebody else's\n").unwrap();
+    let replaces = dir.path().join("settings.json");
+    let refused = write_new(&temporary, "new\n", &replaces);
+    assert!(is_io_error_at(&refused, &temporary));
+    assert_eq!(fs::read(&temporary).unwrap(), b"somebody else's\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_temporary_file_is_private_while_it_is_still_being_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let temporary = dir.path().join("settings.json.tokendealer-tmp");
+    let replaces = dir.path().join("settings.json");
+    // Nothing to take the permissions of: the file stays as it was created.
+    write_new(&temporary, "secret\n", &replaces).unwrap();
+    let mode = fs::metadata(&temporary).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0, "{mode:o}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_backup_can_be_read_by_its_owner_only() {

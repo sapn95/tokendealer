@@ -367,6 +367,8 @@ fn a_windows_path_that_a_shell_there_would_expand_is_shown_as_a_placeholder() {
     ] {
         assert_eq!(shown_word(path, true), PLACEHOLDER, "{path}");
     }
+    // A trailing backslash would escape the closing quote of the word.
+    assert_eq!(shown_word(r"C:\Example User\", true), PLACEHOLDER);
     // A POSIX shell gets the path in single quotes, which expand nothing.
     assert_eq!(shown_word("/srv/100% $(x)", false), "'/srv/100% $(x)'");
 }

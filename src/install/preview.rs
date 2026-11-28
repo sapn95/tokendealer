@@ -82,8 +82,16 @@ pub(super) fn shown_edits<'a>(edits: &[Edit], old: &[&'a str], new: &[&'a str]) 
 
 /// The masked form of a line both texts hold. The same line can stand inside
 /// an `env` object in one text and outside it in the other; the form that
-/// hides something is then the one to print. `None` when either is missing.
+/// hides something is then the one to print. When both forms hide something
+/// and they differ, each may hide a value the other shows, so the line is not
+/// shown at all. `None` when either form is missing or the line is not shown.
 fn kept_line<'a>(line: &str, old: Option<&'a str>, new: Option<&'a str>) -> Option<&'a str> {
     let (old, new) = (old?, new?);
-    Some(if old == line { new } else { old })
+    if old == line {
+        Some(new)
+    } else if new == line || old == new {
+        Some(old)
+    } else {
+        None
+    }
 }

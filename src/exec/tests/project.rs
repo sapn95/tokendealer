@@ -122,3 +122,48 @@ fn a_directory_that_cannot_be_searched_stops_the_task_and_not_a_hook() {
     // The hook only ignores it.
     assert!(matches!(effective, crate::project::Found::Ignored { .. }));
 }
+
+#[test]
+fn the_limit_of_the_calling_sessions_own_tree_bounds_a_task_sent_elsewhere() {
+    let mut machine = Machine::new("max_mode = \"write\"", POTS);
+    let repo = machine.dir("work/repo");
+    let elsewhere = machine.dir("elsewhere");
+    called_from_session(&mut machine, |record| record.cwd = recorded(&repo));
+    project_file(&repo, "[settings]\nmax_mode = \"read\"\n");
+    // The task's own directory has no file, so its limit is `write`.
+    let reason = refusal(chosen(&machine, &asking(&elsewhere, RunMode::Write)));
+    assert!(
+        reason.starts_with("the mode write is above settings.max_mode, which is read"),
+        "{reason}"
+    );
+    assert!(chosen(&machine, &asking(&elsewhere, RunMode::Read)).is_ok());
+}
+
+#[test]
+fn the_lower_limit_of_the_two_trees_holds_whichever_tree_has_it() {
+    let mut machine = Machine::new("max_mode = \"full\"", POTS);
+    let repo = machine.dir("work/repo");
+    let task = machine.dir("work/task");
+    called_from_session(&mut machine, |record| record.cwd = recorded(&repo));
+    project_file(&repo, "[settings]\nmax_mode = \"write\"\n");
+    project_file(&task, "[settings]\nmax_mode = \"read\"\n");
+    // The task's tree has the lower limit.
+    assert!(chosen(&machine, &asking(&task, RunMode::Write)).is_err());
+    assert!(chosen(&machine, &asking(&task, RunMode::Read)).is_ok());
+    // And the other way round: the session's tree has the lower limit.
+    fs::remove_file(task.join(FILE_NAME)).unwrap();
+    project_file(&repo, "[settings]\nmax_mode = \"read\"\n");
+    project_file(&task, "[settings]\nmax_mode = \"write\"\n");
+    assert!(chosen(&machine, &asking(&task, RunMode::Write)).is_err());
+    assert!(chosen(&machine, &asking(&task, RunMode::Read)).is_ok());
+}
+
+#[test]
+fn a_task_in_the_directory_of_the_calling_session_is_judged_once() {
+    let mut machine = Machine::new("max_mode = \"write\"", POTS);
+    let repo = machine.dir("work/repo");
+    called_from_session(&mut machine, |record| record.cwd = recorded(&repo));
+    project_file(&repo, "[settings]\nmax_mode = \"read\"\n");
+    assert!(chosen(&machine, &asking(&repo, RunMode::Write)).is_err());
+    assert!(chosen(&machine, &asking(&repo, RunMode::Read)).is_ok());
+}

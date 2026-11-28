@@ -58,9 +58,12 @@ on what to do, whenever it is not certain:
   not hold;
 - the mode is above `settings.max_mode`;
 - the process is itself a handed-over task (`TOKENDEALER_DEPTH` is set);
-- the pins file or a session record cannot be read;
-- a project file that may be read is not valid, one of the user's own
-  cannot be opened, or a directory on the way to one cannot be searched ([ADR 0008](0008-project-files-may-tighten-and-never-widen.md)).
+- the pins file or a session record cannot be read.
+
+A project file that may be read and is not valid, one of the user's own that
+cannot be opened, and a directory on the way to one that cannot be searched
+stop `run` too, but as a configuration error with exit code 4
+([ADR 0008](0008-project-files-may-tighten-and-never-widen.md)).
 
 **State that cannot be read is never a default.** That holds on both sides.
 The state cannot be read when the pins or the session record do not parse, and

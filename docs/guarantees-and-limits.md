@@ -64,9 +64,10 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   [handover.md](handover.md#how-a-session-writes-a-hand-over-command).
 - A client that cannot refuse a tool call gets the context only. Today all
   three can.
-- A project file can tighten `max_mode` and can also switch guards off for its
-  own tree, for example with `on_mismatch = "ignore"`. It cannot add a rule,
-  a pot or a text, and it cannot move a directory out of the profile a rule
+- A project file can only keep or tighten a guard for its own tree. It can
+  lower `max_mode`, raise `on_mismatch` or `unknown_profile` to a stricter
+  value and leave tools out of `handover_tools`; a weaker value makes the file
+  invalid. It cannot add a rule, a pot or a text, and it cannot move a directory out of the profile a rule
   gives it ([ADR 0008](adr/0008-project-files-may-tighten-and-never-widen.md)).
   Read a project file after a `git clone`, as you would a `Makefile`.
 - A project file is judged by the owner of the home directory and by its mode,

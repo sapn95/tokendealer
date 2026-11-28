@@ -41,6 +41,15 @@ fn machine() -> Bench {
     bench
 }
 
+/// A start of `setup` with `PATH` cut down to the stand-ins in `bin`, so that
+/// no client of the real machine can be found or started. `setup` needs no
+/// other program.
+fn setup<'a>(bench: &'a Bench, args: &[&str]) -> common::Call<'a> {
+    let mut all = vec!["setup"];
+    all.extend_from_slice(args);
+    bench.call(&all).env("PATH", &bench.bin().to_string_lossy())
+}
+
 /// The directory `--scan` is given.
 fn scan(bench: &Bench) -> String {
     bench.home().join("src").to_string_lossy().into_owned()
@@ -61,15 +70,11 @@ fn backups(bench: &Bench) -> Vec<PathBuf> {
 #[test]
 fn a_dry_run_with_every_default_shows_what_it_found_and_what_it_would_write() {
     let bench = machine();
-    let ran = bench
-        .call(&[
-            "setup",
-            "--yes",
-            "--dry-run",
-            "--scan",
-            scan(&bench).as_str(),
-        ])
-        .run();
+    let ran = setup(
+        &bench,
+        &["--yes", "--dry-run", "--scan", scan(&bench).as_str()],
+    )
+    .run();
     assert_eq!(ran.code, 0, "{}", ran.err);
     assert!(
         ran.out.starts_with("Found on this machine:\n"),
@@ -93,15 +98,11 @@ fn a_dry_run_with_every_default_shows_what_it_found_and_what_it_would_write() {
 #[test]
 fn the_text_of_a_dry_run_is_a_configuration_the_binary_reads_back() {
     let bench = machine();
-    let ran = bench
-        .call(&[
-            "setup",
-            "--yes",
-            "--dry-run",
-            "--scan",
-            scan(&bench).as_str(),
-        ])
-        .run();
+    let ran = setup(
+        &bench,
+        &["--yes", "--dry-run", "--scan", scan(&bench).as_str()],
+    )
+    .run();
     let start = ran
         .out
         .find("# tokendealer configuration, written")
@@ -115,9 +116,7 @@ fn the_text_of_a_dry_run_is_a_configuration_the_binary_reads_back() {
 #[test]
 fn setup_with_yes_writes_the_file_and_the_hooks_and_ends_healthy() {
     let bench = machine();
-    let ran = bench
-        .call(&["setup", "--yes", "--scan", scan(&bench).as_str()])
-        .run();
+    let ran = setup(&bench, &["--yes", "--scan", scan(&bench).as_str()]).run();
     assert_eq!(ran.code, 0, "{}\n{}", ran.out, ran.err);
     assert!(bench.config_file().is_file());
     assert!(bench.home().join(".claude").join("settings.json").is_file());
@@ -137,9 +136,7 @@ fn setup_with_yes_writes_the_file_and_the_hooks_and_ends_healthy() {
 fn the_written_file_is_for_its_owner_only() {
     use std::os::unix::fs::PermissionsExt;
     let bench = machine();
-    bench
-        .call(&["setup", "--yes", "--scan", scan(&bench).as_str()])
-        .run();
+    setup(&bench, &["--yes", "--scan", scan(&bench).as_str()]).run();
     let mode = fs::metadata(bench.config_file())
         .unwrap()
         .permissions()
@@ -152,9 +149,7 @@ fn a_second_run_with_yes_refuses_to_replace_and_force_replaces_with_a_backup() {
     let bench = machine();
     bench.write_config("version = 1\n# mine\n");
     let dir = scan(&bench);
-    let refused = bench
-        .call(&["setup", "--yes", "--scan", dir.as_str()])
-        .run();
+    let refused = setup(&bench, &["--yes", "--scan", dir.as_str()]).run();
     assert_eq!(refused.code, 3, "{}", refused.out);
     assert!(
         refused.err.starts_with("tokendealer: refused: "),
@@ -167,9 +162,11 @@ fn a_second_run_with_yes_refuses_to_replace_and_force_replaces_with_a_backup() {
         "version = 1\n# mine\n"
     );
     assert!(backups(&bench).is_empty());
-    let forced = bench
-        .call(&["setup", "--yes", "--force", "--scan", scan(&bench).as_str()])
-        .run();
+    let forced = setup(
+        &bench,
+        &["--yes", "--force", "--scan", scan(&bench).as_str()],
+    )
+    .run();
     assert_eq!(forced.code, 0, "{}\n{}", forced.out, forced.err);
     let kept = backups(&bench);
     assert_eq!(kept.len(), 1);
@@ -182,8 +179,7 @@ fn a_second_run_with_yes_refuses_to_replace_and_force_replaces_with_a_backup() {
 #[test]
 fn questions_without_a_terminal_and_without_yes_are_refused() {
     let bench = machine();
-    let ran = bench
-        .call(&["setup", "--scan", scan(&bench).as_str()])
+    let ran = setup(&bench, &["--scan", scan(&bench).as_str()])
         .input("\n\n\n")
         .run();
     assert_eq!(ran.code, 2, "{}", ran.out);
@@ -195,7 +191,7 @@ fn questions_without_a_terminal_and_without_yes_are_refused() {
 #[test]
 fn the_help_says_what_each_option_does() {
     let bench = Bench::bare();
-    let ran = bench.call(&["setup", "--help"]).run();
+    let ran = setup(&bench, &["--help"]).run();
     assert_eq!(ran.code, 0);
     for needle in [
         "--yes",
@@ -214,4 +210,26 @@ fn the_top_level_help_lists_the_command() {
     let bench = Bench::bare();
     let ran = bench.call(&["--help"]).run();
     assert!(ran.out.contains("setup"), "{}", ran.out);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_on_the_system_path_is_never_found_or_started() {
+    let bench = machine();
+    // A stand-in that writes down the PATH it is started with.
+    let note = bench.notes().join("claude.path");
+    bench.stand_in(
+        "claude",
+        &format!("printf '%s' \"$PATH\" > '{}'\nexit 0", note.display()),
+    );
+    let ran = setup(
+        &bench,
+        &["--yes", "--dry-run", "--scan", scan(&bench).as_str()],
+    )
+    .run();
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert_eq!(
+        fs::read_to_string(&note).unwrap(),
+        bench.bin().to_string_lossy()
+    );
 }

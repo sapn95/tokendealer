@@ -128,7 +128,10 @@ On Unix the file is only read when it belongs to the owner of your home
 directory and neither group nor others can write to it. Otherwise it is
 ignored, and `tokendealer doctor` and `tokendealer config check` say why. A
 file that may be read and is not valid is ignored by the hooks and refused by
-`run` and `doctor`. `tokendealer config check` and `tokendealer doctor` also
+`run` and `doctor`. So is one of yours that you cannot open, for example with
+mode 0200: the hooks go on without it, and `run` stops, because the file may
+lower `max_mode`. A file of another user is ignored everywhere. The file is
+opened without waiting, so a FIFO of that name is refused. `tokendealer config check` and `tokendealer doctor` also
 name the file that applies in the current directory and the keys it sets.
 
 `install` reads the global configuration only, and it writes the tool hook

@@ -125,6 +125,12 @@ fn skipped_by(dir: &Path, home: &Path, owner: Owner) -> Option<OwnerSkip> {
     Some(OwnerSkip::OtherUser)
 }
 
+/// Whether what `path` leads to belongs to the owner of `home`, asked of the
+/// path where the file cannot be opened. Off Unix every file passes.
+pub fn target_owned_like_home(path: &Path, home: &Path) -> bool {
+    Owner::of(home).owns_target(path)
+}
+
 /// Why a repository was passed over for its owner; see
 /// [`skipped_for_owner`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -56,6 +56,11 @@ with the error, because it fails closed: a project that asked for a lower
 `max_mode` and cannot be read must not be treated as one that did not.
 `doctor` fails and `config check` exits with 4.
 
+The same holds for a file of the user's own that cannot be opened, for example
+with mode 0200: the hooks ignore it, and `run` stops with exit code 4. A file
+that belongs to somebody else stays ignored everywhere, because it is not the
+user's to ask for anything, and `doctor` says why.
+
 One function, `project::effective`, turns the global configuration and a
 directory into the configuration that holds there. The hook, `status`, the
 status line, `profile` and `run` all go through it.
@@ -90,7 +95,8 @@ clone can write.
 The check on the owner uses the owner of the home directory, as the
 repository check does, and not the user id of the process. Where the home
 directory belongs to somebody else, as in some containers, no project file is
-read. The file is opened once. Its type, owner and mode are taken from that
+read. The file is opened without waiting, so that a FIFO of that name cannot hold a
+hook for ever, and then judged as a regular file. It is opened once. Its type, owner and mode are taken from that
 open handle and the text is read from it, so a link swapped in after the check
 cannot lead the read somewhere that was not checked.
 

@@ -2,8 +2,9 @@
 //! they hand the task over.
 
 use super::super::fixtures::fakes_that_cannot_refuse_tools;
-use super::super::handover::runs_this_program;
+use super::super::handover::{command_word, runs_this_program};
 use super::*;
+use crate::commandline;
 
 /// The settings that switch the mode on and leave the brief out of the way.
 const SETTINGS: &str = "on_mismatch = \"handover\"\nbrief = false";
@@ -11,8 +12,8 @@ const SETTINGS: &str = "on_mismatch = \"handover\"\nbrief = false";
 /// What a refused tool call of a Claude session in a work directory says.
 const REFUSED: &str = "tokendealer: this session runs on a pot the profile work (directory \
     matches ~/work/*) may not use, so this tool call is refused. Hand the task over to one of \
-    kiro-work, claude-work with `tokendealer run -- <task>`, and do not do the work in this \
-    session.";
+    kiro-work, claude-work with `tokendealer run -- 'the task'`, written in single quotes and \
+    without apostrophes, and do not do the work in this session.";
 
 /// A tool call of the Claude session in `~/work/repo`.
 fn tool_call(machine: &Machine, name: &str, command: Option<&str>) -> Event {
@@ -190,17 +191,14 @@ fn an_empty_list_of_tools_allows_none_and_still_allows_the_handover() {
 }
 
 /// Commands that do nothing but run this program.
-const HANDOVERS: [&str; 12] = [
+const HANDOVERS: [&str; 9] = [
     "tokendealer",
     "tokendealer run -- fix the failing test",
     "  tokendealer   run  -- go  ",
     "tokendealer run --dry-run -- go",
     "tokendealer run --pot kiro-work --mode write -- 'add a test; then stop'",
-    "tokendealer run -- \"quote: it's fine; | & > < are text here\"",
+    "tokendealer run -- 'quote: fine; | & > < \" are text here'",
     "tokendealer run -- 'two\nlines of task'",
-    "tokendealer run -- \"two\nlines of task\"",
-    "'tokendealer' run -- go",
-    "\"tokendealer\" run -- go",
     "tokendealer status",
     "tokendealer models --json",
 ];
@@ -226,7 +224,7 @@ fn the_tool_name_does_not_matter_for_a_shell_call() {
 }
 
 /// Commands that are not a plain call of this program.
-const NOT_HANDOVERS: [&str; 37] = [
+const NOT_HANDOVERS: [&str; 42] = [
     "",
     "   ",
     "ls",
@@ -242,28 +240,32 @@ const NOT_HANDOVERS: [&str; 37] = [
     "tokendealer run -- go < /etc/passwd",
     "tokendealer run <<EOF\ngo\nEOF",
     "tokendealer run -- go\nrm x",
+    "tokendealer run -- go\r\nrm x",
     "tokendealer run -- go\\\nrm x",
     "tokendealer run -- $(rm x)",
     "tokendealer run -- `rm x`",
     "tokendealer run -- \"$(rm x)\"",
-    "tokendealer run -- \"`rm x`\"",
-    "tokendealer run -- \"${HOME}\"",
+    "tokendealer run -- \"task\"",
     "tokendealer run -- $HOME",
     "$(echo tokendealer) run",
     "`echo tokendealer` run",
     "tokendealer run -- (rm x)",
-    "tokendealer run -- =(rm x)",
     "tokendealer run -- 'unclosed",
-    "tokendealer run -- \"unclosed",
+    "tokendealer run -- 'it''s'",
+    "tokendealer run -- 'a'b",
     "env tokendealer run",
     "FOO=1 tokendealer run",
     "/usr/bin/example/tokendealer run",
     "./tokendealer run",
     "tokendealer-evil run",
-    // A backslash means something else to PowerShell than to a POSIX shell.
+    "'tokendealer' run -- go",
+    "\"tokendealer\" run -- go",
+    "tokendealer --% echo",
+    "tokendealer run -- a # 'b\nrm x\n'",
+    "tokendealer run -- *",
+    "tokendealer run -- 100%",
+    "tokendealer run -- a,b",
     "tokendealer run -- \"task\\\"; whoami; #\"",
-    "tokendealer run -- \"cost: \\$5 and a \\` tick\"",
-    "tokendealer run -- a\\ b",
     "tokendealer run -- 'a\u{2019}; whoami; #'",
 ];
 
@@ -277,43 +279,84 @@ fn a_command_that_is_more_than_a_plain_call_of_this_program_is_refused() {
 }
 
 #[test]
-fn the_path_this_process_runs_from_is_this_program_too() {
+fn the_path_this_process_runs_from_is_this_program_when_it_is_plain() {
     let machine = machine_with(SETTINGS);
     let exe = std::env::current_exe().unwrap();
-    let command = format!("'{}' run -- go", exe.display());
-    assert!(allowed(&machine, &shell_call(&machine, &command)));
+    let command = format!("{} run -- go", exe.display());
+    let plain = commandline::plain_words(&command).is_ok();
+    assert_eq!(allowed(&machine, &shell_call(&machine, &command)), plain);
+    // Quoted, the path is a string to PowerShell and never the program.
+    let quoted = format!("'{}' run -- go", exe.display());
+    assert!(!allowed(&machine, &shell_call(&machine, &quoted)));
+}
+
+/// Whether the hook program word `program` lets `command` through.
+fn runs_with_program(machine: &Machine, program: &'static str, command: &str) -> bool {
+    machine.with(|world| {
+        let mut world = world.with_config(world.config);
+        world.program = program;
+        runs_this_program(&world, command)
+    })
 }
 
 #[test]
-fn the_word_the_hooks_name_the_program_by_is_this_program_too() {
+fn a_plain_word_the_hooks_name_the_program_by_is_this_program_too() {
     let machine = machine_with(SETTINGS);
-    let by_path = "'/opt/example tools/tokendealer'";
-    let runs = |program: &'static str, command: &str| {
-        machine.with(|world| {
-            let mut world = world.with_config(world.config);
-            world.program = program;
-            runs_this_program(&world, command)
-        })
-    };
-    assert!(runs(by_path, "'/opt/example tools/tokendealer' run -- go"));
-    assert!(!runs(by_path, "/opt/example\\ tools/tokendealer run"));
-    assert!(runs(by_path, "tokendealer run"));
-    assert!(!runs(by_path, "/opt/example tools/tokendealer run"));
-    assert!(!runs(by_path, "/opt/other/tokendealer run"));
+    let by_path = "/opt/example/tokendealer";
+    assert!(runs_with_program(
+        &machine,
+        by_path,
+        "/opt/example/tokendealer run -- go"
+    ));
+    assert!(runs_with_program(&machine, by_path, "tokendealer run"));
+    assert!(!runs_with_program(
+        &machine,
+        by_path,
+        "/opt/other/tokendealer run"
+    ));
 }
 
 #[test]
-fn a_program_word_that_is_not_one_word_adds_no_name() {
+fn a_program_word_that_the_grammar_refuses_adds_no_name() {
     let machine = machine_with(SETTINGS);
-    let runs = |program: &'static str, command: &str| {
+    for program in [
+        "$(echo evil)",
+        "'/opt/example tools/tokendealer'",
+        "\"/opt/example/tokendealer\"",
+        "& 'C:\\Example\\tokendealer.exe'",
+        "two words",
+        "",
+    ] {
+        assert!(
+            !runs_with_program(&machine, program, "evil run"),
+            "{program}"
+        );
+        assert!(
+            runs_with_program(&machine, program, "tokendealer run"),
+            "{program}"
+        );
+    }
+    assert!(!runs_with_program(
+        &machine,
+        "'/opt/example tools/tokendealer'",
+        "/opt/example tools/tokendealer run"
+    ));
+}
+
+#[test]
+fn a_text_names_the_program_by_a_word_that_passes_the_grammar() {
+    let machine = machine_with(SETTINGS);
+    let word = |program: &'static str| {
         machine.with(|world| {
             let mut world = world.with_config(world.config);
             world.program = program;
-            runs_this_program(&world, command)
+            command_word(&world).to_string()
         })
     };
-    assert!(!runs("$(echo evil)", "evil run"));
-    assert!(runs("$(echo evil)", "tokendealer run"));
+    assert_eq!(word("tokendealer"), "tokendealer");
+    assert_eq!(word("/opt/example/tokendealer"), "/opt/example/tokendealer");
+    assert_eq!(word("'/opt/example tools/tokendealer'"), "tokendealer");
+    assert_eq!(word("C:\\Example\\tokendealer.exe"), "tokendealer");
 }
 
 #[test]
@@ -417,22 +460,4 @@ fn a_tool_call_that_is_answered_with_nothing_writes_no_state() {
         }
         assert_eq!(files_below(&machine.dirs.state_dir), before, "{settings}");
     }
-}
-
-#[test]
-fn a_program_name_that_is_a_pattern_is_this_program_only_when_quoted() {
-    // A shell expands an unquoted `[1]` into whatever path matches, which
-    // may be another program than the one the word names.
-    let machine = machine_with(SETTINGS);
-    let by_path = "'/opt/proj[1]/tokendealer'";
-    let runs = |command: &str| {
-        machine.with(|world| {
-            let mut world = world.with_config(world.config);
-            world.program = by_path;
-            runs_this_program(&world, command)
-        })
-    };
-    assert!(runs("'/opt/proj[1]/tokendealer' run -- go"));
-    assert!(!runs("/opt/proj[1]/tokendealer run -- go"));
-    assert!(!runs("/opt/proj[?]/tokendealer run -- go"));
 }

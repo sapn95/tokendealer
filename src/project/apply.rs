@@ -42,6 +42,33 @@ pub enum Found {
     },
 }
 
+impl Found {
+    /// What stops `run`, which fails closed, or `None` when it may go on.
+    ///
+    /// - A file that may be read and is not valid stops it. The message is
+    ///   the usual configuration error, with the file and the line.
+    /// - A file of the user's own that cannot be opened stops it too: the
+    ///   file may lower `max_mode`, and treating it as absent would widen it.
+    /// - A file of another user, or one that others may write to, does not.
+    ///   It is not the user's to ask for anything, so it is as if it were not
+    ///   there, in the hooks and in `run` alike.
+    #[must_use]
+    pub fn stops_run(&self) -> Option<String> {
+        match self {
+            Self::Broken { message, .. } => Some(message.clone()),
+            Self::Ignored {
+                file,
+                why: Untrusted::Unreadable,
+            } => Some(format!(
+                "{}: {}; run does not go on without it, because it may lower max_mode",
+                file.display(),
+                Untrusted::Unreadable
+            )),
+            _ => None,
+        }
+    }
+}
+
 /// The configuration as it holds for one directory, and how it came to be.
 #[derive(Debug)]
 pub struct Effective<'a> {

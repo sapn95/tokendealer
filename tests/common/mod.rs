@@ -82,6 +82,18 @@ pub fn program() -> String {
     tokendealer::install::shown_word(&binary().to_string_lossy(), cfg!(windows))
 }
 
+/// How a text of the hook tells the assistant to call this program: the word
+/// of [`program`] when the command grammar lets that stand as a first word,
+/// else the bare name that `PATH` finds. On Windows that is always the bare
+/// name, because a path there holds backslashes.
+pub fn command_word() -> String {
+    let word = program();
+    match tokendealer::commandline::plain_words(&word) {
+        Ok(words) if words.len() == 1 => word,
+        _ => "tokendealer".to_string(),
+    }
+}
+
 /// The clients, as the tests speak to their hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Client {

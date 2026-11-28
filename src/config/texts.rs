@@ -35,14 +35,14 @@ pub const TEXT_THRESHOLD: &str = "Pot {pot} has used {percent}% of its {window} 
 
 /// The last line of the brief, when another pot is the better choice.
 /// `{next}` and `{program}` are filled in.
-pub const TEXT_HANDOVER: &str = "A self-contained task can go to {next} instead: pipe its text \
-     into `{program} run`. `{program} models` lists the models of each pot, for \
-     `run --pot <pot> --model <id>`.";
+pub const TEXT_HANDOVER: &str = "A self-contained task can go to {next} instead: hand its text \
+     over with `{program} run -- 'the task'`, in single quotes and without apostrophes. \
+     `{program} models` lists the models of each pot, for `run --pot POT --model MODEL`.";
 
 /// The reason given for a tool call that is refused while `on_mismatch` is
 /// `handover`. `{profile}`, `{because}`, `{allowed}` and `{program}` are
 /// filled in.
-pub const TEXT_HANDOVER_BLOCK: &str = "this session runs on a pot the profile {profile} ({because}) may not use, so this tool call is refused. Hand the task over to one of {allowed} with `{program} run -- <task>`, and do not do the work in this session.";
+pub const TEXT_HANDOVER_BLOCK: &str = "this session runs on a pot the profile {profile} ({because}) may not use, so this tool call is refused. Hand the task over to one of {allowed} with `{program} run -- 'the task'`, written in single quotes and without apostrophes, and do not do the work in this session.";
 
 /// What a read-only task is told about its access.
 pub const TEXT_ACCESS_READ: &str = "read-only. Do not change files and do not run commands.";

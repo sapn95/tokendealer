@@ -185,15 +185,40 @@ fn the_status_line_follows_the_rules_alone_while_the_state_cannot_be_read() {
 fn run_refuses_for_a_project_file_it_may_read_and_cannot_use() {
     let machine = machine_with("");
     let repo = machine.dir("work/repo");
-    let file = project_file(&repo, "[settings]\nmax_mode = \"full\"\n");
+    project_file(&repo, "[settings]\nmax_mode = \"full\"\n");
     let error = machine
         .with(|world| project_for_run(world, &repo).map(|_| ()))
         .unwrap_err();
     assert_eq!(error.exit_code(), 4);
+    // The file in the spelling the lookup gives it: on Windows the temp
+    // directory has a short and a long spelling.
+    let named = resolved_dir(&repo).join(FILE_NAME);
     assert!(
-        error.to_string().contains(&file.display().to_string()),
+        error.to_string().contains(&named.display().to_string()),
         "{error}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn run_refuses_for_a_project_file_of_its_own_that_cannot_be_opened() {
+    use std::os::unix::fs::PermissionsExt;
+    let machine = machine_with("brief = false");
+    let repo = machine.dir("work/repo");
+    let file = project_file(&repo, "[settings]\nmax_mode = \"read\"\n");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o200)).unwrap();
+    if fs::File::open(&file).is_ok() {
+        // Root opens everything.
+        return;
+    }
+    let error = machine
+        .with(|world| project_for_run(world, &repo).map(|_| ()))
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 4);
+    assert!(error.to_string().contains("cannot be opened"), "{error}");
+    // A hook goes on without the file, as it does for any it cannot use.
+    let decision = answer(&machine, &claude_prompt_in(&repo));
+    assert_eq!(decision, says(&format!("[tokendealer] {MISMATCH}")));
 }
 
 #[cfg(unix)]

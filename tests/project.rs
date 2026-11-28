@@ -21,6 +21,12 @@ use common::{Bench, Client, Event, POTS, Ran, lines};
 /// The name of a project file.
 const FILE: &str = ".tokendealer.toml";
 
+/// The end of a path that names a project file, in the spelling the binary
+/// prints a path in: the separator of the platform, then the file name.
+fn file_end() -> String {
+    format!("{}{FILE}", std::path::MAIN_SEPARATOR)
+}
+
 /// A project file in `dir`, for its owner alone.
 fn project_file(dir: &Path, text: &str) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
@@ -65,7 +71,7 @@ fn config_init_project_writes_a_file_that_config_check_reads_back() {
         report
             .last()
             .unwrap()
-            .ends_with("/.tokendealer.toml applies"),
+            .ends_with(&format!("{} applies", file_end())),
         "{check:?}"
     );
 }
@@ -104,7 +110,7 @@ fn config_check_names_the_file_that_applies_in_the_current_directory() {
         .position(|line| line.starts_with("project file: "))
         .unwrap();
     assert!(
-        report[at].ends_with("/.tokendealer.toml applies"),
+        report[at].ends_with(&format!("{} applies", file_end())),
         "{check:?}"
     );
     assert_eq!(
@@ -160,7 +166,7 @@ fn a_hook_takes_the_profile_from_the_project_file() {
         "{context}"
     );
     assert!(
-        context.contains("/.tokendealer.toml) may not use"),
+        context.contains(&format!("{}) may not use", file_end())),
         "{context}"
     );
 }
@@ -268,4 +274,76 @@ fn run_refuses_for_a_project_file_that_raises_the_mode() {
     let ran = bench.call(&["run", "--", "Example task"]).dir(&repo).run();
     assert_eq!((ran.code, ran.out.as_str()), (4, ""), "{ran:?}");
     assert!(ran.err.contains("only lower it"), "{ran:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn config_check_and_doctor_fail_for_a_file_of_its_own_that_cannot_be_opened() {
+    use std::os::unix::fs::PermissionsExt;
+    let bench = Bench::standard();
+    let repo = bench.dir("elsewhere/repo");
+    let file = project_file(&repo, "[settings]\nmax_mode = \"read\"\n");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o200)).unwrap();
+    if fs::File::open(&file).is_ok() {
+        // Root opens everything.
+        return;
+    }
+    let check = bench.call(&["config", "check"]).dir(&repo).run();
+    assert_eq!(check.code, 4, "{check:?}");
+    assert!(
+        check.out.contains("cannot be opened by its owner"),
+        "{check:?}"
+    );
+    assert!(
+        check.err.contains("run does not go on without it"),
+        "{check:?}"
+    );
+    let doctor = bench.call(&["doctor"]).dir(&repo).run();
+    assert_eq!(doctor.code, 1, "{doctor:?}");
+    assert!(doctor.out.contains("!! the project file "), "{doctor:?}");
+    assert!(
+        doctor.out.contains("run refuses until it can be"),
+        "{doctor:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn config_check_and_doctor_only_note_a_file_that_others_can_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let bench = Bench::standard();
+    let repo = bench.dir("elsewhere/repo");
+    let file = project_file(&repo, "[settings]\nmax_mode = \"read\"\n");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o666)).unwrap();
+    let check = bench.call(&["config", "check"]).dir(&repo).run();
+    assert_eq!(check.code, 0, "{check:?}");
+    assert!(
+        check.out.contains("group or others may write to it"),
+        "{check:?}"
+    );
+    let doctor = bench.call(&["doctor"]).dir(&repo).run();
+    assert!(!doctor.out.contains("!! the project file "), "{doctor:?}");
+}
+
+#[test]
+fn a_project_that_blocks_unknown_profiles_refuses_a_claude_tool_call_the_global_setting_lets_pass()
+{
+    // The whole way: the PreToolUse payload of Claude Code, its event, the
+    // settings of the session's directory, and the answer a hook gives.
+    let bench = Bench::new("brief = false\nunknown_profile = \"ignore\"", POTS);
+    let repo = bench.dir("elsewhere/repo");
+    let beside = bench.dir("elsewhere/beside");
+    project_file(&repo, "[settings]\nunknown_profile = \"block\"\n");
+    let refused = bench.hook(Client::Claude, Event::Tool, &repo, "ls");
+    let output = &refused.json()["hookSpecificOutput"];
+    assert_eq!(output["hookEventName"], json!("PreToolUse"), "{refused:?}");
+    assert_eq!(output["permissionDecision"], json!("deny"), "{refused:?}");
+    let reason = output["permissionDecisionReason"].as_str().unwrap();
+    assert!(reason.starts_with("tokendealer: "), "{reason}");
+    let left_alone = bench.hook(Client::Claude, Event::Tool, &beside, "ls");
+    assert_eq!(
+        (left_alone.out.as_str(), left_alone.code),
+        ("", 0),
+        "{left_alone:?}"
+    );
 }

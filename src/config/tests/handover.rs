@@ -112,5 +112,27 @@ fn the_handover_block_text_has_its_default_and_can_be_reworded() {
 
 #[test]
 fn the_default_handover_block_tells_the_assistant_to_use_run() {
-    assert!(TEXT_HANDOVER_BLOCK.contains("`{program} run -- <task>`"));
+    assert!(TEXT_HANDOVER_BLOCK.contains("`{program} run -- 'the task'`"));
+}
+
+/// The commands between backticks in `text`, with `{program}` filled in.
+fn examples_in(text: &str) -> Vec<String> {
+    text.replace("{program}", "tokendealer")
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn the_example_commands_of_the_default_texts_pass_the_command_grammar() {
+    for text in [TEXT_HANDOVER_BLOCK, TEXT_HANDOVER] {
+        let examples = examples_in(text);
+        assert!(!examples.is_empty(), "{text}");
+        for command in examples.iter().filter(|c| c.starts_with("tokendealer run")) {
+            let words = crate::commandline::plain_words(command);
+            assert!(words.is_ok(), "{command:?}: {words:?}");
+        }
+    }
 }

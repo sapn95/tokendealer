@@ -13,7 +13,7 @@ use crate::dealer;
 use crate::error::{Error, Result};
 use crate::install;
 use crate::paths::{self, Dirs};
-use crate::project::{self, Found};
+use crate::project;
 use crate::render;
 
 /// `tokendealer config`: the example, the place of the file, what the file
@@ -59,8 +59,8 @@ pub(super) fn check(dirs: &Dirs, cwd: &Path) -> Result<Output> {
     let effective = project::effective(&config, &dealer::resolved_dir(cwd), &home);
     let mut output = Output::text(config_report(&dirs.config_file, &config, &rules));
     output.stdout.push_str(&project_report(&effective.found));
-    if let Found::Broken { message, .. } = &effective.found {
-        output.stderr = Output::failure(&Error::Config(message.clone())).stderr;
+    if let Some(message) = effective.found.stops_run() {
+        output.stderr = Output::failure(&Error::Config(message)).stderr;
         output.code = Error::Config(String::new()).exit_code();
     }
     Ok(output)

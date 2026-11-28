@@ -95,9 +95,9 @@ run_metered = false
 # Once, when the session's own pot crosses a warn_at value.
 # threshold = "Pot {pot} has used {percent}% of its {window} window, which resets in {reset}. Next best: {next}."
 # As the last line of the overview, when another pot is the better choice.
-# handover = "A self-contained task can go to {next} instead: pipe its text into `{program} run`. `{program} models` lists the models of each pot, for `run --pot <pot> --model <id>`."
+# handover = "A self-contained task can go to {next} instead: hand its text over with `{program} run -- 'the task'`, in single quotes and without apostrophes. `{program} models` lists the models of each pot, for `run --pot POT --model MODEL`."
 # As the reason, when on_mismatch is "handover" and a tool call is refused.
-# handover_block = "this session runs on a pot the profile {profile} ({because}) may not use, so this tool call is refused. Hand the task over to one of {allowed} with `{program} run -- <task>`, and do not do the work in this session."
+# handover_block = "this session runs on a pot the profile {profile} ({because}) may not use, so this tool call is refused. Hand the task over to one of {allowed} with `{program} run -- 'the task'`, written in single quotes and without apostrophes, and do not do the work in this session."
 # What a task is told about its access. The three texts fill {access} in the
 # template and have no placeholders. This one is for the mode "read".
 # access_read = "read-only. Do not change files and do not run commands."

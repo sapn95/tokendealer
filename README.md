@@ -26,14 +26,30 @@ dropped.
 
 ## Install
 
+Each [release](https://github.com/sapn95/tokendealer/releases) has an archive
+for Linux, macOS and Windows, each on x86-64 and on ARM64, with the program,
+the README and the licence, and a `SHA256SUMS` file. GitHub attests where
+each archive was built, so you can check it before you run it:
+
+```sh
+gh attestation verify tokendealer-v0.1.0-aarch64-apple-darwin.tar.gz -R sapn95/tokendealer
+tar xzf tokendealer-v0.1.0-aarch64-apple-darwin.tar.gz
+install -m 755 tokendealer-v0.1.0-aarch64-apple-darwin/tokendealer ~/.local/bin/
+```
+
+The binaries are not signed. macOS keeps a program that a browser downloaded
+from starting until you allow it; one fetched with `curl` or `gh release
+download` starts as it is. On Windows, unpack the `.zip` and put
+`tokendealer.exe` in a directory on `PATH`.
+
 From a checkout, with Rust 1.100:
 
 ```sh
 cargo install --locked --path .
 ```
 
-`make install` runs the same command and puts the binary into `~/.local/bin`.
-There are no releases yet, and the crate is not on crates.io.
+`make install` runs the same command with `--root ~/.local`, so the program
+lands in `~/.local/bin`. The crate is not on crates.io.
 
 ## Quick start
 
@@ -728,6 +744,11 @@ The decisions a reviewer would question are in [docs/adr](docs/adr):
 | [0005](docs/adr/0005-the-order-of-pots-follows-pressure.md) | The order of pots follows pressure |
 | [0006](docs/adr/0006-the-text-of-a-prompt-is-never-stored.md) | The text of a prompt is never stored |
 | [0007](docs/adr/0007-rules-and-wording-are-configuration.md) | Rules and wording are configuration |
+
+Release notes are on the
+[Releases](https://github.com/sapn95/tokendealer/releases) page. A tag `v*`
+that matches the version in `Cargo.toml` builds and publishes a release
+(`.github/workflows/release.yml`).
 
 ## Licence
 

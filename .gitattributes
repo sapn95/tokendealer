@@ -1,0 +1,3 @@
+# Every text file has LF line ends in the working tree on every system, so a
+# golden file compares byte for byte on Windows too.
+* text=auto eol=lf

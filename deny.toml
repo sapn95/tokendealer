@@ -2,7 +2,7 @@
 # `cargo deny check` reads this; CI runs it on every pull request.
 
 [graph]
-# The six targets the releases are built for. Crates that only other targets
+# The six targets the program is meant to build for. Crates that only other targets
 # pull in are not part of what ships.
 targets = [
     "x86_64-unknown-linux-gnu",

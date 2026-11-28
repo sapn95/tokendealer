@@ -6,10 +6,15 @@ rust-version = "1.100"
 description = "Knows what each coding-assistant subscription has left, keeps work and private apart, and hands tasks to the official CLIs"
 license = "MIT"
 repository = "https://github.com/sapn95/tokendealer"
+homepage = "https://github.com/sapn95/tokendealer"
 readme = "README.md"
-keywords = ["cli", "quota", "hooks"]
+keywords = ["cli", "quota", "hooks", "claude-code", "copilot"]
 categories = ["command-line-utilities", "development-tools"]
-# Not on crates.io until the repository is public.
+# What a source package holds: the program, its tests, the example that
+# src/config.rs builds in, the decisions and the licence. The repository's
+# own tooling stays out.
+include = ["/src/**", "/tests/**", "/examples/config.toml", "/docs/adr/**", "/README.md", "/LICENSE", "/Cargo.lock"]
+# Not on crates.io yet; install it from the repository.
 publish = false
 
 [dependencies]

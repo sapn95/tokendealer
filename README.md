@@ -648,4 +648,5 @@ The decisions a reviewer would question are in [docs/adr](docs/adr):
 
 ## Licence
 
-MIT.
+MIT, see [LICENSE](LICENSE). Security issues go through the channel in
+[SECURITY.md](SECURITY.md), not through a public issue.

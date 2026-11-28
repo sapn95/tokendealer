@@ -1,13 +1,19 @@
 version: 2
 # One grouped pull request per ecosystem per week. Every update merges itself
-# once the checks are green — majors included; the `no-automerge` label is the
-# manual hold. See .github/workflows/dependabot-auto-merge.yml for both halves
-# of that, and https://github.com/sapn95/.github/blob/main/CI.md for the rest.
+# once the checks are green, majors included; the `no-automerge` label is the
+# manual hold. A release has to be a week old (a major two weeks) before it is
+# proposed, so that a release that was pulled again never lands. See
+# .github/workflows/dependabot-auto-merge.yml for both halves of that, and
+# for the rest:
+# https://github.com/sapn95/.github/blob/main/CI.md
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     groups:
       actions:
         patterns: ["*"]
@@ -16,6 +22,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     groups:
       cargo:
         patterns: ["*"]

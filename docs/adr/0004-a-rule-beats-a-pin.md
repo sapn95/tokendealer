@@ -128,3 +128,9 @@ Whether a volume ignores case is not always seen. Linux gives a path back as
 it was asked for, so a directory there that folds case is taken for one that
 tells case apart. And a literal part that is itself the mount point of a
 volume is answered by the volume it is mounted on.
+
+The owner of a repository is checked before its config is read, not on the
+same open file. Another user who can write a directory between the home
+directory and the repository could swap the repository in between. Inside
+the home directory that needs a directory its owner made writable for
+others, so this is accepted.

@@ -162,8 +162,14 @@ fn is_root(candidate: &Path, owner: Owner) -> bool {
 /// Whether `git_dir` holds what every git directory has and this module
 /// reads: a `HEAD`, and the config file, which for a linked worktree lies in
 /// the common directory. The git directory, the common directory and the
-/// config file have to belong to `owner`.
+/// config file have to belong to `owner`, and so does the `commondir` file
+/// that points a linked worktree at its common directory, when there is one:
+/// whoever can change that file chooses the config that is read.
 fn is_git_dir(git_dir: &Path, owner: Owner) -> bool {
+    let pointer = git_dir.join("commondir");
+    if fs::symlink_metadata(&pointer).is_ok() && !owner.owns(&pointer) {
+        return false;
+    }
     let common = common_dir(git_dir);
     let config = common.join("config");
     [git_dir, &common, &config]

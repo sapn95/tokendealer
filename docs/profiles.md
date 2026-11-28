@@ -127,9 +127,9 @@ decides what a hook does:
 - `block` refuses the prompt until you pin a profile. Kiro and Copilot
   cannot refuse a prompt. There it goes through with a notice that every tool
   call is refused until you pin a profile in a terminal, and the tool calls
-  are refused. That needs a tool hook, which `install` writes only while a
-  setting says `block` (or `on_mismatch` says `handover`). Run `install
-  <client> --apply` again after switching, and `doctor` says so if you forget.
+  are refused. That needs a tool hook, which `install` writes for every
+  client that has one, whatever the setting. A project file can switch to
+  `block` later without another `install`.
 - `ignore` does nothing.
 
 `settings.on_mismatch` (`warn`, `block`, `handover` or `ignore`) is the same

@@ -131,10 +131,11 @@ file that may be read and is not valid is ignored by the hooks and refused by
 `run` and `doctor`. `tokendealer config check` and `tokendealer doctor` also
 name the file that applies in the current directory and the keys it sets.
 
-`install` reads the global configuration only. If a project file sets
-`on_mismatch = "handover"` and the global one does not, the assistant is told
-on every prompt, and tool calls are refused only where the tool hook is
-installed.
+`install` reads the global configuration only, and it writes the tool hook
+whatever that says. If a project file sets `on_mismatch = "handover"` and the
+global one does not, the assistant is told on every prompt and tool calls are
+refused, because the hook decides from the settings of the session's
+directory.
 
 ## Names
 

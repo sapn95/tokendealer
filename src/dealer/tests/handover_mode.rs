@@ -368,3 +368,49 @@ fn a_handed_over_task_is_never_refused() {
     machine.set(DEPTH_ENV, "1");
     assert!(allowed(&machine, &shell_call(&machine, "ls")));
 }
+
+/// Every file below `dir` with its bytes, by path.
+fn files_below(dir: &Path) -> BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                found.insert(path.clone(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_tool_call_that_is_answered_with_nothing_writes_no_state() {
+    // The tool hook is installed for every setting, so it runs before every
+    // tool call of every session. Where it has nothing to refuse it must
+    // leave the state directory exactly as it was, with or without a record.
+    for settings in ["brief = false", "brief = false\non_mismatch = \"ignore\""] {
+        let machine = machine_with(settings);
+        let prompt = claude_in_work(&machine, EventKind::PromptSubmit);
+        answer(&machine, &prompt);
+        let before = files_below(&machine.dirs.state_dir);
+        assert!(!before.is_empty(), "the prompt left a record");
+        for call in [
+            shell_call(&machine, "ls"),
+            tool_call(&machine, "Read", None),
+            Event {
+                session_id: Some("example-session-2".to_string()),
+                ..shell_call(&machine, "ls")
+            },
+            Event {
+                cwd: Some(machine.dir("elsewhere")),
+                ..shell_call(&machine, "ls")
+            },
+        ] {
+            assert!(allowed(&machine, &call), "{settings}");
+        }
+        assert_eq!(files_below(&machine.dirs.state_dir), before, "{settings}");
+    }
+}

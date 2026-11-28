@@ -50,7 +50,7 @@ fn on_windows_two_spellings_of_one_directory_are_one_directory() {
 }
 
 #[test]
-fn the_hook_file_holds_a_session_start_and_a_prompt_hook_as_pretty_json() {
+fn the_hook_file_holds_the_three_hooks_as_pretty_json() {
     let home = tempfile::tempdir().unwrap();
     let planned = plans(&config("", ""), home.path(), false);
     let expected = r#"{
@@ -67,6 +67,14 @@ fn the_hook_file_holds_a_session_start_and_a_prompt_hook_as_pretty_json() {
     {
       "name": "tokendealer: prompt",
       "trigger": "UserPromptSubmit",
+      "action": {
+        "type": "command",
+        "command": "/usr/local/bin/tokendealer hook kiro"
+      }
+    },
+    {
+      "name": "tokendealer: tool use",
+      "trigger": "PreToolUse",
       "action": {
         "type": "command",
         "command": "/usr/local/bin/tokendealer hook kiro"
@@ -94,43 +102,27 @@ fn the_command_reads_back_from_the_file_as_the_shell_has_to_get_it() {
 }
 
 #[test]
-fn settings_that_never_refuse_get_no_tool_hook() {
+fn every_setting_gets_the_tool_hook() {
+    // A project file can tighten any of these to a refusal, and the hook
+    // decides from the settings of the directory it runs in.
+    let all = ["SessionStart", "UserPromptSubmit", "PreToolUse"];
     let home = tempfile::tempdir().unwrap();
-    let settings = "unknown_profile = \"ask\"\non_mismatch = \"warn\"";
-    let planned = plans(&config(settings, ""), home.path(), false);
-    assert_eq!(triggers(&planned[0]), ["SessionStart", "UserPromptSubmit"]);
-}
-
-#[test]
-fn blocking_an_unknown_profile_adds_the_tool_hook() {
-    let home = tempfile::tempdir().unwrap();
-    let settings = "unknown_profile = \"block\"\non_mismatch = \"ignore\"";
-    let planned = plans(&config(settings, ""), home.path(), false);
-    let expected = ["SessionStart", "UserPromptSubmit", "PreToolUse"];
-    assert_eq!(triggers(&planned[0]), expected);
-}
-
-#[test]
-fn blocking_a_mismatch_adds_the_tool_hook() {
-    let home = tempfile::tempdir().unwrap();
-    let settings = "unknown_profile = \"ignore\"\non_mismatch = \"block\"";
-    let planned = plans(&config(settings, ""), home.path(), false);
-    let expected = ["SessionStart", "UserPromptSubmit", "PreToolUse"];
-    assert_eq!(triggers(&planned[0]), expected);
-}
-
-#[test]
-fn handing_over_on_a_mismatch_adds_the_tool_hook() {
-    let home = tempfile::tempdir().unwrap();
-    let settings = "unknown_profile = \"ignore\"\non_mismatch = \"handover\"";
-    let planned = plans(&config(settings, ""), home.path(), false);
-    let expected = ["SessionStart", "UserPromptSubmit", "PreToolUse"];
-    assert_eq!(triggers(&planned[0]), expected);
+    for settings in [
+        "",
+        "unknown_profile = \"ask\"\non_mismatch = \"warn\"",
+        "unknown_profile = \"ignore\"\non_mismatch = \"ignore\"",
+        "unknown_profile = \"block\"\non_mismatch = \"ignore\"",
+        "unknown_profile = \"ignore\"\non_mismatch = \"block\"",
+        "unknown_profile = \"ignore\"\non_mismatch = \"handover\"",
+    ] {
+        let planned = plans(&config(settings, ""), home.path(), false);
+        assert_eq!(triggers(&planned[0]), all, "{settings}");
+    }
 }
 
 #[test]
 fn the_tool_hook_is_named_and_runs_the_same_command() {
-    let content = hook_file("tokendealer hook kiro", true);
+    let content = hook_file("tokendealer hook kiro");
     let file: serde_json::Value = serde_json::from_str(&content).unwrap();
     let expected = json!({
         "name": "tokendealer: tool use",

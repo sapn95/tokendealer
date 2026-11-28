@@ -415,6 +415,37 @@ program with its arguments, and the names of the variables it would get and
 lose. A fifth, `keeps:`, follows when the pot passes a variable on. It never
 prints the prompt or the value of a variable.
 
+### Choosing the model
+
+The session that hands a task over decides which model the task needs.
+`tokendealer models` lists, pot by pot, what each client offers:
+
+```sh
+tokendealer models                  # every pot
+tokendealer models kiro-work --json
+tokendealer run --pot kiro-work --model claude-sonnet-5.5 -- review src/rank.rs
+```
+
+```text
+kiro-work (kiro): auto (default, 1x credits), claude-sonnet-5.5 (1.3x credits), claude-haiku-4.5 (0.4x credits)
+claude-private (claude-code): fable (alias), opus (alias), sonnet (alias)
+copilot-work (copilot): claude-sonnet-5.5, gpt-6.2-sol, …
+```
+
+The lists come from the clients themselves and ask no model anything. Kiro
+prints its models with their credit multiplier
+(`kiro-cli chat --list-models --format json`). Copilot names the models it
+knows in `copilot help config`; that list is the client's, and a seat may not
+offer all of them. Claude Code lists nothing, so its aliases from
+`claude --help` are shown; it also takes a model's full name. Kiro's and
+Copilot's lists are stored, and `run --model` then refuses a name the stored
+list does not have, so a typo fails before anything starts. A stored list
+only changes when `tokendealer models` runs again, so a model the client
+added since is refused until then. `--model` needs `--pot`, because a model
+name means something to one client only, and it is refused for a pot whose
+`args` already pick a model and for a name that starts with `-`. The default
+brief points at `tokendealer models` when a task can go elsewhere.
+
 ## What each client supports
 
 | Client | Measured on | Hooks | Usage comes from | Hand-over |
@@ -545,6 +576,7 @@ configuration file and the state directory when you are done.
 | `tokendealer profile [show\|set <name>\|unset]` | Which profile applies here and why, pin one, or take a pin back; `--this-session` pins the chat the command runs in |
 | `tokendealer run [options] [-- <task>]` | Hand a task to the best pot that can take one and print its answer |
 | `tokendealer refresh [<pot>...]` | Ask the clients themselves how much is used |
+| `tokendealer models [<pot>...] [--json]` | The models each pot's client offers, for `run --model` |
 | `tokendealer install <client> [--apply] [--remove]` | Show the hook files a client needs, write or remove them |
 | `tokendealer doctor` | Check configuration, state, clients and hook files; exits 1 when a check fails. A line that starts with `--` is a note and fails nothing |
 | `tokendealer config path\|example\|init\|check` | Work with the configuration file |

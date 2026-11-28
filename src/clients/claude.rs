@@ -1007,6 +1007,18 @@ impl Client for Claude {
         None
     }
 
+    /// The aliases `claude --help` names for `--model` (2.1.332), each for
+    /// the latest model of its kind. The client also takes a model's full
+    /// name, which no command of its own lists.
+    fn known_models(&self) -> Vec<crate::clients::Model> {
+        ["fable", "opus", "sonnet"]
+            .map(|id| crate::clients::Model {
+                id: id.to_string(),
+                note: Some("alias".to_string()),
+            })
+            .to_vec()
+    }
+
     /// Always `Ok(None)`: without a usage command there is no output to read.
     fn absorb_usage(&self, pot: &Pot, output: &str, ctx: &SourceCtx) -> Result<Option<Reading>> {
         let _ = (pot, output, ctx);

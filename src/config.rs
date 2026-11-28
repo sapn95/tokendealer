@@ -187,8 +187,9 @@ pub const TEXT_THRESHOLD: &str = "Pot {pot} has used {percent}% of its {window} 
 
 /// The last line of the brief, when another pot is the better choice.
 /// `{next}` and `{program}` are filled in.
-pub const TEXT_HANDOVER: &str =
-    "A self-contained task can go to {next} instead: pipe its text into `{program} run`.";
+pub const TEXT_HANDOVER: &str = "A self-contained task can go to {next} instead: pipe its text \
+     into `{program} run`. `{program} models` lists the models of each pot, for \
+     `run --pot <pot> --model <id>`.";
 
 /// What a read-only task is told about its access.
 pub const TEXT_ACCESS_READ: &str = "read-only. Do not change files and do not run commands.";

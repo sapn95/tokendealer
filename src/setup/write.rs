@@ -79,11 +79,13 @@ pub fn decide(ask: &mut dyn Ask, plan: &FilePlan, yes: bool, force: bool) -> Res
 
 /// Carry out `plan`. A new file is created for its owner only, in a
 /// directory made for its owner only, and one that appeared in the meantime
-/// is not written over. A file that is replaced is backed up first and ends
-/// with the same owner-only mode.
+/// is not written over. A file that is replaced is backed up first; its
+/// replacement is owner-only from its creation, so it is never readable by
+/// others while it is written. A write that fails leaves no file this run
+/// made.
 pub fn write(plan: &FilePlan, now: Unix) -> Result<Outcome> {
     if plan.before.is_some() {
-        let outcome = install::apply(plan, now)?;
+        let outcome = install::apply_private(plan, now)?;
         restrict(&plan.path)?;
         return Ok(outcome);
     }

@@ -181,8 +181,10 @@ pub(super) const MAX_LOG_BYTES: u64 = 1024 * 1024;
 
 /// Add `line` and a newline to the end of the log at `path`, creating it and
 /// the directories above it. The line goes out in one write to a file opened
-/// for appending, so two hooks that log at the same moment do not mix their
-/// lines. A log above [`MAX_LOG_BYTES`] is moved to `<name>.1` first.
+/// for appending. A log above [`MAX_LOG_BYTES`] is moved to `<name>.1`
+/// first. The caller holds the lock of the store, so that two hooks cannot
+/// both find the log too large and the second move the first one's new log
+/// over the old one.
 pub(super) fn append_line(path: &Path, line: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         create_dirs(dir)?;

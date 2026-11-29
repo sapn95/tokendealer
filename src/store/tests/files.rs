@@ -225,3 +225,61 @@ fn a_temporary_file_left_by_a_crashed_writer_does_not_break_reads() {
         .unwrap();
     assert_eq!(store.read::<u64>("count.json").unwrap(), Some(7 + 1));
 }
+
+#[test]
+fn a_log_is_only_ever_added_to() {
+    let (_dir, store) = store();
+    store.append("example.log", "one").unwrap();
+    store.append("example.log", "two").unwrap();
+    let text = fs::read_to_string(store.root().join("example.log")).unwrap();
+    assert_eq!(text, "one\ntwo\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_log_is_readable_by_its_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, store) = store();
+    store.append("example.log", "one").unwrap();
+    let meta = fs::metadata(store.root().join("example.log")).unwrap();
+    assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn a_log_above_its_bound_is_moved_aside_before_the_next_line() {
+    let (_dir, store) = store();
+    let log = store.root().join("example.log");
+    let full = "x".repeat(usize::try_from(MAX_LOG_BYTES).unwrap() + 1);
+    fs::write(&log, &full).unwrap();
+    store.append("example.log", "next").unwrap();
+    assert_eq!(fs::read_to_string(&log).unwrap(), "next\n");
+    let aside = store.root().join("example.log.1");
+    assert_eq!(fs::read_to_string(aside).unwrap(), full);
+}
+
+#[test]
+fn two_writers_that_find_the_log_too_large_keep_the_old_one_aside() {
+    let (_dir, store) = store();
+    let log = store.root().join("example.log");
+    let full = "x".repeat(usize::try_from(MAX_LOG_BYTES).unwrap() + 1);
+    fs::write(&log, &full).unwrap();
+    let root = store.root().to_path_buf();
+    let writers: Vec<_> = (0..8)
+        .map(|n| {
+            let root = root.clone();
+            thread::spawn(move || {
+                Store::open(&root)
+                    .unwrap()
+                    .patient()
+                    .append("example.log", &format!("line {n}"))
+                    .unwrap();
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.join().unwrap();
+    }
+    let aside = store.root().join("example.log.1");
+    assert_eq!(fs::read_to_string(aside).unwrap(), full);
+    assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 8);
+}

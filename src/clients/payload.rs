@@ -328,17 +328,29 @@ pub(crate) fn names_any(text: &str, words: &[String]) -> bool {
 }
 
 /// `word` in lower case, with `a`, `o` and `u` followed by a combining
-/// diaeresis written as `ä`, `ö` and `ü`.
+/// diaeresis written as `ä`, `ö` and `ü`, and `ß` written as `ss`, which is
+/// what an upper-case `SS` turns back into.
 fn folded(word: &str) -> String {
     word.to_lowercase()
         .replace("a\u{308}", "ä")
         .replace("o\u{308}", "ö")
         .replace("u\u{308}", "ü")
+        .replace('ß', "ss")
 }
 
-/// Whether `c` is one of the combining diacritical marks, U+0300 to U+036F.
+/// Whether `c` is a combining mark of one of the blocks Unicode keeps for
+/// them: the diacritical marks with their extended and supplementary blocks,
+/// those for symbols, and the half marks. A mark belongs to the word it
+/// stands in, so it never ends one.
 fn is_combining(c: char) -> bool {
-    ('\u{300}'..='\u{36f}').contains(&c)
+    matches!(
+        c,
+        '\u{300}'..='\u{36f}'
+            | '\u{1ab0}'..='\u{1aff}'
+            | '\u{1dc0}'..='\u{1dff}'
+            | '\u{20d0}'..='\u{20ff}'
+            | '\u{fe20}'..='\u{fe2f}'
+    )
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 #
 # It downloads the archive for this machine and the release's SHA256SUMS,
 # refuses an archive whose checksum does not match, and puts the program into
-# ~/.local/bin. TOKENDEALER_VERSION=v0.2.0 picks a release instead of the
+# ~/.local/bin. TOKENDEALER_VERSION=v0.3.0 picks a release instead of the
 # newest, TOKENDEALER_BIN_DIR another directory. Nothing runs as root.
 set -eu
 

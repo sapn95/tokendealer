@@ -84,6 +84,7 @@ fn event(client: ClientKind, kind: EventKind, cwd: &Path) -> Event {
         session_id: Some(SESSION.to_string()),
         cwd: Some(cwd.to_path_buf()),
         tool: None,
+        override_asked: false,
     }
 }
 
@@ -259,6 +260,7 @@ mod hook;
 mod linked_rules;
 mod mismatch;
 mod notices;
+mod overrides;
 mod pins;
 mod project;
 mod readings;

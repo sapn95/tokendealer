@@ -218,3 +218,60 @@ fn a_kind_of_value_that_json_has_not_is_an_error_that_says_what_was_expected() {
     assert!(text.contains("expected any value"), "{text}");
     assert!(input.contains("expected a tool input"), "{input}");
 }
+
+/// The words of the user who wrote the override feature.
+fn words() -> Vec<String> {
+    vec!["überstüre".to_string(), "überschtüre".to_string()]
+}
+
+#[test]
+fn an_override_word_counts_as_a_word_of_its_own_in_any_case() {
+    for prompt in [
+        "hook überstüre",
+        "Überstüre!",
+        "bitte (ÜBERSCHTÜRE), danke",
+        "überstüre\nund mach wyter",
+    ] {
+        assert!(names_any(prompt, &words()), "{prompt}");
+    }
+}
+
+#[test]
+fn an_override_word_inside_another_word_does_not_count() {
+    for prompt in ["überstürt", "nüberstüre", "überstüren", "", "hook bitte"] {
+        assert!(!names_any(prompt, &words()), "{prompt}");
+    }
+}
+
+#[test]
+fn a_diaeresis_written_as_a_combining_mark_is_the_same_letter() {
+    let decomposed = "hook u\u{308}berstu\u{308}re";
+    assert!(names_any(decomposed, &words()));
+    let configured = vec!["U\u{308}berstu\u{308}re".to_string()];
+    assert!(names_any("überstüre", &configured));
+}
+
+#[test]
+fn only_the_prompt_of_a_payload_is_looked_into() {
+    let words = words();
+    let prompt = r#"{"session_id":"s","prompt":"hook überstüre","cwd":"/x"}"#;
+    assert!(prompt_names_any(prompt, &words));
+    for elsewhere in [
+        r#"{"session_id":"überstüre","prompt":"hook","cwd":"/x"}"#,
+        r#"{"prompt":"hook","tool_response":"überstüre"}"#,
+        r#"{"prompt":{"text":"überstüre"}}"#,
+        r#"{"prompt":["überstüre"]}"#,
+        r#"{"transcript":{"prompt":"überstüre"}}"#,
+    ] {
+        assert!(!prompt_names_any(elsewhere, &words), "{elsewhere}");
+    }
+}
+
+#[test]
+fn without_words_or_without_an_object_nothing_is_found() {
+    let payload = r#"{"prompt":"überstüre"}"#;
+    assert!(!prompt_names_any(payload, &[]));
+    assert!(!prompt_names_any(r#"["überstüre"]"#, &words()));
+    assert!(!prompt_names_any("überstüre", &words()));
+    assert!(!prompt_names_any(r#"{"prompt":"überstüre""#, &words()));
+}

@@ -37,6 +37,14 @@ memory before it picks a variant. A payload
 that is not a JSON object is an error that says so and no more: the parser's
 own message is not passed on, because it can quote the payload.
 
+`settings.override_words` needs one fact about a prompt: whether the user
+wrote one of those words in it. When the list is not empty, the hook reads
+the payload a second time with a visitor that looks into the `prompt` member
+alone, checks the text the parser hands it, and keeps a yes or a no. The
+prompt never becomes a value of its own, and the answer is all that reaches
+the event. A session whose guard was lifted that way has the time of it in
+its record, and the override log names the session, never the prompt.
+
 A session record holds the pinned profile, the pot, the directory, when the
 session was last seen and the keys of the notices it was given. Nothing about
 its prompts is kept, not even how many there were. No record, block or context

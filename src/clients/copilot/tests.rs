@@ -79,6 +79,7 @@ fn event(kind: EventKind) -> Event {
         session_id: Some(SESSION.to_string()),
         cwd: Some(PathBuf::from("/home/example-user/src/example")),
         tool: None,
+        override_asked: false,
     }
 }
 

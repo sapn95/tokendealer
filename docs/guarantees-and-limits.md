@@ -15,7 +15,9 @@ budget), and a profile is a context that must not mix with another, such as
   starts talk to their own services as they always do.
 - Nothing of a prompt is stored. A hook reads the session id, the
   directory and the event name from its payload and skips the prompt unread
-  ([ADR 0006](adr/0006-the-text-of-a-prompt-is-never-stored.md)).
+  ([ADR 0006](adr/0006-the-text-of-a-prompt-is-never-stored.md)). With
+  `override_words` set, the prompt is looked at for those words inside the
+  parser, and only the answer, yes or no, is kept.
 - Hooks never stand in the way. Any error and any panic end in exit code
   0, and a watchdog ends the hook after 1.5 seconds. An answer that is being
   written then gets up to 500 ms more, so the end is not exact. A hook only
@@ -48,6 +50,10 @@ without asking, so the assistant can pin a profile wherever no rule answers.
 
 ## Handover mode and project files
 
+- `override_words` lifts the guard of a session for whoever can put a word in
+  its prompt. That is the user, and also whatever types into the user's
+  terminal. Choose a word that does not turn up in what you paste, and read
+  `overrides.log` now and then.
 - `on_mismatch = "handover"` is a guard rail like the rest. It refuses tool
   calls that are not a plain call of this program. It does not stop an
   assistant that is allowed a tool from `handover_tools` from misusing that

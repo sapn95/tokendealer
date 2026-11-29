@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use super::handover::handover_answer;
 use super::notices::usage_notices;
 use super::outside::{mismatch_key, outside_text};
+use super::overrides;
 use super::resolve::{effective_in, profile_in, resolved_dir, ruled};
 use super::session::{SessionPot, session_pot};
 use super::text::{block, context};
@@ -34,6 +35,8 @@ pub(super) struct Scene<'e> {
     pub(super) cwd: String,
     /// The tool of a tool-use event, as far as the payload named it.
     pub(super) tool: Option<&'e Tool>,
+    /// Whether the prompt of a prompt event asks to lift the guard.
+    pub(super) override_asked: bool,
 }
 
 impl<'e> Scene<'e> {
@@ -60,6 +63,7 @@ impl<'e> Scene<'e> {
             cwd: paths::normalize(&dir),
             dir,
             tool: event.tool.as_ref(),
+            override_asked: event.override_asked,
         })
     }
 
@@ -79,6 +83,7 @@ impl<'e> Scene<'e> {
             dir: self.dir.clone(),
             cwd: self.cwd.clone(),
             tool: self.tool,
+            override_asked: self.override_asked,
         }
     }
 }
@@ -190,6 +195,11 @@ impl Notes {
 ///    a block on a prompt and on tool use. `ignore`: nothing. The pots a
 ///    text names as allowed are the ids of the profile's pots, joined by
 ///    `, `.
+///    Before that, a session whose guard the user lifted with one of
+///    `settings.override_words` skips this step:
+///    its tool calls go through and are logged, and its prompt hears
+///    `texts.override_notice` once, under the key
+///    `override/<profile>/<pot id or none>`.
 /// 6. Tool use ends here, with nothing.
 /// 7. **The brief**, with `settings.brief`: on the first event that takes
 ///    context after the profile became known, once per session. It rests on
@@ -306,7 +316,14 @@ fn with_profile(
     let told = Told::of(world, scene, record);
     let pot = session_pot(world, scene.client);
     let mut notes = Notes::default();
-    if let Some(refusal) = mismatch_answer(world, scene, profile, pot, &told, &mut notes) {
+    if overrides::in_force(world, scene, profile, pot, record) {
+        if scene.kind == EventKind::PreToolUse {
+            overrides::log_tool(world, scene, profile, pot);
+            return Decision::nothing();
+        }
+        let text = overrides::notice(world, profile, pot);
+        notes.once(&told, overrides::notice_key(profile, pot), &text);
+    } else if let Some(refusal) = mismatch_answer(world, scene, profile, pot, &told, &mut notes) {
         return refusal;
     }
     if scene.kind == EventKind::PreToolUse {

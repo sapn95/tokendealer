@@ -51,9 +51,9 @@ mod sweep;
 
 pub use keys::{reading_key, safe_name, session_key, sessions_dir};
 pub use lock::PATIENT_LOCK_WAIT;
-pub use records::{PINS, Pins, SESSION_TTL_DAYS, Session};
+pub use records::{OVERRIDES_LOG, PINS, Pins, SESSION_TTL_DAYS, Session};
 
-use files::{invalid, load, load_strict, save, save_strict};
+use files::{append_line, invalid, load, load_strict, save, save_strict};
 use keys::key_fault;
 use lock::{LOCK_WAIT, acquire};
 
@@ -192,6 +192,15 @@ impl Store {
         let result = change(&mut value);
         save_strict(&path, &value)?;
         Ok(result)
+    }
+
+    /// Add one line to the log `key`, a plain text file below the root that
+    /// is only ever added to. On Unix the file is readable by its owner only.
+    /// A log above one MiB is moved to `<key>.1` first, replacing an older
+    /// one there. The caller makes the line: it must hold no newline, and no
+    /// text from a prompt or a tool input.
+    pub fn append(&self, key: &str, line: &str) -> Result<()> {
+        append_line(&self.path(key)?, line)
     }
 
     /// Delete the records directly inside the directory `dir_key` that were

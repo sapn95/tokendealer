@@ -129,6 +129,7 @@ fn what_is_written_is_read_back() {
         cwd: Some("/home/example-user/work/example".to_string()),
         last_seen: THEN + 60,
         notified: vec!["brief".to_string()],
+        override_since: Some(THEN + 30),
     };
     let key = session_key(ClientKind::Kiro, SESSION_ID);
     store.write(&key, &session).unwrap();

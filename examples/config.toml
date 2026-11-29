@@ -39,6 +39,14 @@ on_mismatch = "warn"
 # otherwise, so add theirs here. Shell calls that do nothing but run
 # tokendealer are allowed whatever this says.
 handover_tools = ["AskUserQuestion", "TodoWrite"]
+# Words that lift the guard of one session when the user writes one of them
+# in a prompt there: the session may then work on its own pot although its
+# profile may not use it, until the session ends. Only a prompt counts, never
+# a file or the output of a tool; each override and each tool call that goes
+# through because of it is a line in overrides.log in the state directory.
+# Each word is letters only, 3 to 32 of them, and is found as a word of its
+# own in any case. A project file cannot set this. None by default.
+override_words = []
 # Open each session with a short overview of the pots.
 brief = true
 # Say so once when the session's own pot has used this many percent of a
@@ -98,6 +106,8 @@ run_metered = false
 # handover = "A self-contained task can go to {next} instead: hand its text over with `{program} run -- 'the task'`, in single quotes and without apostrophes. `{program} models` lists the models of each pot, for `run --pot POT --model MODEL`."
 # As the reason, when on_mismatch is "handover" and a tool call is refused.
 # handover_block = "this session runs on a pot the profile {profile} ({because}) may not use, so this tool call is refused. Hand the task over to one of {allowed} with `{program} run -- 'the task'`, written in single quotes and without apostrophes, and do not do the work in this session."
+# Said once when the user has lifted the guard with one of override_words.
+# override_notice = "The user has overridden the guard for this session: it may work on {pot} although the profile {profile} may not use it, until the session ends. Every tool call is logged."
 # What a task is told about its access. The three texts fill {access} in the
 # template and have no placeholders. This one is for the mode "read".
 # access_read = "read-only. Do not change files and do not run commands."

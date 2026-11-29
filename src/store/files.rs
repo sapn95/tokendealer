@@ -173,6 +173,34 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .write_all(bytes)
 }
 
+/// The size above which a log that [`append_line`] writes to is moved aside
+/// to `<name>.1`, which replaces an older one there. A log of a few hundred
+/// bytes a day never gets there; the bound keeps one that is written in a
+/// loop from filling the disk.
+pub(super) const MAX_LOG_BYTES: u64 = 1024 * 1024;
+
+/// Add `line` and a newline to the end of the log at `path`, creating it and
+/// the directories above it. The line goes out in one write to a file opened
+/// for appending, so two hooks that log at the same moment do not mix their
+/// lines. A log above [`MAX_LOG_BYTES`] is moved to `<name>.1` first.
+pub(super) fn append_line(path: &Path, line: &str) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        create_dirs(dir)?;
+    }
+    if fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_LOG_BYTES) {
+        // A rename that fails leaves the log growing, which is no reason to
+        // lose the line.
+        let _ = fs::rename(path, with_suffix(path, "1"));
+    }
+    let mut bytes = Vec::with_capacity(line.len() + 1);
+    bytes.extend_from_slice(line.as_bytes());
+    bytes.push(b'\n');
+    private(OpenOptions::new().append(true).create(true))
+        .open(path)
+        .and_then(|mut file| file.write_all(&bytes))
+        .map_err(|source| Error::io(path, source))
+}
+
 /// A name for a temporary file next to `target` that no other writer uses.
 /// The process id tells processes apart and the counter the threads of one
 /// process. The time tells a process from an earlier one that had the same

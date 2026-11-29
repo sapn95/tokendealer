@@ -46,6 +46,11 @@ pub struct Settings {
     /// `on_mismatch` is `handover`: the names the client gives them. Shell
     /// calls that run this program are allowed as well, whatever this says.
     pub handover_tools: Vec<String>,
+    /// Words that lift the mismatch guard of a session when the user writes
+    /// one of them in a prompt: from then on the session may work on its own
+    /// pot, and every such call is logged. Empty, the default, means no word
+    /// does. A project file cannot set this.
+    pub override_words: Vec<String>,
     /// Percent used at which the session's own pot is mentioned once.
     pub warn_at: Vec<u8>,
     /// Seconds a handed-over task may run.
@@ -92,6 +97,7 @@ impl Default for Settings {
                 .iter()
                 .map(ToString::to_string)
                 .collect(),
+            override_words: Vec::new(),
             warn_at: vec![80, 95],
             run_timeout_secs: 900,
             template: DEFAULT_TEMPLATE.to_string(),

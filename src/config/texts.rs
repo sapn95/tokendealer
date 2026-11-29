@@ -44,6 +44,10 @@ pub const TEXT_HANDOVER: &str = "A self-contained task can go to {next} instead:
 /// filled in.
 pub const TEXT_HANDOVER_BLOCK: &str = "this session runs on a pot the profile {profile} ({because}) may not use, so this tool call is refused. Hand the task over to one of {allowed} with `{program} run -- 'the task'`, written in single quotes and without apostrophes, and do not do the work in this session.";
 
+/// Said once when the user has lifted the mismatch guard of a session with
+/// one of `settings.override_words`. `{pot}` and `{profile}` are filled in.
+pub const TEXT_OVERRIDE: &str = "The user has overridden the guard for this session: it may work on {pot} although the profile {profile} may not use it, until the session ends. Every tool call is logged.";
+
 /// What a read-only task is told about its access.
 pub const TEXT_ACCESS_READ: &str = "read-only. Do not change files and do not run commands.";
 
@@ -80,6 +84,8 @@ pub struct Texts {
     pub handover: String,
     /// See [`TEXT_HANDOVER_BLOCK`].
     pub handover_block: String,
+    /// See [`TEXT_OVERRIDE`].
+    pub override_notice: String,
     /// See [`TEXT_ACCESS_READ`].
     pub access_read: String,
     /// See [`TEXT_ACCESS_WRITE`].
@@ -100,6 +106,7 @@ impl Default for Texts {
             threshold: TEXT_THRESHOLD.to_string(),
             handover: TEXT_HANDOVER.to_string(),
             handover_block: TEXT_HANDOVER_BLOCK.to_string(),
+            override_notice: TEXT_OVERRIDE.to_string(),
             access_read: TEXT_ACCESS_READ.to_string(),
             access_write: TEXT_ACCESS_WRITE.to_string(),
             access_full: TEXT_ACCESS_FULL.to_string(),
@@ -121,7 +128,7 @@ impl Texts {
     /// Every text with its key in the file and the placeholders that are
     /// filled in where it is said. The check reads them from this table and
     /// from nowhere else.
-    pub(super) fn all(&self) -> [(&'static str, &str, &'static [&'static str]); 11] {
+    pub(super) fn all(&self) -> [(&'static str, &str, &'static [&'static str]); 12] {
         [
             ("ask", &self.ask, &["profiles", "command"]),
             ("block", &self.block, &["cwd", "profiles", "command"]),
@@ -150,6 +157,11 @@ impl Texts {
                 "handover_block",
                 &self.handover_block,
                 &["profile", "because", "allowed", "program"],
+            ),
+            (
+                "override_notice",
+                &self.override_notice,
+                &["pot", "profile"],
             ),
             ("access_read", &self.access_read, &[]),
             ("access_write", &self.access_write, &[]),

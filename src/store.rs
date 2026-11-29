@@ -198,9 +198,13 @@ impl Store {
     /// is only ever added to. On Unix the file is readable by its owner only.
     /// A log above one MiB is moved to `<key>.1` first, replacing an older
     /// one there. The caller makes the line: it must hold no newline, and no
-    /// text from a prompt or a tool input.
+    /// text from a prompt or a tool input. The size check, the move and the
+    /// write happen under the lock of the store, which is waited for as in
+    /// [`Store::update_strict`].
     pub fn append(&self, key: &str, line: &str) -> Result<()> {
-        append_line(&self.path(key)?, line)
+        let path = self.path(key)?;
+        let _lock = self.lock()?;
+        append_line(&path, line)
     }
 
     /// Delete the records directly inside the directory `dir_key` that were

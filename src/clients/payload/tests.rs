@@ -275,3 +275,25 @@ fn without_words_or_without_an_object_nothing_is_found() {
     assert!(!prompt_names_any("überstüre", &words()));
     assert!(!prompt_names_any(r#"{"prompt":"überstüre""#, &words()));
 }
+
+#[test]
+fn a_sharp_s_and_its_upper_case_spelling_are_the_same_word() {
+    let words = vec!["straße".to_string()];
+    for prompt in ["STRASSE", "Strasse", "straße"] {
+        assert!(names_any(prompt, &words), "{prompt}");
+    }
+}
+
+#[test]
+fn a_combining_mark_of_any_block_keeps_the_word_whole() {
+    let words = vec!["override".to_string()];
+    for prompt in [
+        "override\u{1ab0}x",
+        "override\u{1dc0}x",
+        "override\u{20d0}x",
+        "override\u{fe20}x",
+    ] {
+        assert!(!names_any(prompt, &words), "{prompt:?}");
+    }
+    assert!(names_any("Override!", &words));
+}

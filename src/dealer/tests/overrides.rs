@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::store::OVERRIDES_LOG;
-use crate::time;
+use crate::time::{self, Unix};
 
 /// Handover mode with an override word, and the brief out of the way.
 const HANDOVER: &str =
@@ -153,4 +153,23 @@ fn an_override_that_cannot_be_logged_is_not_given() {
     fs::create_dir_all(machine.store.root().join(OVERRIDES_LOG)).unwrap();
     answer(&machine, &prompt(&machine, true));
     assert!(answer(&machine, &write_call(&machine)).block.is_some());
+}
+
+#[test]
+fn a_blocked_prompt_stays_blocked_when_its_override_cannot_be_logged() {
+    let machine =
+        machine_with("on_mismatch = \"block\"\nbrief = false\noverride_words = [\"überstüre\"]");
+    fs::create_dir_all(machine.store.root().join(OVERRIDES_LOG)).unwrap();
+    assert!(answer(&machine, &prompt(&machine, true)).block.is_some());
+    assert!(answer(&machine, &write_call(&machine)).block.is_some());
+    assert_eq!(record_or_none(&machine), None);
+}
+
+/// The time of the override in the record of the session, when it has one.
+fn record_or_none(machine: &Machine) -> Option<Unix> {
+    machine
+        .store
+        .session(ClientKind::ClaudeCode, SESSION)
+        .unwrap()
+        .and_then(|record| record.override_since)
 }

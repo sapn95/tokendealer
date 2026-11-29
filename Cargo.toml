@@ -1,6 +1,6 @@
 [package]
 name = "tokendealer"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 description = "Knows what each coding-assistant subscription has left, keeps work and private apart, and hands tasks to the official CLIs"

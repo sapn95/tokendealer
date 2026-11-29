@@ -20,7 +20,7 @@ or read [clients.md](clients.md).
 
 The script puts the program into `~/.local/bin` and refuses an archive whose
 checksum does not match the release's `SHA256SUMS`. `TOKENDEALER_BIN_DIR`
-picks another directory, `TOKENDEALER_VERSION=v0.2.0` another release.
+picks another directory, `TOKENDEALER_VERSION=v0.3.0` another release.
 
 ## Archives and attestation
 
@@ -30,7 +30,7 @@ binary is linked statically against musl and runs on any distribution, the
 Windows one carries its C runtime. GitHub attests where every file was built:
 
 ```sh
-gh attestation verify tokendealer-v0.2.0-aarch64-apple-darwin.tar.gz -R sapn95/tokendealer
+gh attestation verify tokendealer-v0.3.0-aarch64-apple-darwin.tar.gz -R sapn95/tokendealer
 ```
 
 The Windows executables are signed through SignPath Foundation once its

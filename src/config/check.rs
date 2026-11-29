@@ -78,6 +78,16 @@ impl Settings {
                 quote(tool)
             ));
         }
+        if let Some(word) = self
+            .override_words
+            .iter()
+            .find(|word| !valid_override_word(word))
+        {
+            return invalid(format!(
+                "settings.override_words has {}; {OVERRIDE_WORD_RULE}",
+                quote(word)
+            ));
+        }
         match self.env_clear.iter().find(|entry| !valid_pattern(entry)) {
             Some(entry) => invalid(format!(
                 "settings.env_clear has {}; {PATTERN_RULE}",
@@ -134,6 +144,16 @@ pub(super) const TOOL_RULE: &str = "an entry is the name a client gives a tool: 
 pub(super) fn valid_tool(name: &str) -> bool {
     let printable = |c: char| !c.is_whitespace() && !c.is_control();
     (1..=128).contains(&name.chars().count()) && name.chars().all(printable)
+}
+
+/// What an entry of `override_words` has to be, for the message that refuses
+/// one.
+pub(super) const OVERRIDE_WORD_RULE: &str = "an entry is one word of letters only, 3 to 32 of them";
+
+/// Whether `word` may stand in `override_words`: one word of letters, long
+/// enough that it is not typed by accident as part of another sentence.
+pub(super) fn valid_override_word(word: &str) -> bool {
+    (3..=32).contains(&word.chars().count()) && word.chars().all(char::is_alphabetic)
 }
 
 /// Whether `name` can be the name of an environment variable on every system.

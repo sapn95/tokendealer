@@ -56,7 +56,8 @@ fn every_setting_can_be_set() {
                    on_mismatch = \"ignore\"\nbrief = false\nwarn_at = [50]\n\
                    run_timeout_secs = 60\ntemplate = \"Do this: {task}\"\n\
                    max_mode = \"write\"\nrun_metered = true\n\
-                   env_clear = [\"EXAMPLE_*\", \"EXAMPLE_TOKEN\"]";
+                   env_clear = [\"EXAMPLE_*\", \"EXAMPLE_TOKEN\"]\n\
+                   override_words = [\"override\"]";
     let config = Config::parse(&with("warn_at = [80, 95]", all)).unwrap();
     let expected = Settings {
         unknown_profile: UnknownProfile::Block,
@@ -64,6 +65,7 @@ fn every_setting_can_be_set() {
         on_mismatch: OnMismatch::Ignore,
         brief: false,
         handover_tools: Settings::default().handover_tools,
+        override_words: vec!["override".to_string()],
         warn_at: vec![50],
         run_timeout_secs: 60,
         template: "Do this: {task}".to_string(),

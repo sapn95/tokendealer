@@ -136,3 +136,39 @@ fn the_example_commands_of_the_default_texts_pass_the_command_grammar() {
         }
     }
 }
+
+#[test]
+fn no_word_overrides_the_guard_unless_the_file_names_one() {
+    assert_eq!(Settings::default().override_words, [] as [String; 0]);
+    let config = Config::parse(&with_setting(
+        "override_words = [\"überstüre\", \"Override\"]",
+    ))
+    .unwrap();
+    assert_eq!(config.settings.override_words, ["überstüre", "Override"]);
+}
+
+#[test]
+fn an_override_word_is_one_word_of_letters_long_enough_not_to_be_typed_by_chance() {
+    for word in ["ok", "two words", "über-stüre", "x1y", "", &"a".repeat(33)] {
+        let message = refusal(&with_setting(&format!("override_words = [{word:?}]")));
+        assert!(
+            message.contains("settings.override_words"),
+            "{word}: {message}"
+        );
+    }
+    for word in ["yes", "überschtüre", "OVERRIDE", &"a".repeat(32)] {
+        assert!(
+            Config::parse(&with_setting(&format!("override_words = [{word:?}]"))).is_ok(),
+            "{word}"
+        );
+    }
+}
+
+#[test]
+fn the_override_notice_may_name_the_pot_and_the_profile_only() {
+    let ok = "[settings.texts]\noverride_notice = \"{pot} for {profile}\"";
+    assert!(Config::parse(&with("warn_at = [80, 95]", ok)).is_ok());
+    let bad = "[settings.texts]\noverride_notice = \"{allowed}\"";
+    let message = refusal(&with("warn_at = [80, 95]", bad));
+    assert!(message.contains("override_notice"), "{message}");
+}

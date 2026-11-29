@@ -134,6 +134,47 @@ No other part of the program allows commands of itself. A session without a
 profile under `unknown_profile = "block"` has every tool call refused, so the
 user records the answer with `profile set` in their own terminal.
 
+## Overriding the guard for one session
+
+Sometimes the work has to happen in the session on the wrong subscription
+anyway: a token that runs out in ten minutes, a client that cannot reach what
+the task needs. For that, `settings.override_words` names words that lift the
+guard of one session:
+
+```toml
+[settings]
+on_mismatch = "handover"
+override_words = ["override"]
+```
+
+When the user writes one of the words in a prompt of a session that is
+outside its profile, that session is let alone until it ends:
+
+- Its tool calls go through, and its prompts no longer get the mismatch text.
+  It hears `texts.override_notice` once instead.
+- The override holds in `block` mode as well, and the prompt that carries the
+  word is not refused. With `on_mismatch = "ignore"`, or on a pot the profile
+  may use, there is nothing to lift and nothing is logged.
+- Every override is one line in `overrides.log` in the state directory, and
+  so is every tool call that goes through because of it: the time, the
+  client, the session id, the profile, the pot and, for a call, the tool's
+  name. Nothing of the prompt or of the tool input is in it. A log above
+  1 MiB is moved to `overrides.log.1`.
+- An override that cannot be logged is not given. Neither is one in a session
+  without an id: there would be no record to hold it.
+- It ends with the session record, which goes seven days after the last
+  prompt. `profile unpin` does not end it; a new session starts guarded.
+
+Only the prompt counts. The hook looks for the word in the `prompt` member of
+a prompt event and nowhere else, so a file the assistant reads or the output
+of a tool cannot lift the guard. A word counts as a word of its own, without
+regard to case: `override` is found in `Override!`, not in `overrides`. A
+vowel with a combining diaeresis counts as the same vowel written as one
+character. What the user pastes into a prompt is part of it, and so is text
+another program types into the terminal of the session. The words are letters
+only, 3 to 32 of them, and the list is empty by default. A project file cannot
+set it.
+
 ## How a session writes a hand-over command
 
 Write the task in single quotes and leave out apostrophes. Put no backslash,

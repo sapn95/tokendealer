@@ -115,6 +115,7 @@ fn event(kind: EventKind) -> Event {
         session_id: Some(SESSION.to_string()),
         cwd: Some(PathBuf::from(CWD)),
         tool: None,
+        override_asked: false,
     }
 }
 

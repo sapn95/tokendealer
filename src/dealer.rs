@@ -11,7 +11,7 @@
 //! draws from, `resolve` its profile, `readings` what the pots have left;
 //! `hook` puts those together into an answer, with `unprofiled`,
 //! `outside` and `notices` holding the three kinds of notice and `brief`
-//! the overview; `pins` changes what `resolve` reads; `text` makes the
+//! the overview; `overrides` lifts the guard of a session at the user's word; `pins` changes what `resolve` reads; `text` makes the
 //! words.
 
 mod brief;
@@ -19,6 +19,7 @@ mod handover;
 mod hook;
 mod notices;
 mod outside;
+mod overrides;
 mod pins;
 mod readings;
 mod resolve;

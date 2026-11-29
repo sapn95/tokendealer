@@ -6,7 +6,9 @@
 use std::fmt;
 
 use serde::Deserialize;
-use serde::de::{DeserializeOwned, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{
+    DeserializeOwned, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor,
+};
 
 use crate::clients::Tool;
 use crate::error::{Error, Result};
@@ -199,6 +201,144 @@ pub(super) fn tool_of(name: Option<String>, command: Option<String>) -> Option<T
         name: name.unwrap_or_default(),
         command,
     })
+}
+
+/// The member of a prompt payload that holds the prompt. Claude Code, Kiro
+/// and Copilot all call it so.
+const PROMPT: &str = "prompt";
+
+/// Whether the prompt of `payload` holds one of `words` as a word of its own,
+/// without regard to case. The prompt is looked at inside the parser, as the
+/// text the parser hands over, and never becomes a value of its own: the
+/// answer is all that is kept of it (ADR 0006). A payload that is no JSON
+/// object, or has no prompt that is text, holds none.
+pub(crate) fn prompt_names_any(payload: &str, words: &[String]) -> bool {
+    if words.is_empty() || !payload.trim_start().starts_with('{') {
+        return false;
+    }
+    let mut parser = serde_json::Deserializer::from_str(payload);
+    parser
+        .deserialize_map(PromptVisitor { words })
+        .unwrap_or(false)
+}
+
+/// Goes through the members of a payload and looks into `prompt` only.
+struct PromptVisitor<'w> {
+    /// The words looked for.
+    words: &'w [String],
+}
+
+impl<'de> Visitor<'de> for PromptVisitor<'_> {
+    type Value = bool;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a hook payload")
+    }
+
+    fn visit_map<A>(self, mut map: A) -> std::result::Result<bool, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut found = false;
+        while let Some(key) = map.next_key::<String>()? {
+            if key == PROMPT {
+                found |= map.next_value_seed(WordSeed { words: self.words })?;
+            } else {
+                map.next_value::<IgnoredAny>()?;
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// Reads one member and answers whether it is text that holds one of the
+/// words. Any other kind of value is read past.
+struct WordSeed<'w> {
+    /// The words looked for.
+    words: &'w [String],
+}
+
+impl<'de> DeserializeSeed<'de> for WordSeed<'_> {
+    type Value = bool;
+
+    fn deserialize<D>(self, deserializer: D) -> std::result::Result<bool, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for WordSeed<'_> {
+    type Value = bool;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("any value")
+    }
+
+    fn visit_str<E>(self, text: &str) -> std::result::Result<bool, E> {
+        Ok(names_any(text, self.words))
+    }
+
+    fn visit_bool<E>(self, _: bool) -> std::result::Result<bool, E> {
+        Ok(false)
+    }
+
+    fn visit_i64<E>(self, _: i64) -> std::result::Result<bool, E> {
+        Ok(false)
+    }
+
+    fn visit_u64<E>(self, _: u64) -> std::result::Result<bool, E> {
+        Ok(false)
+    }
+
+    fn visit_f64<E>(self, _: f64) -> std::result::Result<bool, E> {
+        Ok(false)
+    }
+
+    fn visit_unit<E>(self) -> std::result::Result<bool, E> {
+        Ok(false)
+    }
+
+    fn visit_seq<A>(self, seq: A) -> std::result::Result<bool, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        IgnoredAny.visit_seq(seq).map(|_| false)
+    }
+
+    fn visit_map<A>(self, map: A) -> std::result::Result<bool, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        IgnoredAny.visit_map(map).map(|_| false)
+    }
+}
+
+/// Whether `text` holds one of `words` as a word of its own. A word is a run
+/// of letters, digits and combining marks; case does not count, and a vowel
+/// written with a combining diaeresis counts as the same vowel written as one
+/// character, as some keyboards and systems send it. So `überstüre` is found
+/// in `Hook überstüre!`, and not in `überstürt`.
+pub(crate) fn names_any(text: &str, words: &[String]) -> bool {
+    let wanted: Vec<String> = words.iter().map(|word| folded(word)).collect();
+    text.split(|c: char| !(c.is_alphanumeric() || is_combining(c)))
+        .filter(|word| !word.is_empty())
+        .any(|word| wanted.contains(&folded(word)))
+}
+
+/// `word` in lower case, with `a`, `o` and `u` followed by a combining
+/// diaeresis written as `ä`, `ö` and `ü`.
+fn folded(word: &str) -> String {
+    word.to_lowercase()
+        .replace("a\u{308}", "ä")
+        .replace("o\u{308}", "ö")
+        .replace("u\u{308}", "ü")
+}
+
+/// Whether `c` is one of the combining diacritical marks, U+0300 to U+036F.
+fn is_combining(c: char) -> bool {
+    ('\u{300}'..='\u{36f}').contains(&c)
 }
 
 #[cfg(test)]

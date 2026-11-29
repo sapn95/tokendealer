@@ -25,6 +25,8 @@ mod hook_files;
 pub mod kiro;
 mod logs;
 mod payload;
+
+pub(crate) use payload::prompt_names_any;
 mod pots;
 
 pub use discover::Siblings;
@@ -120,6 +122,10 @@ pub struct Event {
     pub cwd: Option<PathBuf>,
     /// The tool a tool-use event is about, when the payload names one.
     pub tool: Option<Tool>,
+    /// Whether the prompt of a prompt event holds one of
+    /// `settings.override_words`. The prompt is looked at for that alone,
+    /// inside the parser, and the answer is all that is kept of it.
+    pub override_asked: bool,
 }
 
 /// The tool a [`EventKind::PreToolUse`] event is about. Only the name and,

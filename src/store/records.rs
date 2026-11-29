@@ -15,6 +15,11 @@ use crate::time::Unix;
 /// The file that holds the directory pins.
 pub const PINS: &str = "pins.json";
 
+/// The log of overrides: one line when a user lifts the mismatch guard of a
+/// session, and one for each tool call that goes through because of it. See
+/// [`crate::dealer::handle`].
+pub const OVERRIDES_LOG: &str = "overrides.log";
+
 /// Days after which a session record nobody touched is removed: by the next
 /// session start of its client, see [`crate::dealer::handle`]. A record is
 /// touched by every prompt of its session. With the record goes what it
@@ -51,6 +56,10 @@ pub struct Session {
     /// Notices already given, so that each is given once.
     #[serde(default)]
     pub notified: Vec<String>,
+    /// When the user lifted the mismatch guard of this session with one of
+    /// `settings.override_words`. It holds for as long as the record does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub override_since: Option<Unix>,
 }
 
 impl Store {

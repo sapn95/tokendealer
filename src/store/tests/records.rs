@@ -182,6 +182,7 @@ fn a_session_record_with_fields_this_build_does_not_know_still_reads() {
         cwd: Some("/home/example-user/work/example".to_string()),
         last_seen: THEN + 60,
         notified: vec!["brief".to_string()],
+        override_since: None,
     };
     assert_eq!(
         store.session(ClientKind::Kiro, SESSION_ID).unwrap(),
@@ -201,5 +202,31 @@ fn a_session_record_holds_five_fields_and_nothing_about_prompts() {
     assert_eq!(
         fields,
         ["pinned_profile", "pot", "cwd", "last_seen", "notified"]
+    );
+}
+
+#[test]
+fn an_overridden_session_adds_only_the_time_of_the_override() {
+    let session = Session {
+        override_since: Some(THEN),
+        ..Session::default()
+    };
+    let written = serde_json::to_value(session).unwrap();
+    let fields: Vec<&str> = written
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            "pinned_profile",
+            "pot",
+            "cwd",
+            "last_seen",
+            "notified",
+            "override_since"
+        ]
     );
 }

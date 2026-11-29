@@ -86,3 +86,47 @@ fn a_hook_payload_that_cannot_be_read_is_an_error_for_the_caller_to_swallow() {
     });
     assert!(matches!(answer, Err(Error::Client(_))));
 }
+
+#[test]
+fn an_override_word_in_the_prompt_itself_lifts_the_guard_and_nothing_else_does() {
+    let config = CONFIG.replace(
+        "version = 1",
+        "version = 1\nsettings.on_mismatch = \"handover\"\nsettings.brief = false\n\
+         settings.override_words = [\"überstüre\"]",
+    );
+    let rig = Rig::new(Some(&config));
+    let cwd = rig.dir("work/example");
+    let hook = |payload: serde_json::Value| {
+        rig.scene(&cwd, |scene| {
+            answer(scene, ClientKind::ClaudeCode, None, &payload.to_string())
+        })
+        .unwrap()
+    };
+    let write = json!({
+        "session_id": "example-session-1",
+        "hook_event_name": "PreToolUse",
+        "cwd": cwd.to_string_lossy(),
+        "tool_name": "Write",
+        "tool_input": { "file_path": "überstüre", "content": "überstüre" },
+    });
+    assert!(hook(write.clone()).stdout.contains("\"deny\""));
+    let elsewhere = json!({
+        "session_id": "example-session-1",
+        "hook_event_name": "UserPromptSubmit",
+        "cwd": cwd.to_string_lossy(),
+        "prompt": "go on",
+        "transcript_path": "/tmp/überstüre",
+    });
+    assert!(!hook(elsewhere).stdout.contains("overridden"));
+    assert!(hook(write.clone()).stdout.contains("\"deny\""));
+    let asked = json!({
+        "session_id": "example-session-1",
+        "hook_event_name": "UserPromptSubmit",
+        "cwd": cwd.to_string_lossy(),
+        "prompt": "hook überstüre bitte",
+    });
+    let told = hook(asked).stdout;
+    assert!(told.contains("overridden the guard"), "{told}");
+    assert!(!told.contains("bitte"), "{told}");
+    assert_eq!(hook(write).stdout, "");
+}

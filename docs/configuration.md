@@ -65,6 +65,7 @@ The keys of `[settings]`, with their defaults:
 | `default_profile` | A profile to assume in that case. It wins over `unknown_profile`. | not set |
 | `on_mismatch` | What a hook does when a session runs on a pot its profile may not use: `warn`, `block`, `handover` or `ignore` | `warn` |
 | `handover_tools` | The tools a session on the wrong pot may still use when `on_mismatch` is `handover`, by the names its client gives them | `["AskUserQuestion", "TodoWrite"]` |
+| `override_words` | Words that lift the guard of one session when the user writes one in a prompt there; see [handover.md](handover.md#overriding-the-guard-for-one-session) | `[]` |
 | `brief` | Open each session with a short overview of the pots | `true` |
 | `warn_at` | Say so once when the session's own pot has used this many percent of a window. Each value is 1 to 99. | `[80, 95]` |
 | `run_timeout_secs` | Seconds a handed-over task may run, at least 1 | `900` |
@@ -90,7 +91,7 @@ The sentences tokendealer says live in `[settings.texts]`. Each has
 placeholders of its own, and one it does not have is an error that
 `tokendealer config check` names. The keys are `ask`, `block`, `block_notice`,
 `mismatch`, `unknown_pot`, `threshold`, `handover`, `handover_block`,
-`access_read`, `access_write` and `access_full`. The defaults are in `examples/config.toml`.
+`override_notice`, `access_read`, `access_write` and `access_full`. The defaults are in `examples/config.toml`.
 [ADR 0007](adr/0007-rules-and-wording-are-configuration.md) says why rules and
 wording are not in the code.
 

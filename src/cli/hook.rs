@@ -3,7 +3,7 @@
 use super::guard::read_payload;
 use super::output::Output;
 use super::scene::{Caller, Configuration, Scene, configuration};
-use crate::clients::{Client, ClientKind, Decision, EventKind};
+use crate::clients::{Client, ClientKind, Decision, EventKind, prompt_names_any};
 use crate::dealer;
 use crate::error::Result;
 
@@ -37,7 +37,12 @@ pub(super) fn answer(
         Some(dealer::HOOK_MAX_BYTES),
         Caller::Client,
         |world| {
-            let event = adapter.parse_event(event_arg, payload)?;
+            let mut event = adapter.parse_event(event_arg, payload)?;
+            // The words come from the user's own file: a project file cannot
+            // set them, so the configuration as loaded is the one to ask.
+            if event.kind == EventKind::PromptSubmit {
+                event.override_asked = prompt_names_any(payload, &config.settings.override_words);
+            }
             let decision = dealer::handle(world, &event);
             Ok(adapter.render(&event, &decision).into())
         },

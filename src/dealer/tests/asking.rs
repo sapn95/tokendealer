@@ -26,9 +26,14 @@ fn write_call(machine: &Machine, call: Option<&str>) -> Event {
     }
 }
 
-/// The end of the tool call `call` of that session.
+/// The end of the file tool call `call` of that session.
 fn call_ended(machine: &Machine, call: &str) -> Event {
+    let tool = Tool {
+        name: "Write".to_string(),
+        command: None,
+    };
     Event {
+        tool: Some(tool),
         tool_use_id: Some(call.to_string()),
         ..claude_in_work(machine, EventKind::PostToolUse)
     }
@@ -102,6 +107,7 @@ fn the_end_of_the_asked_call_lifts_the_guard_and_is_logged() {
         logged(&machine),
         [
             format!("override client=claude-code {session} by=dialog"),
+            format!("tool client=claude-code {session} tool=Write"),
             format!("tool client=claude-code {session} tool=Write"),
         ]
     );
@@ -226,4 +232,44 @@ fn a_session_on_its_own_pot_is_not_asked() {
         Decision::nothing()
     );
     assert_eq!(lifted_since(&machine), None);
+}
+
+#[test]
+fn a_subagent_hand_back_is_refused_and_not_asked() {
+    let machine = machine_with(ASKING);
+    let tool = Tool {
+        name: "SubagentHandback".to_string(),
+        command: None,
+    };
+    let call = Event {
+        tool: Some(tool),
+        tool_use_id: Some("toolu_1".to_string()),
+        ..claude_in_work(&machine, EventKind::PreToolUse)
+    };
+    let refused = answer(&machine, &call);
+    assert!(refused.block.is_some());
+    assert!(!refused.ask);
+}
+
+#[test]
+fn a_call_without_a_tool_name_is_refused_and_not_asked() {
+    let machine = machine_with(ASKING);
+    let call = Event {
+        tool_use_id: Some("toolu_1".to_string()),
+        ..claude_in_work(&machine, EventKind::PreToolUse)
+    };
+    let refused = answer(&machine, &call);
+    assert!(refused.block.is_some());
+    assert!(!refused.ask);
+}
+
+#[test]
+fn a_refused_question_does_not_keep_the_next_one_from_being_asked() {
+    let machine = machine_with(ASKING);
+    for n in 0..9 {
+        answer(&machine, &write_call(&machine, Some(&format!("toolu_{n}"))));
+    }
+    assert!(answer(&machine, &write_call(&machine, Some("toolu_9"))).ask);
+    answer(&machine, &call_ended(&machine, "toolu_9"));
+    assert!(lifted_since(&machine).is_some());
 }

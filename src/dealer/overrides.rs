@@ -32,6 +32,11 @@ use crate::time;
 /// the bound keeps a client that never ends a call from growing the record.
 const MAX_ASKED: usize = 8;
 
+/// Tools whose permission Claude Code may decide itself although a hook
+/// asks, so that a call of one could run without the user: in auto mode a
+/// subagent's hand-back is such a call. They are refused, never asked about.
+const NEVER_ASKED: [&str; 1] = ["SubagentHandback"];
+
 /// How a log line says the guard was lifted: by a word in a prompt.
 const BY_WORD: &str = "word";
 
@@ -95,6 +100,9 @@ pub(super) fn or_ask(
         && scene.kind == EventKind::PreToolUse
         && refusal.block.is_some()
         && (world.clients)(scene.client).can_ask(scene.kind)
+        && scene
+            .tool
+            .is_some_and(|tool| !NEVER_ASKED.contains(&tool.name.as_str()))
         && is_outside(profile, pot);
     if !asking {
         return refusal;
@@ -121,8 +129,9 @@ pub(super) fn or_ask(
 
 /// Lift the guard of the session in `scene` when the tool call that just
 /// ended is one that was put to the user: it ran, so the user said yes. The
-/// override is logged first and then written to the record, as
-/// [`in_force`] does; a call nobody asked about changes nothing.
+/// override is logged first, then the call it let through, and then the
+/// override is written to the record, as [`in_force`] does; a call nobody
+/// asked about changes nothing.
 pub(super) fn confirm(
     world: &World,
     scene: &Scene,
@@ -141,6 +150,7 @@ pub(super) fn confirm(
     if !asked || !log(world, scene, profile, pot, "override", Field::By(BY_DIALOG)) {
         return;
     }
+    log_tool(world, scene, profile, pot);
     let since = world.now;
     let _ = world.store.update_session(client, id, |record| {
         record.override_since.get_or_insert(since);

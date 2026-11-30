@@ -201,8 +201,12 @@ override_by_asking = true
   `PostToolUseFailure`) only when the call ran, and the id of the call ties
   it to the question. Run `tokendealer setup` after turning the setting on,
   because those two hooks are only installed then.
-- A call without an id, a session without an id, or a session record that
-  cannot be written is refused and not asked about.
+- The record keeps the ids of the last eight calls asked about and drops the
+  oldest, so refused questions never stop the next one. The call that was
+  let through is logged like every call after it.
+- A call without an id or a tool name, a session without an id, or a session
+  record that cannot be written is refused and not asked about. So is
+  `SubagentHandback`, which Claude Code decides itself in auto mode.
 - In `block` mode a prompt is still refused, so the setting only reaches
   tool calls there. A project file cannot set it.
 

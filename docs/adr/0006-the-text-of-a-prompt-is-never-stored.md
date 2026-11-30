@@ -45,8 +45,10 @@ prompt never becomes a value of its own, and the answer is all that reaches
 the event. A session whose guard was lifted that way has the time of it in
 its record, and the override log names the session, never the prompt.
 `settings.override_by_asking` keeps the client's ids of the tool calls it put
-to the user, up to eight, until one of them ends; an id says nothing about
-the call.
+to the user, up to eight, until one of them ends. An id is kept as
+`safe_name` writes it: ASCII letters, digits, `.`, `_` and `-`, at most 80 of
+them. Claude Code's ids are `toolu_` and a random part, which says nothing
+about the call.
 
 A session record holds the pinned profile, the pot, the directory, when the
 session was last seen and the keys of the notices it was given. Nothing about

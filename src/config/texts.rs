@@ -48,6 +48,11 @@ pub const TEXT_HANDOVER_BLOCK: &str = "this session runs on a pot the profile {p
 /// one of `settings.override_words`. `{pot}` and `{profile}` are filled in.
 pub const TEXT_OVERRIDE: &str = "The user has overridden the guard for this session: it may work on {pot} although the profile {profile} may not use it, until the session ends. Every tool call is logged.";
 
+/// The question put to the user in the client's permission prompt, instead
+/// of refusing a tool call, when `settings.override_by_asking` is on.
+/// `{pot}`, `{profile}` and `{because}` are filled in.
+pub const TEXT_OVERRIDE_ASK: &str = "this session runs on {pot}, which the profile {profile} ({because}) may not use. Yes runs this call and lifts the guard for the rest of the session, and every tool call is logged. No refuses it.";
+
 /// What a read-only task is told about its access.
 pub const TEXT_ACCESS_READ: &str = "read-only. Do not change files and do not run commands.";
 
@@ -86,6 +91,8 @@ pub struct Texts {
     pub handover_block: String,
     /// See [`TEXT_OVERRIDE`].
     pub override_notice: String,
+    /// See [`TEXT_OVERRIDE_ASK`].
+    pub override_ask: String,
     /// See [`TEXT_ACCESS_READ`].
     pub access_read: String,
     /// See [`TEXT_ACCESS_WRITE`].
@@ -107,6 +114,7 @@ impl Default for Texts {
             handover: TEXT_HANDOVER.to_string(),
             handover_block: TEXT_HANDOVER_BLOCK.to_string(),
             override_notice: TEXT_OVERRIDE.to_string(),
+            override_ask: TEXT_OVERRIDE_ASK.to_string(),
             access_read: TEXT_ACCESS_READ.to_string(),
             access_write: TEXT_ACCESS_WRITE.to_string(),
             access_full: TEXT_ACCESS_FULL.to_string(),
@@ -128,7 +136,7 @@ impl Texts {
     /// Every text with its key in the file and the placeholders that are
     /// filled in where it is said. The check reads them from this table and
     /// from nowhere else.
-    pub(super) fn all(&self) -> [(&'static str, &str, &'static [&'static str]); 12] {
+    pub(super) fn all(&self) -> [(&'static str, &str, &'static [&'static str]); 13] {
         [
             ("ask", &self.ask, &["profiles", "command"]),
             ("block", &self.block, &["cwd", "profiles", "command"]),
@@ -162,6 +170,11 @@ impl Texts {
                 "override_notice",
                 &self.override_notice,
                 &["pot", "profile"],
+            ),
+            (
+                "override_ask",
+                &self.override_ask,
+                &["pot", "profile", "because"],
             ),
             ("access_read", &self.access_read, &[]),
             ("access_write", &self.access_write, &[]),

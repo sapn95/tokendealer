@@ -24,6 +24,8 @@ fn every_event_name_the_client_documents_has_its_own_kind() {
         ("SessionStart", EventKind::SessionStart),
         ("UserPromptSubmit", EventKind::PromptSubmit),
         ("PreToolUse", EventKind::PreToolUse),
+        ("PostToolUse", EventKind::PostToolUse),
+        ("PostToolUseFailure", EventKind::PostToolUse),
         ("Stop", EventKind::Stop),
         ("SessionEnd", EventKind::SessionEnd),
     ];
@@ -35,7 +37,7 @@ fn every_event_name_the_client_documents_has_its_own_kind() {
 
 #[test]
 fn an_event_name_that_is_not_acted_on_is_other() {
-    for name in ["PostToolUse", "Notification", "sessionstart"] {
+    for name in ["PermissionRequest", "Notification", "sessionstart"] {
         let parsed = Claude.parse_event(None, &payload_named(name)).unwrap();
         assert_eq!(parsed.kind, EventKind::Other, "{name}");
     }
@@ -297,5 +299,58 @@ fn an_answer_is_valid_json_whatever_the_text_holds() {
     for (kind, pointer, expected) in pointers {
         let answer: Value = serde_json::from_str(&stdout(kind, &both)).unwrap();
         assert_eq!(answer.pointer(pointer), Some(&Value::from(expected)));
+    }
+}
+
+#[test]
+fn a_question_on_a_tool_call_asks_for_permission() {
+    let asked = Decision {
+        ask: true,
+        ..decision(Some("Example question"), None)
+    };
+    assert_eq!(
+        stdout(EventKind::PreToolUse, &asked),
+        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Example question"}}"#
+    );
+}
+
+#[test]
+fn the_end_of_a_tool_call_is_answered_with_nothing() {
+    let refused = decision(Some("Example reason"), Some("Example context"));
+    assert_eq!(stdout(EventKind::PostToolUse, &refused), "");
+}
+
+#[test]
+fn a_tool_event_carries_the_id_of_its_call() {
+    for name in ["PreToolUse", "PostToolUse", "PostToolUseFailure"] {
+        let mut payload: Value = serde_json::from_str(&payload_named(name)).unwrap();
+        payload["tool_use_id"] = Value::from("toolu_example");
+        let parsed = Claude.parse_event(None, &payload.to_string()).unwrap();
+        assert_eq!(
+            parsed.tool_use_id.as_deref(),
+            Some("toolu_example"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_tool_use_id_that_is_not_text_is_none() {
+    let mut payload: Value = serde_json::from_str(&payload_named("PreToolUse")).unwrap();
+    payload["tool_use_id"] = json!({"id": "toolu_example"});
+    let parsed = Claude.parse_event(None, &payload.to_string()).unwrap();
+    assert_eq!(parsed.tool_use_id, None);
+}
+
+#[test]
+fn only_a_tool_call_can_be_asked_about() {
+    let kinds = [
+        (EventKind::SessionStart, false),
+        (EventKind::PromptSubmit, false),
+        (EventKind::PreToolUse, true),
+        (EventKind::PostToolUse, false),
+    ];
+    for (kind, asks) in kinds {
+        assert_eq!(Claude.can_ask(kind), asks, "{kind:?}");
     }
 }

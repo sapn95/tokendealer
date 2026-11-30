@@ -19,6 +19,7 @@ fn every_setting_that_differs_from_its_default_is_listed_with_its_value() {
                     on_mismatch = \"ignore\"\nbrief = false\nwarn_at = [50]\n\
                     run_timeout_secs = 60\nmax_mode = \"full\"\nrun_metered = true\n\
                     env_clear = [\"EXAMPLE_*\"]\ndefault_profile = \"work\"\n\
+                    override_words = [\"example\"]\noverride_by_asking = true\n\
                     [[profile]]\nname = \"work\"\n";
     let config = Config::parse(text).unwrap();
     let expected = [
@@ -26,6 +27,8 @@ fn every_setting_that_differs_from_its_default_is_listed_with_its_value() {
         "default_profile = work",
         "on_mismatch = ignore",
         "brief = false",
+        "override_words = example",
+        "override_by_asking = true",
         "warn_at = [50]",
         "run_timeout_secs = 60",
         "max_mode = full",

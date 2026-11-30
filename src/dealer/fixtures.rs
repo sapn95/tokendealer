@@ -99,6 +99,8 @@ pub(crate) struct Fake {
     refuses_prompts: bool,
     /// Whether its hooks can refuse a tool call.
     refuses_tools: bool,
+    /// Whether its hooks can put a tool call to the user.
+    asks_tools: bool,
     /// Whether what a hook says on session start reaches its assistant.
     context_on_start: bool,
 }
@@ -114,6 +116,7 @@ static CLAUDE: Fake = Fake {
     usage_command: false,
     refuses_prompts: true,
     refuses_tools: true,
+    asks_tools: true,
     context_on_start: true,
 };
 
@@ -128,6 +131,7 @@ static KIRO: Fake = Fake {
     usage_command: false,
     refuses_prompts: false,
     refuses_tools: true,
+    asks_tools: false,
     context_on_start: true,
 };
 
@@ -143,6 +147,7 @@ static COPILOT: Fake = Fake {
     usage_command: true,
     refuses_prompts: false,
     refuses_tools: true,
+    asks_tools: false,
     context_on_start: false,
 };
 
@@ -249,6 +254,11 @@ impl Client for Fake {
             EventKind::PromptSubmit => self.refuses_prompts,
             _ => false,
         }
+    }
+
+    /// A tool call where the stand-in is one that asks.
+    fn can_ask(&self, kind: EventKind) -> bool {
+        kind == EventKind::PreToolUse && self.asks_tools
     }
 
     /// A prompt always, and a session start where the stand-in is one

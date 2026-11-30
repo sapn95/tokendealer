@@ -60,6 +60,11 @@ pub struct Session {
     /// `settings.override_words`. It holds for as long as the record does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub override_since: Option<Unix>,
+    /// The tool calls of this session that were put to the user under
+    /// `settings.override_by_asking`, by the client's id for each, newest
+    /// last. When one of them runs, the user said yes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub override_asked_for: Vec<String>,
 }
 
 impl Store {

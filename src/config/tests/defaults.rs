@@ -66,6 +66,7 @@ fn every_setting_can_be_set() {
         brief: false,
         handover_tools: Settings::default().handover_tools,
         override_words: vec!["override".to_string()],
+        override_by_asking: false,
         warn_at: vec![50],
         run_timeout_secs: 60,
         template: "Do this: {task}".to_string(),

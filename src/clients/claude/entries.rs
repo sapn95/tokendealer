@@ -4,7 +4,9 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use super::hooks::{PRE_TOOL_USE, PROMPT_SUBMIT, SESSION_START};
+use super::hooks::{
+    POST_TOOL_USE, POST_TOOL_USE_FAILURE, PRE_TOOL_USE, PROMPT_SUBMIT, SESSION_START,
+};
 use crate::error::{Error, Result};
 use crate::install;
 
@@ -14,6 +16,13 @@ use crate::install;
 /// tightened; so the hook is written whatever the global settings say. A
 /// tool hook that has nothing to refuse answers nothing and writes nothing.
 const HOOK_EVENTS: [&str; 3] = [SESSION_START, PROMPT_SUBMIT, PRE_TOOL_USE];
+
+/// The events after a tool call, hooked only while
+/// `settings.override_by_asking` is on: their end tells that the user let a
+/// call run that a hook had put to them. Only the global settings can turn
+/// asking on, so `install` can tell whether they are needed, and without
+/// them no process starts after every tool call.
+const AFTER_TOOL_EVENTS: [&str; 2] = [POST_TOOL_USE, POST_TOOL_USE_FAILURE];
 
 /// Seconds the client waits for one of our hooks.
 const HOOK_TIMEOUT_SECS: u64 = 5;
@@ -42,12 +51,14 @@ fn wrong_shape(path: &Path, member: &str) -> Error {
     ))
 }
 
-/// Put our entry into the list of every event in [`HOOK_EVENTS`], replacing
-/// an earlier one of ours. Lists of other events and entries of other tools
-/// stay as they are.
+/// Put our entry into the list of every event in [`HOOK_EVENTS`], and with
+/// `after_tools` of [`AFTER_TOOL_EVENTS`], replacing an earlier one of ours.
+/// Without `after_tools` an entry of ours for those events is taken out.
+/// Lists of other events and entries of other tools stay as they are.
 pub(super) fn put_hooks(
     settings: &mut Map<String, Value>,
     command: &str,
+    after_tools: bool,
     path: &Path,
 ) -> Result<()> {
     let hooks = settings
@@ -64,6 +75,19 @@ pub(super) fn put_hooks(
             return Err(wrong_shape(path, &format!("{HOOKS}.{event}")));
         };
         replace_ours(entries, Some(hook_entry(command)));
+    }
+    for event in AFTER_TOOL_EVENTS {
+        if after_tools {
+            let entries = hooks
+                .entry(event)
+                .or_insert_with(|| Value::Array(Vec::new()));
+            let Some(entries) = entries.as_array_mut() else {
+                return Err(wrong_shape(path, &format!("{HOOKS}.{event}")));
+            };
+            replace_ours(entries, Some(hook_entry(command)));
+        } else if hooks.get_mut(event).is_some_and(emptied_of_ours) {
+            hooks.shift_remove(event);
+        }
     }
     Ok(())
 }

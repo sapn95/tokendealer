@@ -85,6 +85,7 @@ fn event(client: ClientKind, kind: EventKind, cwd: &Path) -> Event {
         cwd: Some(cwd.to_path_buf()),
         tool: None,
         override_asked: false,
+        tool_use_id: None,
     }
 }
 
@@ -106,6 +107,7 @@ fn says(text: &str) -> Decision {
     Decision {
         block: None,
         context: Some(text.to_string()),
+        ask: false,
     }
 }
 
@@ -114,6 +116,7 @@ fn refuses(reason: &str) -> Decision {
     Decision {
         block: Some(reason.to_string()),
         context: None,
+        ask: false,
     }
 }
 
@@ -251,6 +254,7 @@ fn work_by_remote() -> Resolved {
     }
 }
 
+mod asking;
 mod brief;
 mod context_events;
 mod fixtures_link;

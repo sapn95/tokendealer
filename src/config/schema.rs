@@ -51,6 +51,11 @@ pub struct Settings {
     /// pot, and every such call is logged. Empty, the default, means no word
     /// does. A project file cannot set this.
     pub override_words: Vec<String>,
+    /// Whether a tool call that the guard would refuse is put to the user
+    /// instead, where the client can ask (Claude Code): yes runs it and
+    /// lifts the guard of the session as an override word does, no refuses
+    /// it. Off by default. A project file cannot set this.
+    pub override_by_asking: bool,
     /// Percent used at which the session's own pot is mentioned once.
     pub warn_at: Vec<u8>,
     /// Seconds a handed-over task may run.
@@ -98,6 +103,7 @@ impl Default for Settings {
                 .map(ToString::to_string)
                 .collect(),
             override_words: Vec::new(),
+            override_by_asking: false,
             warn_at: vec![80, 95],
             run_timeout_secs: 900,
             template: DEFAULT_TEMPLATE.to_string(),

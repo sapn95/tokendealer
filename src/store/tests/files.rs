@@ -130,6 +130,7 @@ fn what_is_written_is_read_back() {
         last_seen: THEN + 60,
         notified: vec!["brief".to_string()],
         override_since: Some(THEN + 30),
+        override_asked_for: Vec::new(),
     };
     let key = session_key(ClientKind::Kiro, SESSION_ID);
     store.write(&key, &session).unwrap();

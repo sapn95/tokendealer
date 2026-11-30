@@ -183,6 +183,7 @@ fn a_session_record_with_fields_this_build_does_not_know_still_reads() {
         last_seen: THEN + 60,
         notified: vec!["brief".to_string()],
         override_since: None,
+        override_asked_for: Vec::new(),
     };
     assert_eq!(
         store.session(ClientKind::Kiro, SESSION_ID).unwrap(),

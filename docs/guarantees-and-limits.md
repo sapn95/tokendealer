@@ -54,6 +54,14 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   its prompt. That is the user, and also whatever types into the user's
   terminal. Choose a word that does not turn up in what you paste, and read
   `overrides.log` now and then.
+- `override_by_asking` lifts the guard for whoever answers the permission
+  prompt of the session. It relies on Claude Code to show that prompt and to
+  report the end of a call only when the call ran. Under `bypassPermissions`
+  this held on Claude Code 2.1.332; a later version that stopped showing
+  hook questions there would run the call without asking. Whatever else
+  answers that prompt counts as the user too: a `PermissionRequest` hook that
+  allows the call, a `canUseTool` callback of an SDK host or a
+  `--permission-prompt-tool`. Leave the setting off where one of those runs.
 - `on_mismatch = "handover"` is a guard rail like the rest. It refuses tool
   calls that are not a plain call of this program. It does not stop an
   assistant that is allowed a tool from `handover_tools` from misusing that

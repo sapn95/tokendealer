@@ -20,6 +20,12 @@ pub(super) const PROMPT_SUBMIT: &str = "UserPromptSubmit";
 /// The client's name for a tool call that is about to happen.
 pub(super) const PRE_TOOL_USE: &str = "PreToolUse";
 
+/// The client's name for a tool call that ran and succeeded.
+pub(super) const POST_TOOL_USE: &str = "PostToolUse";
+
+/// The client's name for a tool call that ran and failed.
+pub(super) const POST_TOOL_USE_FAILURE: &str = "PostToolUseFailure";
+
 /// The message of the error for a payload that cannot be read.
 const UNREADABLE: &str = "the hook payload of Claude Code is not a JSON object";
 
@@ -43,6 +49,9 @@ struct HookPayload {
     /// The command line of that tool, when its input has one as text.
     #[serde(default, rename = "tool_input", deserialize_with = "command_or_absent")]
     command: Option<String>,
+    /// The client's id for the tool call of a tool event.
+    #[serde(default, deserialize_with = "text_or_absent")]
+    tool_use_id: Option<String>,
 }
 
 /// Turn a hook payload into an event. The event is named by
@@ -58,6 +67,7 @@ pub(super) fn parse_event(event_arg: Option<&str>, payload: &str) -> Result<Even
         cwd: payload.cwd.map(PathBuf::from),
         tool: tool_of(payload.tool_name, payload.command),
         override_asked: false,
+        tool_use_id: payload.tool_use_id,
     })
 }
 
@@ -67,6 +77,7 @@ fn event_kind(name: &str) -> EventKind {
         SESSION_START => EventKind::SessionStart,
         PROMPT_SUBMIT => EventKind::PromptSubmit,
         PRE_TOOL_USE => EventKind::PreToolUse,
+        POST_TOOL_USE | POST_TOOL_USE_FAILURE => EventKind::PostToolUse,
         "Stop" => EventKind::Stop,
         "SessionEnd" => EventKind::SessionEnd,
         _ => EventKind::Other,
@@ -80,7 +91,7 @@ pub(super) fn render(event: &Event, decision: &Decision) -> HookOutput {
         EventKind::SessionStart => start_answer(decision),
         EventKind::PromptSubmit => prompt_answer(decision),
         EventKind::PreToolUse => tool_answer(decision),
-        EventKind::Stop | EventKind::SessionEnd | EventKind::Other => None,
+        EventKind::PostToolUse | EventKind::Stop | EventKind::SessionEnd | EventKind::Other => None,
     };
     json_output(answer)
 }
@@ -106,14 +117,18 @@ fn prompt_answer(decision: &Decision) -> Option<Value> {
     }
 }
 
-/// The answer to a tool call: a refusal, or nothing. Context is dropped
-/// here, because a tool hook of this client is only asked for a permission.
+/// The answer to a tool call: a refusal, a question to the user, or
+/// nothing. Context is dropped here, because a tool hook of this client is
+/// only asked for a permission. A question is shown to the user in the
+/// client's permission prompt, in every permission mode that prompts; where
+/// nobody can answer, as in `claude -p`, the client refuses the call.
 fn tool_answer(decision: &Decision) -> Option<Value> {
     let reason = decision.block.as_ref()?;
+    let verdict = if decision.ask { "ask" } else { "deny" };
     Some(json!({
         "hookSpecificOutput": {
             "hookEventName": PRE_TOOL_USE,
-            "permissionDecision": "deny",
+            "permissionDecision": verdict,
             "permissionDecisionReason": reason,
         }
     }))

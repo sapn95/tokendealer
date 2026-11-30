@@ -71,6 +71,7 @@ fn broken_config_answer(
     let decision = Decision {
         block: None,
         context: Some(context),
+        ask: false,
     };
     Ok(adapter.render(&event, &decision).into())
 }

@@ -100,6 +100,8 @@ pub enum EventKind {
     PromptSubmit,
     /// The assistant is about to use a tool.
     PreToolUse,
+    /// A tool call has run, whether or not it succeeded.
+    PostToolUse,
     /// The assistant finished a turn.
     Stop,
     /// The session ended.
@@ -126,6 +128,9 @@ pub struct Event {
     /// `settings.override_words`. The prompt is looked at for that alone,
     /// inside the parser, and the answer is all that is kept of it.
     pub override_asked: bool,
+    /// The client's id for the tool call of a tool event, as it sent it: what
+    /// ties a tool call that ran to the question asked before it.
+    pub tool_use_id: Option<String>,
 }
 
 /// The tool a [`EventKind::PreToolUse`] event is about. Only the name and,
@@ -157,6 +162,10 @@ impl fmt::Debug for Tool {
 pub struct Decision {
     /// Refuse the prompt or tool call, with this reason for the user.
     pub block: Option<String>,
+    /// Whether a client that can ask the user about a tool call does so
+    /// instead of refusing it, with `block` as the question. A client that
+    /// cannot ask refuses the call, so the flag never lets a call through.
+    pub ask: bool,
     /// Text to add to what the assistant knows.
     pub context: Option<String>,
 }
@@ -423,6 +432,14 @@ pub trait Client: Sync {
     /// [`crate::dealer`] decides by the kind of the event and by the
     /// settings, and leaves the form of the answer to `render`.
     fn can_block(&self, kind: EventKind) -> bool;
+
+    /// Whether a hook of this client can put a tool call of this kind to the
+    /// user, who then lets it run or not, instead of refusing it outright.
+    /// The user answers it; the assistant cannot.
+    fn can_ask(&self, kind: EventKind) -> bool {
+        let _ = kind;
+        false
+    }
 
     /// Whether what a hook says on an event of this kind reaches the
     /// assistant as context. A notice is only given, and only remembered as

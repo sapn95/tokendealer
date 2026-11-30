@@ -21,6 +21,7 @@ pub(super) fn context(lines: &[String]) -> Decision {
     Decision {
         block: None,
         context: Some(lines.join("\n")),
+        ask: false,
     }
 }
 
@@ -29,6 +30,7 @@ pub(super) fn block(reason: &str) -> Decision {
     Decision {
         block: Some(format!("{BLOCK_PREFIX}{}", render::printable(reason))),
         context: None,
+        ask: false,
     }
 }
 

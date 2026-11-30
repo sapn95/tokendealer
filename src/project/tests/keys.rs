@@ -58,13 +58,14 @@ fn an_unknown_top_level_key_lists_the_two_there_are() {
 }
 
 /// The settings of a configuration that a project file must not set.
-const FORBIDDEN_SETTINGS: [&str; 8] = [
+const FORBIDDEN_SETTINGS: [&str; 9] = [
     "default_profile = \"work\"",
     "run_timeout_secs = 5",
     "template = \"{task}\"",
     "run_metered = true",
     "env_clear = []",
     "override_words = [\"override\"]",
+    "override_by_asking = true",
     "texts = { ask = \"Hi\" }",
     "unknown_key = 1",
 ];

@@ -175,6 +175,41 @@ another program types into the terminal of the session. The words are letters
 only, 3 to 32 of them, and the list is empty by default. A project file cannot
 set it.
 
+### Asking instead of a word
+
+With `settings.override_by_asking = true` the user does not have to know a
+word. A tool call the guard would refuse is put to the user instead, in the
+permission prompt of the client, with `texts.override_ask` as the question:
+
+```toml
+[settings]
+on_mismatch = "handover"
+override_by_asking = true
+```
+
+- Yes runs the call and lifts the guard of the session, as a word does. The
+  log line says `by=dialog`, where a word gives `by=word`.
+- No refuses the call. The next call that the guard would refuse is put to
+  the user again.
+- Only Claude Code can ask. Kiro and Copilot refuse the call as before, and
+  a word still works there.
+- Claude Code 2.1.332 shows the question also under
+  `--dangerously-skip-permissions`. Under `claude -p` nobody can answer, so
+  the call is refused.
+- The assistant cannot answer the question. tokendealer learns the yes from
+  the client: Claude Code reports the end of a tool call (`PostToolUse`,
+  `PostToolUseFailure`) only when the call ran, and the id of the call ties
+  it to the question. Run `tokendealer install claude-code --apply` after
+  turning the setting on, because those two hooks are only installed then.
+- The record keeps the ids of the last eight calls asked about and drops the
+  oldest, so refused questions never stop the next one. The call that was
+  let through is logged like every call after it.
+- A call without an id or a tool name, a session without an id, or a session
+  record that cannot be written is refused and not asked about. So is
+  `SubagentHandback`, which Claude Code decides itself in auto mode.
+- In `block` mode a prompt is still refused, so the setting only reaches
+  tool calls there. A project file cannot set it.
+
 ## How a session writes a hand-over command
 
 Write the task in single quotes and leave out apostrophes. Put no backslash,

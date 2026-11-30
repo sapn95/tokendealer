@@ -199,8 +199,8 @@ override_by_asking = true
 - The assistant cannot answer the question. tokendealer learns the yes from
   the client: Claude Code reports the end of a tool call (`PostToolUse`,
   `PostToolUseFailure`) only when the call ran, and the id of the call ties
-  it to the question. Run `tokendealer setup` after turning the setting on,
-  because those two hooks are only installed then.
+  it to the question. Run `tokendealer install claude-code --apply` after
+  turning the setting on, because those two hooks are only installed then.
 - The record keeps the ids of the last eight calls asked about and drops the
   oldest, so refused questions never stop the next one. The call that was
   let through is logged like every call after it.

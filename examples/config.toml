@@ -51,9 +51,9 @@ override_words = []
 # client can ask: Claude Code shows the question in its permission prompt,
 # also with --dangerously-skip-permissions, and the assistant cannot answer
 # it. Yes runs the call and lifts the guard of the session as a word does,
-# no refuses it; claude -p refuses it as well. Run tokendealer setup after
-# turning this on: Claude Code then reports the end of each tool call, which
-# is how a yes is told. A project file cannot set this. Off by default.
+# no refuses it; claude -p refuses it as well. Run tokendealer install
+# claude-code --apply after turning this on: Claude Code then reports the end
+# of each tool call, which is how a yes is told. A project file cannot set this. Off by default.
 override_by_asking = false
 # Open each session with a short overview of the pots.
 brief = true

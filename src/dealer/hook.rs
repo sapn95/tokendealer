@@ -37,6 +37,8 @@ pub(super) struct Scene<'e> {
     pub(super) tool: Option<&'e Tool>,
     /// Whether the prompt of a prompt event asks to lift the guard.
     pub(super) override_asked: bool,
+    /// The client's id for the tool call of a tool event.
+    pub(super) tool_use_id: Option<&'e str>,
 }
 
 impl<'e> Scene<'e> {
@@ -48,10 +50,13 @@ impl<'e> Scene<'e> {
         if handed_over(world.env) || world.config.profiles.is_empty() {
             return None;
         }
-        let acted_on = matches!(
-            event.kind,
-            EventKind::SessionStart | EventKind::PromptSubmit | EventKind::PreToolUse
-        );
+        // The end of a tool call only matters to a call that was put to the
+        // user, and only the global settings can turn asking on.
+        let acted_on = match event.kind {
+            EventKind::SessionStart | EventKind::PromptSubmit | EventKind::PreToolUse => true,
+            EventKind::PostToolUse => world.config.settings.override_by_asking,
+            EventKind::Stop | EventKind::SessionEnd | EventKind::Other => false,
+        };
         if !acted_on {
             return None;
         }
@@ -64,6 +69,7 @@ impl<'e> Scene<'e> {
             dir,
             tool: event.tool.as_ref(),
             override_asked: event.override_asked,
+            tool_use_id: event.tool_use_id.as_deref().filter(|id| !id.is_empty()),
         })
     }
 
@@ -84,6 +90,7 @@ impl<'e> Scene<'e> {
             cwd: self.cwd.clone(),
             tool: self.tool,
             override_asked: self.override_asked,
+            tool_use_id: self.tool_use_id,
         }
     }
 }
@@ -170,7 +177,9 @@ impl Notes {
 ///    was checked when it was started. Nothing either when the configuration
 ///    has no profile: there is nothing to keep apart then.
 /// 2. An event without a working directory, and any event other than session
-///    start, prompt and tool use, is answered with nothing.
+///    start, prompt and tool use, is answered with nothing. The end of a tool
+///    call is looked at only with `settings.override_by_asking`, and only
+///    for step 5.
 /// 3. The profile is [`super::session_profile`] for the event's session and
 ///    directory; the pot is [`session_pot`]. Pins or a session record that
 ///    cannot be read, and a state directory that cannot be used, count as
@@ -199,7 +208,11 @@ impl Notes {
 ///    `settings.override_words` skips this step:
 ///    its tool calls go through and are logged, and its prompt hears
 ///    `texts.override_notice` once, under the key
-///    `override/<profile>/<pot id or none>`.
+///    `override/<profile>/<pot id or none>`. With
+///    `settings.override_by_asking`, a tool call this step would refuse is
+///    put to the user with `texts.override_ask` where the client can ask,
+///    and the end of that call, which comes only when the user let it run,
+///    lifts the guard the same way.
 /// 6. Tool use ends here, with nothing.
 /// 7. **The brief**, with `settings.brief`: on the first event that takes
 ///    context after the profile became known, once per session. It rests on
@@ -313,8 +326,12 @@ fn with_profile(
     profile: &Resolved,
     record: Option<&Session>,
 ) -> Decision {
-    let told = Told::of(world, scene, record);
     let pot = session_pot(world, scene.client);
+    if scene.kind == EventKind::PostToolUse {
+        overrides::confirm(world, scene, profile, pot, record);
+        return Decision::nothing();
+    }
+    let told = Told::of(world, scene, record);
     let mut notes = Notes::default();
     if overrides::in_force(world, scene, profile, pot, record) {
         if scene.kind == EventKind::PreToolUse {
@@ -324,7 +341,7 @@ fn with_profile(
         let text = overrides::notice(world, profile, pot);
         notes.once(&told, overrides::notice_key(profile, pot), &text);
     } else if let Some(refusal) = mismatch_answer(world, scene, profile, pot, &told, &mut notes) {
-        return refusal;
+        return overrides::or_ask(world, scene, profile, pot, refusal);
     }
     if scene.kind == EventKind::PreToolUse {
         return Decision::nothing();

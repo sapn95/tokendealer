@@ -3,8 +3,10 @@
 //! **Hooks** are entries in `settings.json` in the client's directory
 //! (`~/.claude`, or `CLAUDE_CONFIG_DIR`). A hook gets JSON on standard input
 //! with `session_id`, `cwd` and `hook_event_name` (`SessionStart`,
-//! `UserPromptSubmit`, `PreToolUse`, `Stop`, `SessionEnd`); a prompt event also
-//! carries `prompt`, which is never read here. It answers with JSON on
+//! `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`,
+//! `Stop`, `SessionEnd`); a tool event also carries `tool_use_id`, the same
+//! before and after the call, and a prompt event carries `prompt`, which is
+//! only looked at for `settings.override_words`. It answers with JSON on
 //! standard output and exit code 0:
 //!
 //! - context, on session start and prompt:
@@ -12,6 +14,11 @@
 //! - refuse a prompt: `{"decision":"block","reason":"<text>"}`
 //! - refuse a tool call:
 //!   `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"<text>"}}`
+//! - put a tool call to the user: the same with `"permissionDecision":"ask"`.
+//!   Claude Code 2.1.332 shows the text in its permission prompt, also under
+//!   `--dangerously-skip-permissions`, and refuses the call under `claude -p`.
+//!   A `PostToolUse` or `PostToolUseFailure` with the same `tool_use_id`
+//!   follows only when the call ran, that is when the user said yes.
 //!
 //! **Usage** comes from the status line: Claude Code hands the status line
 //! command JSON that, for subscription accounts, holds
@@ -182,14 +189,15 @@ impl Client for Claude {
     }
 
     /// Reads `session_id`, `cwd` and `hook_event_name`, and of a tool call
-    /// `tool_name` and the `command` of `tool_input`; the prompt is never
+    /// `tool_name`, `tool_use_id` and the `command` of `tool_input`; the prompt is never
     /// touched, and a tool input that is no object has no command. Each
     /// counts only when it is text that is not empty. The command is held in
     /// memory for the decision and never stored or printed.
     ///
     /// The event is named by `hook_event_name` in the payload; `event_arg` is
     /// only used when the payload has none. `SessionStart`,
-    /// `UserPromptSubmit`, `PreToolUse`, `Stop` and `SessionEnd` are known,
+    /// `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`
+    /// (both [`EventKind::PostToolUse`]), `Stop` and `SessionEnd` are known,
     /// and any other name is [`EventKind::Other`].
     fn parse_event(&self, event_arg: Option<&str>, payload: &str) -> Result<Event> {
         hooks::parse_event(event_arg, payload)
@@ -198,6 +206,12 @@ impl Client for Claude {
     /// Prompts and tool calls.
     fn can_block(&self, kind: EventKind) -> bool {
         matches!(kind, EventKind::PromptSubmit | EventKind::PreToolUse)
+    }
+
+    /// Tool calls: `permissionDecision` `ask` puts the call to the user in
+    /// the permission prompt, which `bypassPermissions` shows as well.
+    fn can_ask(&self, kind: EventKind) -> bool {
+        kind == EventKind::PreToolUse
     }
 
     /// Always exit code 0, and either nothing or one JSON object on standard

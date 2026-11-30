@@ -103,3 +103,45 @@ fn removing_takes_the_tool_hook_out_with_the_others() {
     let (removed, _) = planned_for(&on_mismatch("handover"), home.path(), true);
     assert_eq!(removed.content, ORIGINAL);
 }
+
+#[test]
+fn asking_adds_hooks_after_every_tool_call() {
+    let home = home_with(None);
+    let asking = config("[settings]\noverride_by_asking = true\n");
+    let (_, settings) = planned_for(&asking, home.path(), false);
+    let events: Vec<&String> = settings["hooks"].as_object().unwrap().keys().collect();
+    assert_eq!(
+        events,
+        [
+            "SessionStart",
+            "UserPromptSubmit",
+            "PreToolUse",
+            "PostToolUse",
+            "PostToolUseFailure"
+        ]
+    );
+    assert_eq!(settings["hooks"]["PostToolUse"], json!([entry_for(HOOK)]));
+    assert_eq!(commands_of(&settings, "PostToolUseFailure"), [HOOK]);
+}
+
+#[test]
+fn without_asking_our_hooks_after_tool_calls_are_taken_out() {
+    let home = home_with(None);
+    let asking = config("[settings]\noverride_by_asking = true\n");
+    let (plan, _) = planned_for(&asking, home.path(), false);
+    fs::create_dir_all(plan.path.parent().unwrap()).unwrap();
+    fs::write(&plan.path, &plan.content).unwrap();
+    let (_, settings) = planned_for(&config(""), home.path(), false);
+    let events: Vec<&String> = settings["hooks"].as_object().unwrap().keys().collect();
+    assert_eq!(events, ["SessionStart", "UserPromptSubmit", "PreToolUse"]);
+}
+
+#[test]
+fn without_asking_the_hooks_of_others_after_tool_calls_stay() {
+    let other =
+        json!([{"hooks": [{"type": "command", "command": "/home/example-user/bin/after.sh"}]}]);
+    let before = json!({"hooks": {"PostToolUse": other}}).to_string();
+    let home = home_with(Some(&before));
+    let (_, settings) = planned_for(&config(""), home.path(), false);
+    assert_eq!(settings["hooks"]["PostToolUse"], other);
+}

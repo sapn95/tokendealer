@@ -7,7 +7,7 @@
 # starts, again right before each merge, and once a day by the sweep, and while
 # it is on, nothing here touches the pull request.
 #
-# This file is the same in every repository here except for the trigger, and deliberately
+# This file is deliberately identical in every repository here, and deliberately
 # NOT a reusable workflow pulled from sapn95/.github: a workflow that merges to
 # main on its own should not take its definition from somewhere else, or
 # compromising one repository would compromise all of them.
@@ -19,14 +19,15 @@
 # speaks for nothing, so the merge additionally waits until every check that
 # is not this workflow's own has passed or been skipped.
 #
-# The trigger here is `pull_request`, unlike in the other repositories, which use
-# `pull_request_target`: zizmor audits the workflows of this repository and
-# rejects that trigger. The cost is that a person with push access could edit
-# this file on a Dependabot branch and skip the commit checks; the required
-# checks on main still hold such a merge. Nothing from the pull request is
-# checked out or executed here. Dependabot runs start from a read-only token,
-# which the permissions block below raises, GitHub's documented recipe for this
-# job.
+# The trigger is `pull_request`, not `pull_request_target`. GitHub blocks the
+# latter on public repositories unless an Actions policy allows it: the copies
+# that used it in December 2026 ended in `startup_failure` and never ran, and
+# zizmor rejects it as well. The cost of `pull_request` is that a person with
+# push access could edit this file on a Dependabot branch and skip the commit
+# checks; where main has required checks, those still hold such a merge.
+# Nothing from the pull request is checked out or executed here. Dependabot runs
+# start from a read-only token, which the permissions block below raises,
+# GitHub's documented recipe for this job.
 name: dependabot auto-merge
 
 on:

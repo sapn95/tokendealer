@@ -94,7 +94,7 @@ while IFS= read -r -d '' file && IFS= read -r -d '' hit; do
     line="${hit%%:*}"
     address="${hit#*:}"
     [ -n "${address}" ] || continue
-    if ! printf '%s' "${address}" | grep -qE "${ALLOWED}"; then
+    if ! grep -qE "${ALLOWED}" <<<"${address}"; then
         printf '%s:%s: %s is neither a documentation address nor loopback\n' "${file}" "${line}" "${address}" >&2
         found=1
     fi

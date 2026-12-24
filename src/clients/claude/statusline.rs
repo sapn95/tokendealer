@@ -159,7 +159,8 @@ fn unix_seconds(value: &Value) -> Option<Unix> {
 ///
 /// The reading is the client's own count, so it is no estimate and its source
 /// is [`SOURCE`]. The windows are the parsed ones, without a `detail`, and
-/// without a reset time that cannot be one ([`can_be_the_reset`]). The
+/// without a reset time that lies further ahead of `now` than twice the
+/// length of its window, which cannot be the reset of that window. The
 /// extras go into the `note`, as `seven_day_opus 100% used`, several joined
 /// with `, `: a person sees them, and the ranking does not.
 pub fn reading(pot: &Pot, input: &StatusInput, now: Unix) -> Option<Reading> {

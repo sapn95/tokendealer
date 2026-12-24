@@ -169,7 +169,7 @@ fn a_path_with_a_blank_or_a_bracket_is_said_between_quotes() {
 
 #[test]
 fn no_quote_of_any_kind_stays_in_a_path_that_is_said() {
-    let quotes = "'\"`\u{ab}\u{bb}\u{2018}\u{2019}\u{201c}\u{201d}\u{201e}\u{2bc}\u{2ba}";
+    let quotes = "'\"`\u{ab}\u{bb}\u{2018}\u{2019}\u{201c}\u{201d}\u{201e}\u{2bc}\u{2bb}";
     let said = said_path(&format!("/srv/a{quotes}b"));
     assert_eq!(said, format!("\"/srv/a{}b\"", "_".repeat(12)));
 }

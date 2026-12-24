@@ -442,6 +442,50 @@ fn a_window_is_carried_by_the_time_of_the_new_reading() {
 }
 
 #[test]
+fn a_reset_is_believed_up_to_twice_the_length_of_its_window() {
+    assert!(timed("7d", 0.5, 2 * WEEK, WEEK).reset_can_be_one(NOW));
+    assert!(!timed("7d", 0.5, 2 * WEEK + 1, WEEK).reset_can_be_one(NOW));
+    assert!(timed("7d", 0.5, -WEEK, WEEK).reset_can_be_one(NOW));
+    assert!(window("7d", 0.5).reset_can_be_one(NOW));
+    let without_a_length = Window {
+        resets_at: Some(NOW + 100 * WEEK),
+        ..window("7d", 0.5)
+    };
+    assert!(without_a_length.reset_can_be_one(NOW));
+}
+
+#[test]
+fn a_stored_window_with_a_reset_that_cannot_be_one_gives_way_to_the_new_window() {
+    let stored = five_hours(0.9, 1_000 * FIVE_HOURS);
+    let fresh = five_hours(0.1, 3_600);
+    assert_eq!(fresh.clone().kept_against(Some(&stored)), fresh);
+    // At twice the length it is still a reset, and a later one stays.
+    let stored = five_hours(0.9, 2 * FIVE_HOURS);
+    assert_eq!(fresh.kept_against(Some(&stored)).windows, stored.windows);
+}
+
+#[test]
+fn a_stored_window_with_a_reset_that_cannot_be_one_is_not_carried() {
+    let short_only = five_hours(0.11, 3_600);
+    let stored = reading(vec![timed("7d", 0.97, 2 * WEEK + 1, WEEK)]);
+    assert_eq!(short_only.clone().kept_against(Some(&stored)), short_only);
+    let stored = reading(vec![timed("7d", 0.97, 2 * WEEK, WEEK)]);
+    assert_eq!(short_only.kept_against(Some(&stored)).windows.len(), 2);
+}
+
+#[test]
+fn a_stored_reset_is_judged_at_the_time_of_the_new_reading() {
+    // Twice the week ahead of the stored reading, and no longer that far
+    // ahead of a reading taken a day later.
+    let stored = reading(vec![timed("7d", 0.97, 2 * WEEK + 3_600, WEEK)]);
+    let later = Reading {
+        observed_at: NOW + 86_400,
+        ..five_hours(0.11, 90_000)
+    };
+    assert_eq!(later.kept_against(Some(&stored)).windows.len(), 2);
+}
+
+#[test]
 fn what_is_not_a_window_comes_from_the_new_reading() {
     let stored = Reading {
         note: Some("example note".to_string()),

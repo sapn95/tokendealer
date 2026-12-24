@@ -159,8 +159,8 @@ fn unix_seconds(value: &Value) -> Option<Unix> {
 ///
 /// The reading is the client's own count, so it is no estimate and its source
 /// is [`SOURCE`]. The windows are the parsed ones, without a `detail`, and
-/// without a reset time that lies further ahead of `now` than twice the
-/// length of its window, which cannot be the reset of that window. The
+/// without a reset time that cannot be the reset of its window
+/// ([`Window::reset_can_be_one`]): such a window is read without one. The
 /// extras go into the `note`, as `seven_day_opus 100% used`, several joined
 /// with `, `: a person sees them, and the ranking does not.
 pub fn reading(pot: &Pot, input: &StatusInput, now: Unix) -> Option<Reading> {
@@ -169,9 +169,7 @@ pub fn reading(pot: &Pot, input: &StatusInput, now: Unix) -> Option<Reading> {
     }
     let as_read = |window: &Window| Window {
         detail: None,
-        resets_at: window
-            .resets_at
-            .filter(|reset| can_be_the_reset(*reset, window.length_secs, now)),
+        resets_at: window.resets_at.filter(|_| window.reset_can_be_one(now)),
         ..window.clone()
     };
     Some(Reading {
@@ -182,20 +180,6 @@ pub fn reading(pot: &Pot, input: &StatusInput, now: Unix) -> Option<Reading> {
         windows: input.windows.iter().map(as_read).collect(),
         note: extras_note(&input.extras),
     })
-}
-
-/// Whether `reset` can be the time a window of `length_secs` starts afresh,
-/// seen at `now`: it lies no further ahead than twice the length of the
-/// window. A window ends within its own length; the second length is room
-/// for a clock that is off.
-///
-/// A time beyond that is not a reset of this window, whatever it is: a time
-/// in milliseconds is one such. Kept, it would stand in the store as the
-/// latest reset there is, every reading after it would look like one of a
-/// window that has ended ([`Reading::kept_against`]), and the window would
-/// never change again. So the window is read without a reset instead.
-fn can_be_the_reset(reset: Unix, length_secs: Option<i64>, now: Unix) -> bool {
-    length_secs.is_none_or(|length| reset.saturating_sub(now) <= length.saturating_mul(2))
 }
 
 /// The extras of a status line in words, or `None` when there are none.

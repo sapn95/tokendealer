@@ -113,19 +113,58 @@ fn a_base_reached_through_a_link_is_resolved_too() {
 }
 
 #[test]
-fn a_directory_that_does_not_exist_is_folded_on_its_text() {
-    let (dir, _) = tree(&[]);
+fn a_directory_that_does_not_exist_is_folded_below_the_nearest_one_that_does() {
+    let (dir, real) = tree(&[]);
     let resolved = resolve_dir(Path::new("missing/./work/../src"), dir.path());
-    assert_eq!(resolved, dir.path().join("missing").join("src"));
+    assert_eq!(resolved, real.join("missing").join("src"));
 }
 
 #[cfg(unix)]
 #[test]
-fn a_link_that_points_nowhere_is_folded_on_its_text() {
-    let (dir, _) = tree(&[]);
+fn a_link_that_points_nowhere_keeps_its_name_below_the_directory_it_lies_in() {
+    let (dir, real) = tree(&[]);
     std::os::unix::fs::symlink(dir.path().join("gone"), dir.path().join("link")).unwrap();
     let resolved = resolve_dir(Path::new("./link"), dir.path());
-    assert_eq!(resolved, dir.path().join("link"));
+    assert_eq!(resolved, real.join("link"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_that_is_gone_below_a_link_is_spelled_as_the_link_resolves() {
+    let (dir, real) = tree(&["volume/work/repo"]);
+    std::os::unix::fs::symlink(dir.path().join("volume/work"), dir.path().join("work")).unwrap();
+    let there = resolve_dir(Path::new("work/repo"), dir.path());
+    let gone = resolve_dir(Path::new("work/gone/deeper"), dir.path());
+    assert_eq!(there, real.join("volume").join("work").join("repo"));
+    assert_eq!(
+        gone,
+        real.join("volume").join("work").join("gone").join("deeper")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn two_dots_after_a_link_are_resolved_before_a_name_that_is_not_there() {
+    let (dir, real) = tree(&["volume/work/repo"]);
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(dir.path().join("volume/work/repo"), link).unwrap();
+    let resolved = resolve_dir(Path::new("link/../gone"), dir.path());
+    assert_eq!(resolved, real.join("volume").join("work").join("gone"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_behind_the_two_dots_of_a_missing_name_is_resolved_as_well() {
+    let (dir, real) = tree(&["volume/work"]);
+    std::os::unix::fs::symlink(dir.path().join("volume/work"), dir.path().join("work")).unwrap();
+    let resolved = resolve_dir(Path::new("gone/../work/repo"), dir.path());
+    assert_eq!(resolved, real.join("volume").join("work").join("repo"));
+}
+
+#[test]
+fn a_relative_path_of_which_nothing_is_there_stays_as_it_is() {
+    let path = Path::new("example-missing-a/example-missing-b");
+    assert_eq!(as_far_as_it_is_there(path), path);
 }
 
 #[test]

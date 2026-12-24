@@ -250,7 +250,9 @@ pub fn same_dir(left: &str, right: &str, windows: bool) -> bool {
 /// replaced by what [`std::fs::canonicalize`] says: symbolic links followed,
 /// `.` and `..` resolved, and on Windows without the `\\?\` prefix and with
 /// the drive letter in upper case. When it does not exist, or cannot be
-/// looked at, `.` and `..` are folded on the text alone. It never fails.
+/// looked at, as much of it as is there is replaced in the same way, and
+/// what is left stands behind that with `.` and `..` folded on the text
+/// alone; see [`as_far_as_it_is_there`]. It never fails.
 ///
 /// Pins and path rules compare directories as text, and the same directory
 /// has more than one text: a pin on `.` must mean the directory it was typed
@@ -260,8 +262,34 @@ pub fn resolve_dir(dir: &Path, base: &Path) -> PathBuf {
     let joined = base.join(dir);
     match std::fs::canonicalize(&joined) {
         Ok(real) => plain(real, cfg!(windows)),
-        Err(_) => fold(&joined),
+        Err(_) => {
+            // The first pass resolves what stands before the first name
+            // that is not there. Folding then takes away the `..` behind
+            // such a name, and what follows may be there after all, so it
+            // is looked at once more.
+            let once = fold(&as_far_as_it_is_there(&joined));
+            fold(&as_far_as_it_is_there(&once))
+        }
     }
+}
+
+/// `path` with the longest part of it that can be resolved in the spelling
+/// [`std::fs::canonicalize`] gives, and the rest behind it as written. A
+/// path of which nothing can be resolved stays as it is.
+///
+/// A session keeps firing hooks from a directory that was removed under it,
+/// a deleted git worktree for one. A rule is matched as the directory its
+/// literal part resolves to, so such a session has to arrive in the same
+/// spelling. Left as typed, `~/work/gone` would stop matching `~/work/*`
+/// wherever `~/work`, or the home directory, is reached through a link, and
+/// the session would fall through to a pin or to the default profile.
+fn as_far_as_it_is_there(path: &Path) -> PathBuf {
+    let resolved = path.ancestors().find_map(|part| {
+        let real = std::fs::canonicalize(part).ok()?;
+        let rest = path.strip_prefix(part).ok()?;
+        Some(plain(real, cfg!(windows)).join(rest))
+    });
+    resolved.unwrap_or_else(|| path.to_path_buf())
 }
 
 /// Whether the file system ignores letter case at the directory `dir`: the

@@ -36,6 +36,20 @@ fn a_path_rule_written_through_a_link_matches_the_directory_behind_it() {
 
 #[cfg(unix)]
 #[test]
+fn a_path_rule_written_through_a_link_still_holds_for_a_directory_that_was_removed() {
+    let (machine, repo) = machine_with_linked_rule();
+    // A session goes on firing hooks from a worktree that was deleted under
+    // it, by the path it was started in.
+    let gone = machine.dirs.home.join("linked").join("gone");
+    let found = profile_of(&machine, None, &gone).unwrap().unwrap();
+    assert_eq!(found.profile, "work");
+    std::fs::remove_dir(&repo).unwrap();
+    let found = profile_of(&machine, None, &repo).unwrap().unwrap();
+    assert_eq!(found.profile, "work");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_path_rule_written_through_a_link_is_named_as_it_was_written() {
     let (machine, repo) = machine_with_linked_rule();
     let found = profile_of(&machine, None, &repo).unwrap().unwrap();

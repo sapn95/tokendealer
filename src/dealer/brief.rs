@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use super::text::because;
 use super::{World, handover};
 use crate::config::{self, Pot};
 use crate::exec;
@@ -38,7 +39,7 @@ pub fn brief(
         Some(format!(
             "Profile {} ({}).",
             profile.profile,
-            profile.because()
+            because(profile)
         )),
         own.map(|pot| own_line(pot, readings.get(&pot.id), world.now)),
         (!ranked.is_empty()).then(|| ranked_line(&profile.profile, ranked, world.now)),

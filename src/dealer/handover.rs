@@ -7,7 +7,7 @@ use super::World;
 use super::hook::{Notes, Scene};
 use super::outside::{allowed_pots, is_outside, outside_text};
 use super::session::SessionPot;
-use super::text::{block, said};
+use super::text::{because, block, said};
 use crate::cli;
 use crate::clients::{Client, Decision, EventKind, Tool};
 use crate::commandline;
@@ -63,7 +63,7 @@ pub(super) fn handover_answer(
 /// What a refused tool call says: `texts.handover_block`, with the pots the
 /// work may go to, best first.
 fn block_text(world: &World, profile: &Resolved) -> String {
-    let because = profile.because();
+    let because = because(profile);
     let allowed = allowed_pots(world, profile);
     let values = [
         ("profile", profile.profile.as_str()),

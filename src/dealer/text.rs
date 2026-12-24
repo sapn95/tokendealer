@@ -3,6 +3,8 @@
 use super::{BLOCK_PREFIX, CONTEXT_PREFIX, NONE};
 use crate::clients::Decision;
 use crate::config::{self, Config, Pot};
+use crate::install;
+use crate::profile::Resolved;
 use crate::render;
 
 /// A configured text with its values filled in, as one line: a remote, a
@@ -10,6 +12,18 @@ use crate::render;
 /// start a line of its own in what the assistant reads.
 pub(super) fn said(text: &str, values: &[(&str, &str)]) -> String {
     render::printable(&config::fill(text, values))
+}
+
+/// Why a session has its profile, as a hook says it: the clause of
+/// [`Resolved::because`], with a pinned directory or a project file written
+/// as [`install::shown_word`] writes a word of a command line.
+///
+/// A directory in a cloned repository can be named with a sentence. Said as
+/// it is, that sentence would stand behind the prefix that marks tokendealer
+/// as the speaker, which is what a remote is cut down for and what a project
+/// file may set no text for. As a quoted word it reads as the name it is.
+pub(super) fn because(profile: &Resolved) -> String {
+    profile.because_with(&|path| install::shown_word(path, cfg!(windows)))
 }
 
 /// Lines as the context a hook answers with.

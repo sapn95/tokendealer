@@ -2,7 +2,7 @@
 
 use super::readings::stored_readings;
 use super::session::SessionPot;
-use super::text::{pot_ids, said};
+use super::text::{because, pot_ids, said};
 use super::{NONE, World};
 use crate::clients::ClientKind;
 use crate::config::Pot;
@@ -34,7 +34,7 @@ pub(super) fn outside_text(
         return None;
     }
     let texts = &world.config.settings.texts;
-    let because = profile.because();
+    let because = because(profile);
     let allowed = allowed_pots(world, profile);
     let mut values = vec![
         ("profile", profile.profile.as_str()),

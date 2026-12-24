@@ -56,12 +56,22 @@ impl Resolved {
     /// The reason as a short clause for people, such as
     /// `remote git.example.com/team/repo matches git.example.com/*`.
     pub fn because(&self) -> String {
+        self.because_with(&str::to_string)
+    }
+
+    /// [`Resolved::because`] with each path it names, the pinned directory
+    /// or the project file, written by `shown`. A remote is cut down to a
+    /// small alphabet before it gets here, and a rule is the user's own
+    /// text. A path is neither: it is whatever a directory on disk is
+    /// called, so who says the clause to an assistant decides how a path is
+    /// written there.
+    pub fn because_with(&self, shown: &dyn Fn(&str) -> String) -> String {
         match &self.source {
             Source::SessionPin => "pinned to this session".to_string(),
-            Source::DirPin(dir) => format!("pinned to {dir}"),
+            Source::DirPin(dir) => format!("pinned to {}", shown(dir)),
             Source::Remote { pattern, remote } => format!("remote {remote} matches {pattern}"),
             Source::Path { pattern } => format!("directory matches {pattern}"),
-            Source::Project(file) => format!("named by {file}"),
+            Source::Project(file) => format!("named by {}", shown(file)),
             Source::Default => "the default profile".to_string(),
         }
     }

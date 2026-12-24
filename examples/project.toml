@@ -13,14 +13,16 @@
 
 # The profile this tree belongs to. It acts like a pin on this directory:
 # a rule in your configuration still beats it, and a pin you set on a deeper
-# directory or on a session beats it. The name has to be a profile of your
-# configuration.
+# directory or on a session beats it. It beats your default profile and a pin
+# you set on a directory above this one, so look at this line in a file that
+# came with a clone. The name has to be a profile of your configuration.
 # profile = "work"
 
 [settings]
-# A project file may only make a guard stricter than your configuration, never
-# weaker: anything else is refused, so a cloned repository cannot switch the
-# hooks off for itself.
+# With these settings a project file may only make a guard stricter than your
+# configuration, never weaker: anything else is refused, so a cloned
+# repository cannot switch the hooks off for itself. The profile line above is
+# not held to that rule.
 
 # What a hook does when a session runs on a pot its profile may not use, from
 # weakest to strictest: "ignore", "warn", "handover", "block".

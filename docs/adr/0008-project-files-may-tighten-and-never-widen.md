@@ -103,7 +103,8 @@ names another one, and the mismatch guard then measures every session there
 against the profile of the file. A session that was refused before the clone
 may go through after it. That is what letting the file beat the default
 costs. A rule beats the file, so a tree that has to stay in a profile needs a
-rule, and a project file is read after a `git clone`, as a `Makefile` is.
+rule, and a project file that came with a `git clone` is worth reading, as a
+`Makefile` is.
 
 The check on the owner uses the owner of the home directory, as the
 repository check does, and not the user id of the process. Where the home

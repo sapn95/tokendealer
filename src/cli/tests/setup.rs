@@ -150,6 +150,23 @@ fn a_dry_run_over_a_configuration_shows_what_would_change() {
 }
 
 #[test]
+fn a_configuration_that_is_there_is_shown_without_the_values_of_an_env() {
+    let with_env = format!("{CONFIG}env = {{ EXAMPLE_API_TOKEN = \"s3cr3t\" }}\n");
+    for (dry_run, force) in [(true, false), (false, false), (false, true)] {
+        let rig = machine();
+        fs::write(config_file(&rig), &with_env).unwrap();
+        let mut given = args(&rig);
+        (given.yes, given.dry_run, given.force) = (true, dry_run, force);
+        let (said, _) = run_yes(&rig, &given);
+        assert!(
+            said.contains("- env = { EXAMPLE_API_TOKEN = \"…\" }\n"),
+            "{said}"
+        );
+        assert!(!said.contains("s3cr3t"), "{said}");
+    }
+}
+
+#[test]
 fn yes_takes_every_default_and_writes_a_configuration_that_loads() {
     let rig = machine();
     let mut given = args(&rig);

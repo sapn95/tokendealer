@@ -125,7 +125,10 @@ not pass is never written. On Unix it is readable by you alone.
 
 A configuration that is already there is not replaced silently. Setup shows
 the difference and asks, and the old file is kept next to it as
-`config.toml.tokendealer-backup-<unix time>`.
+`config.toml.tokendealer-backup-<unix time>`. Of the old file the difference
+shows no value of a pot's `env` and no comment line, because a token may
+stand there, and no line at all when the file cannot be read as a
+configuration.
 
 Afterwards it offers to install the hooks of each client that has a pot, the
 same step as `tokendealer install <client> --apply`, and ends with the

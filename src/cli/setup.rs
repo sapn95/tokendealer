@@ -161,7 +161,7 @@ fn dry_run(
 ) -> Output {
     let path = plan.path.display();
     if plan.before.is_some() {
-        ask.say(&crate::install::preview(plan));
+        ask.say(&setup::preview(plan));
     }
     ask.say(&format!(
         "--dry-run: nothing was written; the configuration would go to {path}."

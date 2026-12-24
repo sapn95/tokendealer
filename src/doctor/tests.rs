@@ -28,6 +28,16 @@ fn machine() -> Machine {
     Machine::new("", POTS)
 }
 
+/// A machine whose home directory is written as the disk spells it. The
+/// temporary directory a machine lives in may be reached through a link, as
+/// macOS hands it out, and a rule below such a home is matched as another
+/// path than it is written, which `doctor` says in a line of its own.
+fn machine_spelled_as_on_disk() -> Machine {
+    let mut machine = machine();
+    machine.dirs.home = dealer::resolved_dir(&machine.dirs.home);
+    machine
+}
+
 /// A machine with one Kiro pot that has these lines of its own.
 fn machine_with_pot(lines: &str) -> Machine {
     let pot =
@@ -183,7 +193,7 @@ fn the_check_of_the_pins_never_quotes_the_pins_file() {
 
 #[test]
 fn rules_that_are_spelled_on_disk_as_written_get_no_line() {
-    assert_eq!(machine().with(rule_checks), Vec::new());
+    assert_eq!(machine_spelled_as_on_disk().with(rule_checks), Vec::new());
 }
 
 #[cfg(unix)]
@@ -196,13 +206,21 @@ fn a_rule_that_leads_through_a_link_is_said_to_be_matched_as_where_it_leads() {
     std::os::unix::fs::symlink(&real, &link).unwrap();
     machine.dirs.home = link;
     let checks = machine.with(rule_checks);
-    let matched = dealer::resolved_dir(&real.join("work"));
-    let expected = format!(
-        "profile work: the paths rule ~/work/* is matched as {}/*, which is where its \
+    let line = |profile: &str, rule: &str, below: &str| {
+        let matched = dealer::resolved_dir(&real.join(below));
+        Check::passed(format!(
+            "profile {profile}: the paths rule {rule} is matched as {}/*, which is where its \
              literal part leads",
-        crate::paths::normalize(&matched)
-    );
-    assert_eq!(checks, [Check::passed(expected)]);
+            crate::paths::normalize(&matched)
+        ))
+    };
+    // `volume/src` is not there. Its rule is matched below what the link
+    // leads to all the same, which is where a directory made later arrives.
+    let expected = [
+        line("work", "~/work/*", "work"),
+        line("private", "~/src/*", "src"),
+    ];
+    assert_eq!(checks, expected);
 }
 
 #[test]
@@ -217,7 +235,7 @@ fn a_client_without_a_pot_is_not_looked_at() {
 
 #[test]
 fn the_checks_come_in_the_order_state_then_pins_then_clients_then_pots_then_accounts() {
-    let lines = report_lines(&machine());
+    let lines = report_lines(&machine_spelled_as_on_disk());
     let subjects: Vec<&str> = lines
         .iter()
         .map(|line| line.split([' ', ':']).nth(1).unwrap())

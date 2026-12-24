@@ -252,7 +252,9 @@ pub fn same_dir(left: &str, right: &str, windows: bool) -> bool {
 /// the drive letter in upper case. When it does not exist, or cannot be
 /// looked at, as much of it as is there is replaced in the same way, and
 /// what is left stands behind that with `.` and `..` folded on the text
-/// alone; see [`as_far_as_it_is_there`]. It never fails.
+/// alone. A session keeps firing hooks from a directory that was removed
+/// under it, and it has to arrive in the spelling a rule is matched in. It
+/// never fails.
 ///
 /// Pins and path rules compare directories as text, and the same directory
 /// has more than one text: a pin on `.` must mean the directory it was typed

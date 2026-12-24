@@ -70,7 +70,17 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   [handover.md](handover.md#how-a-session-writes-a-hand-over-command).
 - A client that cannot refuse a tool call gets the context only. Today all
   three can.
-- A project file can only keep or tighten a guard for its own tree. It can
+- The `profile` key of a project file is no setting, and the rule below is
+  not about it. It acts like a pin on the directory of the file: a rule beats
+  it, and so does a pin on the session, on that directory or on a deeper one,
+  but it answers before `default_profile` and before a pin on a directory
+  farther up. A repository that arrives with `profile = "private"` is a
+  private tree from then on, and a session on a private pot there is no
+  mismatch any more, also where the default profile or your pin on the
+  directory above says `work`. A tree that has to stay in a profile whatever
+  a clone says needs a `paths` or `remotes` rule
+  ([profiles.md](profiles.md#which-answer-wins)).
+- The settings of a project file can only keep or tighten a guard for its own tree. It can
   lower `max_mode`, raise `on_mismatch` or `unknown_profile` to a stricter
   value and leave tools out of `handover_tools`; a weaker value makes the file
   invalid. It cannot add a rule, a pot or a text, and it cannot move a directory out of the profile a rule

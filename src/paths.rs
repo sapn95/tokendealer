@@ -250,7 +250,11 @@ pub fn same_dir(left: &str, right: &str, windows: bool) -> bool {
 /// replaced by what [`std::fs::canonicalize`] says: symbolic links followed,
 /// `.` and `..` resolved, and on Windows without the `\\?\` prefix and with
 /// the drive letter in upper case. When it does not exist, or cannot be
-/// looked at, `.` and `..` are folded on the text alone. It never fails.
+/// looked at, as much of it as is there is replaced in the same way, and
+/// what is left stands behind that with `.` and `..` folded on the text
+/// alone. A session keeps firing hooks from a directory that was removed
+/// under it, and it has to arrive in the spelling a rule is matched in. It
+/// never fails.
 ///
 /// Pins and path rules compare directories as text, and the same directory
 /// has more than one text: a pin on `.` must mean the directory it was typed
@@ -260,8 +264,49 @@ pub fn resolve_dir(dir: &Path, base: &Path) -> PathBuf {
     let joined = base.join(dir);
     match std::fs::canonicalize(&joined) {
         Ok(real) => plain(real, cfg!(windows)),
-        Err(_) => fold(&joined),
+        // A path that is still relative has no base to stand on. It stays
+        // relative and is folded as text, so that it matches no rule and no
+        // pin, whatever the directory this process happens to stand in holds.
+        Err(_) if !joined.is_absolute() => fold(&joined),
+        Err(_) => {
+            // The first pass resolves what stands before the first name
+            // that is not there. Folding then takes away the `..` behind
+            // such a name, and what follows may be there after all, so it
+            // is looked at once more. That is as far as it goes: a link
+            // that only shows after the second folding, behind a missing
+            // name and in front of more `..`, is folded as the text it is.
+            let once = fold(&as_far_as_it_is_there(&joined));
+            fold(&as_far_as_it_is_there(&once))
+        }
     }
+}
+
+/// `path` with the longest part of it that can be resolved in the spelling
+/// [`std::fs::canonicalize`] gives, and the rest behind it as written. A
+/// path of which nothing can be resolved stays as it is.
+///
+/// A session keeps firing hooks from a directory that was removed under it,
+/// a deleted git worktree for one. A rule is matched as the directory its
+/// literal part resolves to, so such a session has to arrive in the same
+/// spelling. Left as typed, `~/work/gone` would stop matching `~/work/*`
+/// wherever `~/work`, or the home directory, is reached through a link, and
+/// the session would fall through to a pin or to the default profile.
+///
+/// The part is found by halving. Whether a part of a path can be resolved
+/// changes once on the way up and never back: a part that can be, can be
+/// with everything above it. Asking every part in turn is a walk that grows
+/// with the square of the depth on top of what each lookup costs, and a
+/// hook has a second and a half.
+fn as_far_as_it_is_there(path: &Path) -> PathBuf {
+    let real = |part: &Path| std::fs::canonicalize(part).ok();
+    // The whole path first, its root last.
+    let parts: Vec<&Path> = path.ancestors().collect();
+    let nearest = parts.partition_point(|part| real(part).is_none());
+    let resolved = parts.get(nearest).and_then(|part| {
+        let rest = path.strip_prefix(part).ok()?;
+        Some(plain(real(part)?, cfg!(windows)).join(rest))
+    });
+    resolved.unwrap_or_else(|| path.to_path_buf())
 }
 
 /// Whether the file system ignores letter case at the directory `dir`: the
@@ -273,8 +318,9 @@ pub fn resolve_dir(dir: &Path, base: &Path) -> PathBuf {
 /// The answer is `false` whenever that cannot be told, and a path rule is
 /// then compared with regard to case, as it is written:
 ///
-/// - `dir` is not there. No session works below a directory that does not
-///   exist, so nothing is lost.
+/// - `dir` is not there. A rule whose own directory is gone is compared with
+///   regard to case; only a session in a directory that was removed under it
+///   still asks such a rule.
 /// - Its path holds no letter to write in another case.
 /// - The system does not report a path in the spelling the disk has. Linux
 ///   gives a path back as it was asked for, so a directory there that folds

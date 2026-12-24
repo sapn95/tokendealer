@@ -158,15 +158,18 @@ fn unix_seconds(value: &Value) -> Option<Unix> {
 /// limits before the first answer of a session.
 ///
 /// The reading is the client's own count, so it is no estimate and its source
-/// is [`SOURCE`]. The windows are the parsed ones, without a `detail`. The
+/// is [`SOURCE`]. The windows are the parsed ones, without a `detail`, and
+/// without a reset time that cannot be the reset of its window
+/// ([`Window::reset_can_be_one`]): such a window is read without one. The
 /// extras go into the `note`, as `seven_day_opus 100% used`, several joined
 /// with `, `: a person sees them, and the ranking does not.
 pub fn reading(pot: &Pot, input: &StatusInput, now: Unix) -> Option<Reading> {
     if input.windows.is_empty() {
         return None;
     }
-    let without_detail = |window: &Window| Window {
+    let as_read = |window: &Window| Window {
         detail: None,
+        resets_at: window.resets_at.filter(|_| window.reset_can_be_one(now)),
         ..window.clone()
     };
     Some(Reading {
@@ -174,7 +177,7 @@ pub fn reading(pot: &Pot, input: &StatusInput, now: Unix) -> Option<Reading> {
         observed_at: now,
         source: SOURCE.to_string(),
         estimate: false,
-        windows: input.windows.iter().map(without_detail).collect(),
+        windows: input.windows.iter().map(as_read).collect(),
         note: extras_note(&input.extras),
     })
 }

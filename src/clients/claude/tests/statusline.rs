@@ -258,6 +258,61 @@ fn the_windows_of_a_reading_carry_no_detail() {
 }
 
 #[test]
+fn a_reset_further_ahead_than_twice_its_window_is_left_out_of_a_reading() {
+    // The same instant in milliseconds, as a client that changed its unit
+    // would send it.
+    let limits = json!({
+        "five_hour": {"used_percentage": 12, "resets_at": 1_795_803_600_000_i64},
+        "seven_day": {"used_percentage": 61, "resets_at": NOW + 14 * 86_400 + 1},
+    });
+    let reading = reading(&pot(""), &parsed(limits), NOW).unwrap();
+    let resets: Vec<Option<Unix>> = reading.windows.iter().map(|w| w.resets_at).collect();
+    assert_eq!(resets, [None, None]);
+    let used: Vec<f64> = reading.windows.iter().map(|w| w.used).collect();
+    assert_eq!(used, [0.12, 0.61]);
+}
+
+#[test]
+fn a_reset_within_twice_its_window_is_kept_in_a_reading() {
+    let limits = json!({
+        "five_hour": {"used_percentage": 12, "resets_at": NOW + 10 * 3_600},
+        "seven_day": {"used_percentage": 61, "resets_at": NOW + 14 * 86_400},
+    });
+    let reading = reading(&pot(""), &parsed(limits), NOW).unwrap();
+    let resets: Vec<Option<Unix>> = reading.windows.iter().map(|w| w.resets_at).collect();
+    assert_eq!(resets, [Some(NOW + 10 * 3_600), Some(NOW + 14 * 86_400)]);
+}
+
+#[test]
+fn a_reading_with_a_reset_that_cannot_be_one_does_not_hold_the_window_for_good() {
+    let wrong = json!({"five_hour": {"used_percentage": 12, "resets_at": 1_795_803_600_000_i64}});
+    let stored = reading(&pot(""), &parsed(wrong), NOW).unwrap();
+    let right = json!({"five_hour": {"used_percentage": 40, "resets_at": NOW + 3_600}});
+    let next = reading(&pot(""), &parsed(right), NOW + 60).unwrap();
+    let kept = next.clone().kept_against(Some(&stored));
+    assert_eq!(kept, next);
+    assert_eq!(kept.windows.first().map(|w| w.used), Some(0.4));
+}
+
+#[test]
+fn a_window_without_a_length_keeps_whatever_reset_it_has() {
+    let far = NOW + 1_000 * 86_400;
+    let window = Window {
+        name: "example".to_string(),
+        used: 0.5,
+        resets_at: Some(far),
+        length_secs: None,
+        detail: None,
+    };
+    let input = StatusInput {
+        windows: vec![window],
+        ..empty_input()
+    };
+    let reading = reading(&pot(""), &input, NOW).unwrap();
+    assert_eq!(reading.windows.first().and_then(|w| w.resets_at), Some(far));
+}
+
+#[test]
 fn there_is_no_reading_without_a_window() {
     let only_an_extra = json!({"seven_day_opus": {"used_percentage": 100}});
     let input = parsed(only_an_extra);

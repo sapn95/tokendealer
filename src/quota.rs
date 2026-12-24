@@ -76,6 +76,24 @@ impl Window {
     fn reset_passed(&self, now: Unix) -> bool {
         self.resets_at.is_some_and(|reset| reset <= now)
     }
+
+    /// Whether the reset of this window can be one, seen at `now`: it lies no
+    /// further ahead than twice the length of the window. A window ends
+    /// within its own length; the second length is room for a clock that is
+    /// off. A window without a reset or without a length has nothing that
+    /// could be doubted.
+    ///
+    /// A time beyond that is not a reset of this window, whatever it is: a
+    /// time in milliseconds is one such. Believed, it would stand in the
+    /// store as the latest reset there is, every reading after it would look
+    /// like one of a window that has ended ([`Reading::kept_against`]), and
+    /// the window would never change again.
+    pub fn reset_can_be_one(&self, now: Unix) -> bool {
+        match (self.resets_at, self.length_secs) {
+            (Some(reset), Some(length)) => reset.saturating_sub(now) <= length.saturating_mul(2),
+            _ => true,
+        }
+    }
 }
 
 /// What was last learned about a pot.
@@ -168,16 +186,40 @@ impl Reading {
     ///   from a window that has ended.
     ///
     /// A window without a reset on either side, or without a stored
-    /// counterpart, is taken as it is. Everything else is this reading's.
+    /// counterpart, is taken as it is.
+    ///
+    /// A stored window that this reading does not have at all is carried
+    /// over, at the place it had, for as long as its reset lies ahead of
+    /// this reading. A client may report one window without the other, and
+    /// a week that is nearly used up must not vanish because one status
+    /// line only spoke of the five hours. A stored window without a reset,
+    /// or with one that has passed, is not carried: nothing says that it
+    /// still counts.
+    ///
+    /// A stored window whose reset cannot be one, judged at the time of this
+    /// reading ([`Window::reset_can_be_one`]), says nothing: it neither
+    /// stays in place of a new window nor is carried. That is how a store
+    /// that holds such a window gets rid of it. Everything else is this
+    /// reading's.
     #[must_use]
     pub fn kept_against(mut self, stored: Option<&Reading>) -> Reading {
         let Some(stored) = stored else {
             return self;
         };
+        let now = self.observed_at;
         for window in &mut self.windows {
             let earlier = stored.windows.iter().find(|old| old.name == window.name);
-            if let Some(kept) = earlier.filter(|old| outweighs(old, window)) {
+            let stays = |old: &&Window| old.reset_can_be_one(now) && outweighs(old, window);
+            if let Some(kept) = earlier.filter(stays) {
                 *window = kept.clone();
+            }
+        }
+        for (place, old) in stored.windows.iter().enumerate() {
+            let known = self.windows.iter().any(|window| window.name == old.name);
+            let ahead = old.resets_at.is_some_and(|reset| reset > now);
+            if !known && ahead && old.reset_can_be_one(now) {
+                let place = place.min(self.windows.len());
+                self.windows.insert(place, old.clone());
             }
         }
         self

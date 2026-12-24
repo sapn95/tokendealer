@@ -35,7 +35,13 @@ A reading from Claude Code's status line is merged with the stored one under
 the lock. Each session of a pot draws its own status line, and one that has
 been idle shows what its last answer said. For a window with the same reset,
 the larger share stays. A window with a later reset is taken as it is, and
-one with an earlier reset leaves the stored window in place.
+one with an earlier reset leaves the stored window in place. A stored window
+that the status line does not name at all is carried over for as long as its
+reset lies ahead, because a client may report one window without the other;
+its numbers are then older than the time the reading is dated by. A reset
+that lies further ahead than twice the length of its window is not believed:
+a status line that brings one is read without it, and a stored window that
+has one neither stays nor is carried.
 
 Opening the state directory touches nothing, and the first write creates it.
 `status` and `next` create it only to keep a reading or a scan cache. A

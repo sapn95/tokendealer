@@ -264,11 +264,17 @@ pub fn resolve_dir(dir: &Path, base: &Path) -> PathBuf {
     let joined = base.join(dir);
     match std::fs::canonicalize(&joined) {
         Ok(real) => plain(real, cfg!(windows)),
+        // A path that is still relative has no base to stand on. It stays
+        // relative and is folded as text, so that it matches no rule and no
+        // pin, whatever the directory this process happens to stand in holds.
+        Err(_) if !joined.is_absolute() => fold(&joined),
         Err(_) => {
             // The first pass resolves what stands before the first name
             // that is not there. Folding then takes away the `..` behind
             // such a name, and what follows may be there after all, so it
-            // is looked at once more.
+            // is looked at once more. That is as far as it goes: a link
+            // that only shows after the second folding, behind a missing
+            // name and in front of more `..`, is folded as the text it is.
             let once = fold(&as_far_as_it_is_there(&joined));
             fold(&as_far_as_it_is_there(&once))
         }
@@ -285,11 +291,20 @@ pub fn resolve_dir(dir: &Path, base: &Path) -> PathBuf {
 /// spelling. Left as typed, `~/work/gone` would stop matching `~/work/*`
 /// wherever `~/work`, or the home directory, is reached through a link, and
 /// the session would fall through to a pin or to the default profile.
+///
+/// The part is found by halving. Whether a part of a path can be resolved
+/// changes once on the way up and never back: a part that can be, can be
+/// with everything above it. Asking every part in turn is a walk that grows
+/// with the square of the depth on top of what each lookup costs, and a
+/// hook has a second and a half.
 fn as_far_as_it_is_there(path: &Path) -> PathBuf {
-    let resolved = path.ancestors().find_map(|part| {
-        let real = std::fs::canonicalize(part).ok()?;
+    let real = |part: &Path| std::fs::canonicalize(part).ok();
+    // The whole path first, its root last.
+    let parts: Vec<&Path> = path.ancestors().collect();
+    let nearest = parts.partition_point(|part| real(part).is_none());
+    let resolved = parts.get(nearest).and_then(|part| {
         let rest = path.strip_prefix(part).ok()?;
-        Some(plain(real, cfg!(windows)).join(rest))
+        Some(plain(real(part)?, cfg!(windows)).join(rest))
     });
     resolved.unwrap_or_else(|| path.to_path_buf())
 }
@@ -303,8 +318,9 @@ fn as_far_as_it_is_there(path: &Path) -> PathBuf {
 /// The answer is `false` whenever that cannot be told, and a path rule is
 /// then compared with regard to case, as it is written:
 ///
-/// - `dir` is not there. No session works below a directory that does not
-///   exist, so nothing is lost.
+/// - `dir` is not there. A rule whose own directory is gone is compared with
+///   regard to case; only a session in a directory that was removed under it
+///   still asks such a rule.
 /// - Its path holds no letter to write in another case.
 /// - The system does not report a path in the spelling the disk has. Linux
 ///   gives a path back as it was asked for, so a directory there that folds

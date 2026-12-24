@@ -50,7 +50,10 @@ impl Output {
     /// A mistake on the command line in the words of the argument parser,
     /// which take several lines: `tokendealer: ` and `text` on standard
     /// error with the exit code of a usage error. The lines stay lines, and
-    /// each is made printable, because the text repeats what was typed.
+    /// each is made printable, because the text repeats what was typed. A
+    /// line break in what was typed therefore still starts a line: it comes
+    /// from whoever wrote the command line, who is also the one to read the
+    /// answer, and not from a file or a client.
     pub(super) fn usage(text: &str) -> Self {
         let message = format!("{NAME}: {text}");
         let printable = |line: &str| format!("{}\n", render::printable(line));
@@ -113,8 +116,9 @@ pub(super) fn emit(output: &Output) -> i32 {
     output.code
 }
 
-/// The one line a guarded command writes to standard error about what went
-/// wrong: `tokendealer: <message>`, with its line end. It is one line
+/// The one line a command writes to standard error about what went wrong:
+/// `tokendealer: <message>`, with its line end. A guarded command writes it
+/// itself and every other one through [`Output::failure`]. It is one line
 /// whatever the message holds, because a client may show it to the user.
 pub(super) fn fault_line(error: &Error) -> String {
     format!("{}\n", render::printable(&format!("{NAME}: {error}")))

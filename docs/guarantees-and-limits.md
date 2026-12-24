@@ -76,6 +76,15 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   invalid. It cannot add a rule, a pot or a text, and it cannot move a directory out of the profile a rule
   gives it ([ADR 0008](adr/0008-project-files-may-tighten-and-never-widen.md)).
   Read a project file after a `git clone`, as you would a `Makefile`.
+- That holds for tokendealer's project file and not for a client's own. The
+  hooks believe the environment they are started in: with a `TOKENDEALER_DEPTH`
+  that is not empty they answer nothing, as inside a handed-over task, and
+  `TOKENDEALER_CONFIG` and `TOKENDEALER_STATE` point them at another
+  configuration and another state directory. A client that takes variables
+  for its sessions from a file in the repository, as the `env` member of
+  Claude Code's `.claude/settings.json` is meant to, lets a clone set these.
+  Whether such variables reach the hooks has not been measured; read the
+  client's project settings after a `git clone` as if they did.
 - A project file is judged by the owner of the home directory and by its mode,
   on Unix only. Where the home directory belongs to another user, no project
   file is read. A file of yours that you cannot open yourself, for example
@@ -138,6 +147,10 @@ without asking, so the assistant can pin a profile wherever no rule answers.
 - A timed-out task may leave something behind. On Unix the time limit of
   `run` ends the client it started. Processes the client started itself may
   keep running.
+- The time limit ends with `run`. Nothing else keeps it: a `run` that is
+  ended itself, by a signal or by a tool timeout that ends only this one
+  process, leaves its client running without a limit. End the process group
+  of a `run`, not the process.
 
 ## Why
 

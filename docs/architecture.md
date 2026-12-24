@@ -151,8 +151,8 @@ fails closed.
 ## Tests
 
 Unit tests sit next to each module in a `tests.rs`. Integration tests are in
-`tests/`: `hooks.rs`, `install.rs`, `run.rs` and `status.rs`, with helpers in
-`tests/common`. The names in fixtures are invented; see
+`tests/`: `handover.rs`, `hooks.rs`, `install.rs`, `project.rs`, `run.rs`,
+`setup.rs` and `status.rs`, with helpers in `tests/common`. The names in fixtures are invented; see
 [development.md](development.md).
 
 ## Decisions

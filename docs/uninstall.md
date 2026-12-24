@@ -25,9 +25,17 @@ that name, the next `.2`, so none is written over. The install that creates
 A changed `settings.json` keeps its indentation, its line ends and its final
 newline, so a pretty-printed file comes back byte for byte. The backup covers
 the exceptions. A number is written as the parser holds it: `1e2` comes back
-as `100.0`, and an integer beyond 64 bits as a float. A `hooks` object or a
+as `100.0`, and an integer beyond 64 bits as a float. A text is written with
+the escapes JSON needs and no others: `\u00e9` comes back as `é` and `\/` as
+`/`. Of a key that stood twice in one object only the last stays. A file in
+another layout, with a list on one line or the whole file on one, is laid out
+anew with one member to a line. A `hooks` object or a
 `statusLine` entry that was there and empty is gone, and so is the `type` of a
 status line that had no command.
+
+A `settings.json` that is empty or starts with a byte order mark does not
+hold a JSON object for `install`. It is refused and left as it is, as a file
+with comments is.
 
 ## What install leaves alone
 

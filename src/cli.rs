@@ -38,7 +38,7 @@ use clap::Parser;
 use self::args::{Cli, Command, ProfileAction};
 use self::output::{Output, emit};
 use self::scene::in_world;
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 pub use self::allow::HANDOVER_COMMANDS;
 pub(crate) use self::allow::handover_may_run;
@@ -133,7 +133,7 @@ fn command(args: &[OsString]) -> Output {
 fn usage_output(error: &clap::Error) -> Output {
     let text = error.render().to_string();
     if error.use_stderr() {
-        Output::failure(&Error::Usage(text.trim_end().to_string()))
+        Output::usage(text.trim_end())
     } else {
         Output::text(text)
     }

@@ -35,10 +35,28 @@ impl Output {
 
     /// An error as every command but the two guarded ones ends on it:
     /// `tokendealer: <message>` on standard error and the error's exit code.
+    /// The message is made printable and stays one line, as [`fault_line`]
+    /// has it: it may name a path or quote a client, and a directory of a
+    /// cloned repository can be called anything, an escape sequence for the
+    /// terminal included.
     pub(super) fn failure(error: &Error) -> Self {
         Self {
-            stderr: format!("{NAME}: {error}\n"),
+            stderr: fault_line(error),
             code: error.exit_code(),
+            ..Self::default()
+        }
+    }
+
+    /// A mistake on the command line in the words of the argument parser,
+    /// which take several lines: `tokendealer: ` and `text` on standard
+    /// error with the exit code of a usage error. The lines stay lines, and
+    /// each is made printable, because the text repeats what was typed.
+    pub(super) fn usage(text: &str) -> Self {
+        let message = format!("{NAME}: {text}");
+        let printable = |line: &str| format!("{}\n", render::printable(line));
+        Self {
+            stderr: message.lines().map(printable).collect(),
+            code: Error::Usage(String::new()).exit_code(),
             ..Self::default()
         }
     }

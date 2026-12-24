@@ -28,6 +28,41 @@ fn a_mistake_on_the_command_line_ends_with_exit_code_2_on_standard_error() {
 }
 
 #[test]
+fn an_error_that_names_a_path_cannot_steer_the_terminal_or_start_a_line() {
+    // A directory of a cloned repository can be called anything.
+    let named = "/home/example-user/src/a\u{1b}]0;title\u{7}\u{1b}[31mb\nc/.tokendealer.toml";
+    let config = Output::failure(&Error::Config(format!("{named} cannot be read")));
+    assert_eq!(
+        config.stderr,
+        "tokendealer: configuration: /home/example-user/src/a ]0;title  [31mb c/.tokendealer.toml \
+         cannot be read\n"
+    );
+    assert_eq!(config.code, 4);
+    let source = std::io::Error::from(std::io::ErrorKind::NotFound);
+    let io = Output::failure(&Error::io(std::path::Path::new(named), source));
+    let line = io.stderr.strip_suffix('\n').unwrap();
+    assert!(line.starts_with("tokendealer: /home/example-user/src/a ]0;title"));
+    assert!(!line.contains(char::is_control), "{line:?}");
+    assert_eq!(io.code, 1);
+}
+
+#[test]
+fn a_mistake_on_the_command_line_keeps_its_lines_and_each_is_printable() {
+    let output = command(&args(&["tokendealer", "example\u{1b}[31m-command"]));
+    assert_eq!((output.code, output.stdout.as_str()), (2, ""));
+    assert!(output.stderr.starts_with("tokendealer: error: "));
+    assert!(output.stderr.contains("example [31m-command"), "{output:?}");
+    let lines: Vec<&str> = output.stderr.lines().collect();
+    assert!(lines.len() > 1, "{output:?}");
+    assert!(
+        lines.contains(&"Usage: tokendealer <COMMAND>"),
+        "{output:?}"
+    );
+    assert!(output.stderr.ends_with('\n'));
+    assert!(!lines.iter().any(|line| line.contains(char::is_control)));
+}
+
+#[test]
 fn help_goes_to_standard_output_and_is_a_success() {
     let output = command(&args(&["tokendealer", "--help"]));
     assert_eq!((output.code, output.stderr.as_str()), (0, ""));

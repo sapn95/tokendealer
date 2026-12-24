@@ -10,6 +10,32 @@ fn a_missing_file_reads_as_none() {
     assert_eq!(read_text(&dir.path().join("missing.json")).unwrap(), None);
 }
 
+/// Only a file that is not there reads as none. Whatever else keeps a file
+/// from being opened is an error, or `install` would plan a new file over
+/// one that exists.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_opened_is_an_error_and_not_a_missing_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    // A file stands where a directory of the path should be.
+    fs::write(dir.path().join("in-the-way"), "x").unwrap();
+    let below = dir.path().join("in-the-way").join("settings.json");
+    let error = read_text(&below).unwrap_err();
+    assert!(matches!(error, Error::Io { path: named, .. } if named == below));
+
+    let path = dir.path().join("settings.json");
+    fs::write(&path, "{}\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    // Whoever may read anything, as root may, is not stopped by the mode.
+    if fs::read(&path).is_err() {
+        let error = read_text(&path).unwrap_err();
+        assert!(matches!(error, Error::Io { path: named, .. } if named == path));
+    }
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{}\n");
+}
+
 #[test]
 fn a_text_file_reads_as_it_is() {
     let dir = tempfile::tempdir().unwrap();

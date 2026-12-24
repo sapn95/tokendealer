@@ -313,6 +313,33 @@ fn a_person_can_decline_the_hooks_of_a_client() {
 }
 
 #[test]
+fn the_hooks_are_offered_for_the_clients_that_have_a_pot_and_for_no_other() {
+    // Only Kiro is installed, so the configuration gets a Kiro pot alone.
+    let mut rig = Rig::new(None);
+    let bin = rig.dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    installed(&bin, "kiro-cli");
+    rig.env
+        .insert("PATH".to_string(), bin.to_string_lossy().into_owned());
+    rig.dir("src");
+    let (said, result) = run_with(&rig, &[], &args(&rig));
+    result.unwrap();
+    let config = Config::load(&config_file(&rig)).unwrap();
+    let clients: Vec<String> = config
+        .pots
+        .iter()
+        .map(|pot| pot.client.to_string())
+        .collect();
+    assert_eq!(clients, ["kiro"], "{said}");
+    assert!(said.contains("Install the hooks of kiro now?"), "{said}");
+    assert!(!said.contains("Install the hooks of claude-code"), "{said}");
+    assert!(!said.contains("Install the hooks of copilot"), "{said}");
+    let home = rig.dir.path().join("home");
+    assert!(home.join(".kiro/hooks/tokendealer.json").is_file());
+    assert!(!home.join(".claude/settings.json").exists());
+}
+
+#[test]
 fn a_hook_install_that_fails_is_reported_and_sets_the_exit_code() {
     let rig = machine();
     fs::create_dir_all(rig.dir.path().join("home/.claude")).unwrap();

@@ -29,6 +29,16 @@ fn a_text_deeper_inside_an_env_object_is_hidden() {
 }
 
 #[test]
+fn a_text_behind_a_list_inside_an_env_object_is_still_hidden() {
+    // The bracket that closes the list must not close the `env` object.
+    let shown = masked("{\"env\": {\"A\": [\"Zebrafinch\"], \"B\": \"Zebrafinch\"}, \"c\": \"d\"}");
+    assert_eq!(
+        shown,
+        "{\"env\": {\"A\": [\"…\"], \"B\": \"…\"}, \"c\": \"d\"}"
+    );
+}
+
+#[test]
 fn an_env_object_inside_another_member_is_hidden_as_well() {
     let shown = masked("{\"outer\": {\"env\": {\"A\": \"Zebrafinch\"}}}");
     assert_eq!(shown, "{\"outer\": {\"env\": {\"A\": \"…\"}}}");

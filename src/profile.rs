@@ -65,7 +65,7 @@ impl Resolved {
     /// text. A path is neither: it is whatever a directory on disk is
     /// called, so who says the clause to an assistant decides how a path is
     /// written there.
-    pub fn because_with(&self, shown: &dyn Fn(&str) -> String) -> String {
+    pub(crate) fn because_with(&self, shown: &dyn Fn(&str) -> String) -> String {
         match &self.source {
             Source::SessionPin => "pinned to this session".to_string(),
             Source::DirPin(dir) => format!("pinned to {}", shown(dir)),

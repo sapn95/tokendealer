@@ -8,7 +8,7 @@ use super::fixtures::{
     CLAUDE_DIR_ENV, CLAUDE_SESSION_ENV, KIRO_SESSION_ENV, Machine, NOW, reading, window,
 };
 use super::session::env_holds;
-use super::text::{block, said};
+use super::text::{block, said, said_path};
 use super::*;
 use crate::clients::{ClientKind, Decision, Event, EventKind, Tool};
 use crate::config::{self, Config, Pot};

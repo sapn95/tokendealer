@@ -662,6 +662,37 @@ fn the_ancestors_of_a_windows_directory_end_at_the_drive() {
 }
 
 #[test]
+fn a_reason_writes_only_its_paths_the_way_it_is_asked_to() {
+    let marked = |text: &str| format!("<{text}>");
+    let because = |source: Source| {
+        let resolved = Resolved {
+            profile: "work".to_string(),
+            source,
+        };
+        resolved.because_with(&marked)
+    };
+    let clauses = [
+        because(Source::SessionPin),
+        because(Source::DirPin("/home/example-user/work".to_string())),
+        because(Source::Project(
+            "/home/example-user/work/.tokendealer.toml".to_string(),
+        )),
+        because(by_remote("git.example.com/*", WORK_REMOTE)),
+        because(by_path("~/work/*")),
+        because(Source::Default),
+    ];
+    let expected = [
+        "pinned to this session",
+        "pinned to </home/example-user/work>",
+        "named by </home/example-user/work/.tokendealer.toml>",
+        "remote git.example.com/team/repo matches git.example.com/*",
+        "directory matches ~/work/*",
+        "the default profile",
+    ];
+    assert_eq!(clauses, expected);
+}
+
+#[test]
 fn every_reason_reads_as_a_short_clause() {
     let because = |source: Source| {
         let resolved = Resolved {

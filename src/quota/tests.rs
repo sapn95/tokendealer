@@ -384,6 +384,64 @@ fn a_window_without_a_counterpart_or_a_reset_is_taken_as_it_is() {
 }
 
 #[test]
+fn a_stored_window_the_new_reading_lacks_is_carried_while_its_reset_lies_ahead() {
+    let stored = reading(vec![
+        timed("5h", 0.1, 3_600, FIVE_HOURS),
+        timed("7d", 0.97, 86_400, WEEK),
+    ]);
+    let short_only = five_hours(0.11, 3_600);
+    let kept = short_only.kept_against(Some(&stored));
+    assert_eq!(
+        kept.windows,
+        [
+            timed("5h", 0.11, 3_600, FIVE_HOURS),
+            timed("7d", 0.97, 86_400, WEEK)
+        ]
+    );
+    assert_eq!(kept.left(NOW), Some(1.0 - 0.97));
+}
+
+#[test]
+fn a_carried_window_keeps_the_place_it_had() {
+    let stored = reading(vec![
+        timed("5h", 0.1, 3_600, FIVE_HOURS),
+        timed("7d", 0.5, 86_400, WEEK),
+    ]);
+    let long_only = reading(vec![timed("7d", 0.6, 86_400, WEEK)]);
+    let names: Vec<String> = long_only
+        .kept_against(Some(&stored))
+        .windows
+        .into_iter()
+        .map(|window| window.name)
+        .collect();
+    assert_eq!(names, ["5h", "7d"]);
+}
+
+#[test]
+fn a_stored_window_is_not_carried_once_its_reset_has_passed_or_without_one() {
+    let short_only = five_hours(0.11, 3_600);
+    let ended = reading(vec![timed("7d", 0.97, -1, WEEK)]);
+    assert_eq!(short_only.clone().kept_against(Some(&ended)), short_only);
+    let ending_now = reading(vec![timed("7d", 0.97, 0, WEEK)]);
+    assert_eq!(
+        short_only.clone().kept_against(Some(&ending_now)),
+        short_only
+    );
+    let undated = reading(vec![window("7d", 0.97)]);
+    assert_eq!(short_only.clone().kept_against(Some(&undated)), short_only);
+}
+
+#[test]
+fn a_window_is_carried_by_the_time_of_the_new_reading() {
+    let stored = reading(vec![timed("7d", 0.97, 30, WEEK)]);
+    let later = Reading {
+        observed_at: NOW + 60,
+        ..five_hours(0.11, 3_600)
+    };
+    assert_eq!(later.clone().kept_against(Some(&stored)), later);
+}
+
+#[test]
 fn what_is_not_a_window_comes_from_the_new_reading() {
     let stored = Reading {
         note: Some("example note".to_string()),

@@ -168,7 +168,15 @@ impl Reading {
     ///   from a window that has ended.
     ///
     /// A window without a reset on either side, or without a stored
-    /// counterpart, is taken as it is. Everything else is this reading's.
+    /// counterpart, is taken as it is.
+    ///
+    /// A stored window that this reading does not have at all is carried
+    /// over, at the place it had, for as long as its reset lies ahead of
+    /// this reading. A client may report one window without the other, and
+    /// a week that is nearly used up must not vanish because one status
+    /// line only spoke of the five hours. A stored window without a reset,
+    /// or with one that has passed, is not carried: nothing says that it
+    /// still counts. Everything else is this reading's.
     #[must_use]
     pub fn kept_against(mut self, stored: Option<&Reading>) -> Reading {
         let Some(stored) = stored else {
@@ -178,6 +186,13 @@ impl Reading {
             let earlier = stored.windows.iter().find(|old| old.name == window.name);
             if let Some(kept) = earlier.filter(|old| outweighs(old, window)) {
                 *window = kept.clone();
+            }
+        }
+        for (place, old) in stored.windows.iter().enumerate() {
+            let known = self.windows.iter().any(|window| window.name == old.name);
+            if !known && old.resets_at.is_some_and(|reset| reset > self.observed_at) {
+                let place = place.min(self.windows.len());
+                self.windows.insert(place, old.clone());
             }
         }
         self

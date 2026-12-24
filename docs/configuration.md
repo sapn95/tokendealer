@@ -122,7 +122,13 @@ read. These are the only keys:
 | `[settings]` `max_mode` | Only equal to or lower than the global value. |
 | `[settings]` `offload` | Only `false`. |
 
-A project may tighten a guard and never loosen one.
+With its settings a project may tighten a guard and never loosen one.
+`profile` is not a setting of that kind. Where no rule of yours answers for
+the tree, and no pin on the session, on the directory of the file or on a
+deeper one, the file names the profile, also against `default_profile` and
+against a pin on a directory farther up, and the mismatch guard then holds a
+session to the profile the file names. A tree that has to stay in a profile
+whatever a clone says needs a `paths` or `remotes` rule.
 
 Anything else is an error that names the file and the line: pots, profiles,
 rules, homes, `args`, `env`, `require`, `texts` and the rest of the settings.

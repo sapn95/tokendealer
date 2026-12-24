@@ -55,7 +55,7 @@ struct PotShape {
 ///
 /// A comment behind a value on the same line stays as it is.
 pub(super) fn masked(text: &str) -> String {
-    match env_values(text).and_then(|values| without(text, values)) {
+    match without_values(text) {
         Some(shown) => shown.split_inclusive('\n').map(without_comment).collect(),
         None => text.split_inclusive('\n').map(hidden_line).collect(),
     }
@@ -64,7 +64,14 @@ pub(super) fn masked(text: &str) -> String {
 /// Whether [`masked`] can tell the secrets of `text` apart, and so shows its
 /// lines.
 pub(super) fn readable(text: &str) -> bool {
-    env_values(text).is_some()
+    without_values(text).is_some()
+}
+
+/// `text` with the values of every pot's `env` hidden, or `None` when they
+/// cannot be told apart from the rest. One function, so that [`masked`] and
+/// [`readable`] cannot come to answer differently.
+fn without_values(text: &str) -> Option<String> {
+    env_values(text).and_then(|values| without(text, values))
 }
 
 /// Where the values of every pot's `env` stand in `text`, as byte ranges that

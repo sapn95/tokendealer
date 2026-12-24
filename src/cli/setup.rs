@@ -188,8 +188,8 @@ fn kinds_of(answers: &Answers) -> Vec<ClientKind> {
 }
 
 /// After the configuration is written: offer the hooks of each client that
-/// has a pot, and end with the summary of `doctor`. The exit code is 1 when
-/// an install failed or a check did.
+/// has a pot, and end with the summary of `doctor`. The exit code is the one
+/// of the first install that failed, and 1 when only a check did.
 fn finish(ask: &mut dyn Ask, scene: &Scene, found: &Discovery) -> Result<Output> {
     let config = Config::load(&scene.dirs.config_file)?;
     let code = scene.with_world(&config, None, Caller::Person, |world| {

@@ -342,7 +342,11 @@ the client's own code.
 The limit is kept by `run` itself, for as long as `run` is alive. A `run`
 that is ended from outside, by a signal or by a tool timeout that ends this
 one process, ends at once and leaves the client running with nobody to stop
-it. Whatever ends a `run` should end its process group.
+it. On Unix the client stays in the process group `run` is in, and `run`
+makes no group of its own: that group is the one of whatever started it. So
+whoever wants to be able to end a hand-over starts `run` in a group of its
+own and ends that group. On Windows it is the process tree that has to be
+ended, as `taskkill /T` does.
 
 On Unix the time limit ends the client that `run` started and nothing else.
 Processes the client started itself may keep running. The client stays in

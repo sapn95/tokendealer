@@ -60,9 +60,10 @@ with 1. Otherwise:
 
 `setup` exits with 3 when a configuration is there and `--yes` was given
 without `--force`, and with 2 when it is started without a terminal and
-without `--yes`. A hook install at its end that failed gives `setup` its own
-code, which is 4 for a `settings.json` that cannot be read as JSON, and a
-`doctor` check that failed gives 1 where no install failed.
+without `--yes`. When a hook install at its end failed, `setup` exits with
+the exit code of that install, the first one where several failed: 4 for a
+`settings.json` that cannot be read as JSON. When no install failed and a
+`doctor` check at its end did, it exits with 1.
 
 `run` passes the client's exit code through, so 1 to 5 and 124 can come from
 the client as well as from tokendealer. Only a line on standard error that

@@ -87,7 +87,7 @@ fn the_override_and_each_call_it_lets_through_are_logged() {
     assert_eq!(
         logged(&machine),
         [
-            format!("override client=claude-code {session}"),
+            format!("override client=claude-code {session} by=word"),
             format!("tool client=claude-code {session} tool=Write"),
         ]
     );

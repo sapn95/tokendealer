@@ -47,6 +47,14 @@ handover_tools = ["AskUserQuestion", "TodoWrite"]
 # Each word is letters only, 3 to 32 of them, and is found as a word of its
 # own in any case. A project file cannot set this. None by default.
 override_words = []
+# Put a tool call the guard would refuse to the user instead, where the
+# client can ask: Claude Code shows the question in its permission prompt,
+# also with --dangerously-skip-permissions, and the assistant cannot answer
+# it. Yes runs the call and lifts the guard of the session as a word does,
+# no refuses it; claude -p refuses it as well. Run tokendealer install
+# claude-code --apply after turning this on: Claude Code then reports the end
+# of each tool call, which is how a yes is told. A project file cannot set this. Off by default.
+override_by_asking = false
 # Open each session with a short overview of the pots.
 brief = true
 # Say so once when the session's own pot has used this many percent of a
@@ -108,6 +116,8 @@ run_metered = false
 # handover_block = "this session runs on a pot the profile {profile} ({because}) may not use, so this tool call is refused. Hand the task over to one of {allowed} with `{program} run -- 'the task'`, written in single quotes and without apostrophes, and do not do the work in this session."
 # Said once when the user has lifted the guard with one of override_words.
 # override_notice = "The user has overridden the guard for this session: it may work on {pot} although the profile {profile} may not use it, until the session ends. Every tool call is logged."
+# The question in the permission prompt, with override_by_asking.
+# override_ask = "this session runs on {pot}, which the profile {profile} ({because}) may not use. Yes runs this call and lifts the guard for the rest of the session, and every tool call is logged. No refuses it."
 # What a task is told about its access. The three texts fill {access} in the
 # template and have no placeholders. This one is for the mode "read".
 # access_read = "read-only. Do not change files and do not run commands."

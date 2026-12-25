@@ -116,6 +116,7 @@ fn event(kind: EventKind) -> Event {
         cwd: Some(PathBuf::from(CWD)),
         tool: None,
         override_asked: false,
+        tool_use_id: None,
     }
 }
 
@@ -124,6 +125,7 @@ fn decision(block: Option<&str>, context: Option<&str>) -> Decision {
     Decision {
         block: block.map(str::to_string),
         context: context.map(str::to_string),
+        ask: false,
     }
 }
 

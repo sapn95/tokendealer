@@ -196,6 +196,7 @@ fn a_block_written_as_context_comes_before_the_context() {
     let both = Decision {
         block: Some("Example reason".to_string()),
         context: Some("Example context".to_string()),
+        ask: false,
     };
     let output = Copilot.render(&event(EventKind::PromptSubmit), &both);
     assert_eq!(
@@ -223,6 +224,7 @@ fn every_answer_is_exit_code_zero_and_nothing_or_one_json_object() {
     let both = Decision {
         block: Some("Example reason".to_string()),
         context: Some("Example context".to_string()),
+        ask: false,
     };
     let decisions = [
         Decision::nothing(),

@@ -68,6 +68,7 @@ pub(super) fn parse_event(event_arg: Option<&str>, payload: &str) -> Result<Even
         cwd: payload.cwd.map(PathBuf::from),
         tool: tool_of(payload.tool_name, payload.command),
         override_asked: false,
+        tool_use_id: None,
     })
 }
 

@@ -80,6 +80,7 @@ fn event(kind: EventKind) -> Event {
         cwd: Some(PathBuf::from("/home/example-user/src/example")),
         tool: None,
         override_asked: false,
+        tool_use_id: None,
     }
 }
 
@@ -88,6 +89,7 @@ fn block(reason: &str) -> Decision {
     Decision {
         block: Some(reason.to_string()),
         context: None,
+        ask: false,
     }
 }
 
@@ -96,6 +98,7 @@ fn context(text: &str) -> Decision {
     Decision {
         block: None,
         context: Some(text.to_string()),
+        ask: false,
     }
 }
 

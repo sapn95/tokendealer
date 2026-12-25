@@ -60,7 +60,12 @@ pub(super) fn settings_dirs(config: &Config, home: &Path, windows: bool) -> Vec<
 /// a file that was pretty JSON therefore stay what they were, which keeps a
 /// preview from showing them as changed. A file that is not there yet gets
 /// two spaces and a final newline.
-fn planned_content(path: &Path, before: Option<&str>, ours: Option<&Commands>) -> Result<String> {
+fn planned_content(
+    path: &Path,
+    before: Option<&str>,
+    ours: Option<&Commands>,
+    after_tools: bool,
+) -> Result<String> {
     let original = match before {
         Some(text) => parse_settings(path, text)?,
         None => Map::new(),
@@ -68,7 +73,7 @@ fn planned_content(path: &Path, before: Option<&str>, ours: Option<&Commands>) -
     let mut settings = original.clone();
     match ours {
         Some(commands) => {
-            put_hooks(&mut settings, &commands.hook, path)?;
+            put_hooks(&mut settings, &commands.hook, after_tools, path)?;
             put_status_line(&mut settings, &commands.status, path)?;
         }
         None => {
@@ -107,7 +112,12 @@ pub(super) fn plans(
             continue;
         }
         plans.push(FilePlan {
-            content: planned_content(&path, before.as_deref(), ours.as_ref())?,
+            content: planned_content(
+                &path,
+                before.as_deref(),
+                ours.as_ref(),
+                config.settings.override_by_asking,
+            )?,
             path,
             what: WHAT.to_string(),
             before,

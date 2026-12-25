@@ -42,7 +42,8 @@ pub use discover::{
 pub use flow::{DEFAULT_PROFILES, interview};
 pub use remotes::{MAX_GROUPS, RemoteGroup, scan, scan_counting};
 pub use render::{check, render};
-pub use write::{Decision, decide, plan, preview, write};
+pub(crate) use write::preview;
+pub use write::{Decision, decide, plan, write};
 
 #[cfg(test)]
 mod tests;

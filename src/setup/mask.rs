@@ -3,14 +3,17 @@
 //! `setup` shows what would change before it replaces a configuration, and
 //! the lines of the old file are somebody's own writing. A pot's `env` is
 //! where a token may stand, which is why `config check` never prints a value
-//! of it; what is shown here ends up in the same scrollback and in the same
-//! transcript of an assistant that ran `setup`.
+//! of it, and its `when_env` is the other place: a pot that is told apart by
+//! an API key names the key there. What is shown here ends up in the same
+//! scrollback and in the same transcript of an assistant that ran `setup`.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 
 use serde::Deserialize;
 use toml::Spanned;
+
+use super::render::check;
 
 /// What a hidden value is printed as. It is valid TOML, so a masked line
 /// still reads as a line of the file, and it has no length to guess from.
@@ -22,8 +25,9 @@ const HIDDEN_COMMENT: &str = "# …";
 /// What a line is printed as when nothing of its text may be shown.
 const HIDDEN_LINE: &str = "…";
 
-/// The part of a configuration that says where the values of `env` stand.
-/// Everything else in the file is passed over.
+/// The part of a configuration that says where the values of `env` and
+/// `when_env` stand. Everything else in the file is passed over here: whether
+/// all of it is in its place is for the loader to say.
 #[derive(Deserialize)]
 struct Shape {
     /// The pots, as the file lists them.
@@ -38,22 +42,28 @@ struct PotShape {
     /// at.
     #[serde(default)]
     env: BTreeMap<String, Spanned<String>>,
+    /// The variables a session of the pot has, each value with its place.
+    #[serde(default)]
+    when_env: BTreeMap<String, Spanned<String>>,
 }
 
 /// The text of a configuration as a preview may print it, with the lines of
 /// the original, one for one:
 ///
-/// - every value of a pot's `env` is written as `"…"`, however the file
-///   spells the table (inline, under a header of its own, with dotted keys)
-///   and the text (quoted either way, over one line or several);
-/// - a line that is a comment is written as `# …`: a pot that was commented
-///   out still holds what its `env` held;
-/// - a text the TOML parser does not read as pots with such an `env` has no
-///   line shown at all, each being written as `…`. Where the values stand is
-///   the parser's answer, and without it nothing can be told apart from a
-///   secret.
+/// - every value of a pot's `env` and `when_env` is written as `"…"`,
+///   however the file spells the table (inline, under a header of its own,
+///   with dotted keys) and the text (quoted either way, over one line or
+///   several);
+/// - every comment is written as `# …`, on a line of its own or behind
+///   something else: a pot that was commented out still holds what its `env`
+///   held, and a value that was replaced is often kept behind the new one;
+/// - a text the configuration loader refuses has no line shown at all, each
+///   being written as `…`. A key the loader does not know may be a
+///   misspelt `env`, or a token written in the wrong place, and the loader
+///   repeats no line of such a file either.
 ///
-/// A comment behind a value on the same line stays as it is.
+/// Every value outside those two tables stays as it is, save for what follows
+/// a `#` in it; see [`without_comment`].
 pub(super) fn masked(text: &str) -> String {
     match without_values(text) {
         Some(shown) => shown.split_inclusive('\n').map(without_comment).collect(),
@@ -67,19 +77,26 @@ pub(super) fn readable(text: &str) -> bool {
     without_values(text).is_some()
 }
 
-/// `text` with the values of every pot's `env` hidden, or `None` when they
-/// cannot be told apart from the rest. One function, so that [`masked`] and
-/// [`readable`] cannot come to answer differently.
+/// `text` with the values of every pot's `env` and `when_env` hidden, or
+/// `None` when they cannot be told apart from the rest: the loader has to
+/// take the text first, with every rule it holds, because only then is every
+/// key where the places below expect it. One function, so that [`masked`]
+/// and [`readable`] cannot come to answer differently.
 fn without_values(text: &str) -> Option<String> {
-    env_values(text).and_then(|values| without(text, values))
+    check(text).ok()?;
+    hidden_values(text).and_then(|values| without(text, values))
 }
 
-/// Where the values of every pot's `env` stand in `text`, as byte ranges that
-/// take the quotes along. `None` for a text that is not TOML, or whose pots or
-/// `env` tables are of another kind than a configuration has them.
-fn env_values(text: &str) -> Option<Vec<Range<usize>>> {
+/// Where the values of every pot's `env` and `when_env` stand in `text`, as
+/// byte ranges that take the quotes along. `None` for a text that is not
+/// TOML, or whose pots or tables of variables are of another kind than a
+/// configuration has them.
+fn hidden_values(text: &str) -> Option<Vec<Range<usize>>> {
     let shape: Shape = toml::from_str(text).ok()?;
-    let values = shape.pot.iter().flat_map(|pot| pot.env.values());
+    let values = shape
+        .pot
+        .iter()
+        .flat_map(|pot| pot.env.values().chain(pot.when_env.values()));
     Some(values.map(Spanned::span).collect())
 }
 
@@ -102,13 +119,13 @@ fn without(text: &str, mut values: Vec<Range<usize>>) -> Option<String> {
     Some(shown)
 }
 
-/// A line with its comment hidden when the whole line is one. The line
-/// ending is kept.
+/// A line without its comment: from the first `#` on, [`HIDDEN_COMMENT`] is
+/// written instead. A `#` inside a text counts as well, so such a line loses
+/// more than it has to, and no comment is missed. The line ending is kept.
 fn without_comment(line: &str) -> String {
-    if line.trim_start().starts_with('#') {
-        format!("{HIDDEN_COMMENT}{}", ending(line))
-    } else {
-        line.to_string()
+    match line.split_once('#') {
+        Some((before, _comment)) => format!("{before}{HIDDEN_COMMENT}{}", ending(line)),
+        None => line.to_string(),
     }
 }
 

@@ -37,7 +37,7 @@ pub fn preview(plan: &FilePlan) -> String {
 /// every line break, so that its text has the lines of the original, one for
 /// one; a line that is missing all the same is printed as `…` and never as
 /// the file has it.
-pub fn preview_with(plan: &FilePlan, old_shown: Shown, new_shown: Shown) -> String {
+pub(crate) fn preview_with(plan: &FilePlan, old_shown: Shown, new_shown: Shown) -> String {
     let (path, what) = (plan.path.display(), &plan.what);
     let new = plan.content.as_str();
     let shown_diff = |old: &str, new: &str| masked_diff(old, new, (old_shown, new_shown));
@@ -56,7 +56,7 @@ pub fn preview_with(plan: &FilePlan, old_shown: Shown, new_shown: Shown) -> Stri
 
 /// How a text is printed in a preview: the text with what may be a secret
 /// taken out and every line break kept.
-pub type Shown = fn(&str) -> String;
+pub(crate) type Shown = fn(&str) -> String;
 
 /// Whether a plan asks for its file to be deleted. An adapter says so with
 /// empty content and no backup: only a file that is ours alone goes without a

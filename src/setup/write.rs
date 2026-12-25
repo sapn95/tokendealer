@@ -18,8 +18,8 @@ use crate::time::Unix;
 const PURPOSE: &str = "the tokendealer configuration";
 
 /// What follows the preview of a file whose lines are all hidden.
-const UNREADABLE: &str =
-    "The file that is there cannot be read as a configuration, so none of its lines is shown.";
+const REFUSED: &str = "The file that is there is not a valid configuration, so none of its lines \
+                       is shown; `tokendealer config check` says what is wrong with it.";
 
 /// What to do about the file that is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,16 +48,16 @@ pub fn plan(file: &Path, text: &str) -> Result<FilePlan> {
 
 /// What carrying out `plan` would change, for a person to read first: the
 /// preview `install` gives of a file, with the configuration that is there
-/// printed without the values of a pot's `env` and without its comments, or
-/// without any of its lines when it cannot be read as a configuration. Its
-/// lines are the person's own, and a pot's `env` among them may hold a token,
-/// which is not to be read off a terminal or an assistant's transcript. The
-/// new text is the one `setup` has just shown in full, so it is printed as
-/// it is.
-pub fn preview(plan: &FilePlan) -> String {
+/// printed without the values of a pot's `env` and `when_env` and without
+/// its comments, or without any of its lines when the configuration loader
+/// refuses it. Its lines are the person's own, and those two tables of a pot
+/// may hold a token, which is not to be read off a terminal or an
+/// assistant's transcript. The new text is the one `setup` has just shown in
+/// full, so it is printed as it is.
+pub(crate) fn preview(plan: &FilePlan) -> String {
     let shown = install::preview_with(plan, mask::masked, as_it_is);
     match plan.before.as_deref() {
-        Some(old) if !mask::readable(old) => format!("{shown}{UNREADABLE}\n"),
+        Some(old) if !mask::readable(old) => format!("{shown}{REFUSED}\n"),
         _ => shown,
     }
 }

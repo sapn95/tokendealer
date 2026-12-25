@@ -21,7 +21,7 @@ The clients are `claude-code`, `kiro` and `copilot`. Kiro and Copilot each get
 a file of their own, `hooks/tokendealer.json`, in the directory of each pot of
 that client: its `home`, or the client's default directory (`~/.kiro`,
 `~/.copilot`) for a pot without one and when there is no pot.
-Claude Code gets two hook entries and a status line in its `settings.json`.
+Claude Code gets three hook entries and a status line in its `settings.json`.
 Every client also gets the chat command `/td` in `skills/td/SKILL.md`; see
 [profiles.md](profiles.md). Only `settings.json` is backed up, next to itself,
 before it is changed. The files that are tokendealer's alone,

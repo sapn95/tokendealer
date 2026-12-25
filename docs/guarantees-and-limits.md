@@ -138,6 +138,12 @@ without asking, so the assistant can pin a profile wherever no rule answers.
 - A timed-out task may leave something behind. On Unix the time limit of
   `run` ends the client it started. Processes the client started itself may
   keep running.
+- The time limit ends with `run`. Nothing else keeps it: a `run` that is
+  ended itself, by a signal or by a tool timeout that ends only this one
+  process, leaves its client running without a limit. To be able to end a
+  hand-over, start `run` in a process group of its own and end that group on
+  Unix, and end the process tree on Windows; see
+  [handover.md](handover.md#time-limit).
 
 ## Why
 

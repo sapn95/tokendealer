@@ -163,7 +163,7 @@ outside its profile, that session is let alone until it ends:
 - An override that cannot be logged is not given. Neither is one in a session
   without an id: there would be no record to hold it.
 - It ends with the session record, which goes seven days after the last
-  prompt. `profile unpin` does not end it; a new session starts guarded.
+  prompt. `profile unset` does not end it; a new session starts guarded.
 
 Only the prompt counts. The hook looks for the word in the `prompt` member of
 a prompt event and nowhere else, so a file the assistant reads or the output
@@ -334,9 +334,19 @@ A task may run for `settings.run_timeout_secs`, 900 by default. `--timeout`
 can shorten that and not extend it, and `--timeout 0` is refused as a usage
 error. A task that runs out of time is asked to end with `kill -TERM` and
 killed five seconds later if it is still running. Where neither `/bin/kill`
-nor `/usr/bin/kill` exists it is killed at once. On Windows
+nor `/usr/bin/kill` exists, `/bin/sh` is asked for the `kill` it has built
+in, and without a shell as well the task is killed at once. On Windows
 `taskkill /T /F` ends it. `run` then exits with 124. Otherwise it exits with
 the client's own code.
+
+The limit is kept by `run` itself, for as long as `run` is alive. A `run`
+that is ended from outside, by a signal or by a tool timeout that ends this
+one process, ends at once and leaves the client running with nobody to stop
+it. On Unix the client stays in the process group `run` is in, and `run`
+makes no group of its own: that group is the one of whatever started it. So
+whoever wants to be able to end a hand-over starts `run` in a group of its
+own and ends that group. On Windows it is the process tree that has to be
+ended, as `taskkill /T` does.
 
 On Unix the time limit ends the client that `run` started and nothing else.
 Processes the client started itself may keep running. The client stays in

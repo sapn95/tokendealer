@@ -87,7 +87,7 @@ turn into the global one, which is the wider setting.
 
 ## What it costs
 
-A project cannot switch a guard off for its own tree. `on_mismatch` may only
+A project cannot switch a guard off for its own tree through a setting. `on_mismatch` may only
 move up the order `ignore`, `warn`, `handover`, `block`, `unknown_profile` up
 `ignore`, `ask`, `block`, and `handover_tools` may only leave tools out, so a
 clone cannot silence the hooks or let a session on the wrong pot use more
@@ -95,6 +95,16 @@ tools. Nor can it move a directory out of a profile a rule gives it, widen a
 hand-over or say anything to the assistant in its own words. A person who
 wants a guard off for a tree sets that in the global configuration, which no
 clone can write.
+
+The `profile` key is the one thing in the file that can work the other way.
+It beats the default profile and a pin on a directory above the file, so where
+one of those gave the tree its profile, a file that arrives with a clone
+names another one, and the mismatch guard then measures every session there
+against the profile of the file. A session that was refused before the clone
+may go through after it. That is what letting the file beat the default
+costs. A rule beats the file, so a tree that has to stay in a profile needs a
+rule, and a project file that came with a `git clone` is worth reading, as a
+`Makefile` is.
 
 The check on the owner uses the owner of the home directory, as the
 repository check does, and not the user id of the process. Where the home

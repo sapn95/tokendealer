@@ -8,6 +8,7 @@ use std::io;
 use std::path::Path;
 
 use super::ask::{Ask, confirm};
+use super::mask;
 use crate::clients::FilePlan;
 use crate::error::{Error, Result};
 use crate::install::{self, Outcome};
@@ -15,6 +16,10 @@ use crate::time::Unix;
 
 /// What the plan says the file is for.
 const PURPOSE: &str = "the tokendealer configuration";
+
+/// What follows the preview of a file whose lines are all hidden.
+const REFUSED: &str = "The file that is there is not a valid configuration, so none of its lines \
+                       is shown; `tokendealer config check` says what is wrong with it.";
 
 /// What to do about the file that is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +46,27 @@ pub fn plan(file: &Path, text: &str) -> Result<FilePlan> {
     })
 }
 
+/// What carrying out `plan` would change, for a person to read first: the
+/// preview `install` gives of a file, with the configuration that is there
+/// printed without the values of a pot's `env` and `when_env` and without
+/// its comments, or without any of its lines when the configuration loader
+/// refuses it. Its lines are the person's own, and those two tables of a pot
+/// may hold a token, which is not to be read off a terminal or an
+/// assistant's transcript. The new text is the one `setup` has just shown in
+/// full, so it is printed as it is.
+pub(crate) fn preview(plan: &FilePlan) -> String {
+    let shown = install::preview_with(plan, mask::masked, as_it_is);
+    match plan.before.as_deref() {
+        Some(old) if !mask::readable(old) => format!("{shown}{REFUSED}\n"),
+        _ => shown,
+    }
+}
+
+/// A text of which nothing has to be hidden.
+fn as_it_is(text: &str) -> String {
+    text.to_string()
+}
+
 /// Decide whether `plan` may be carried out.
 ///
 /// A file that is not there is written. One that already holds the text is
@@ -61,7 +87,7 @@ pub fn decide(ask: &mut dyn Ask, plan: &FilePlan, yes: bool, force: bool) -> Res
     }
     ask.say(&format!(
         "A configuration is there already.\n{}",
-        install::preview(plan)
+        preview(plan)
     ));
     if force {
         return Ok(Decision::Write);

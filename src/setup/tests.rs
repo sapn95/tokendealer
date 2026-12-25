@@ -3,6 +3,7 @@
 mod ask;
 mod discover;
 mod flow;
+mod mask;
 mod pots;
 mod remotes;
 mod render;

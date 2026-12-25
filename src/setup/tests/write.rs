@@ -5,7 +5,7 @@ use std::fs;
 
 use crate::error::Error;
 use crate::setup::ask::Scripted;
-use crate::setup::{Decision, decide, plan, write};
+use crate::setup::{Decision, decide, plan, preview, write};
 
 /// The time the tests call now.
 const NOW: i64 = 1_800_000_000;
@@ -58,16 +58,94 @@ fn a_file_that_already_holds_the_text_is_left_alone() {
 
 #[test]
 fn nobody_to_ask_means_a_refusal_that_names_force_and_shows_the_change() {
-    let (_dir, file) = file_with(Some("old\n"));
+    let old = "version = 1\n\n[[profile]]\nname = \"old\"\n";
+    let (_dir, file) = file_with(Some(old));
     let mut ask = Scripted::new(&[]);
-    let planned = plan(&file, "new\n").unwrap();
+    let planned = plan(&file, "version = 1\n\n[[profile]]\nname = \"new\"\n").unwrap();
     let error = decide(&mut ask, &planned, true, false).unwrap_err();
     assert!(matches!(error, Error::Policy(_)), "{error}");
     assert_eq!(error.exit_code(), 3);
     assert!(error.to_string().contains("--force"));
-    assert!(ask.said.contains("- old\n"));
-    assert!(ask.said.contains("+ new\n"));
-    assert_eq!(fs::read_to_string(&file).unwrap(), "old\n");
+    assert!(ask.said.contains("- name = \"old\"\n"), "{}", ask.said);
+    assert!(ask.said.contains("+ name = \"new\"\n"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), old);
+}
+
+/// A configuration somebody wrote, with a token in a pot's `env`, once in
+/// the short form and once under a header of its own, and a key in a
+/// `when_env`.
+const WITH_ENV: &str = "version = 1\n\n[[profile]]\nname = \"work\"\n\n\
+                        [[pot]]\nid = \"claude-work\"\nclient = \"claude-code\"\nprofiles = [\"work\"]\n\
+                        when_env = { EXAMPLE_API_KEY = \"s3cr3t-key\" }\n\
+                        env = { EXAMPLE_API_TOKEN = \"s3cr3t-one\" }\n\n\
+                        [[pot]]\nid = \"kiro-work\"\nclient = \"kiro\"\nprofiles = [\"work\"]\n\n\
+                        [pot.env]\nEXAMPLE_API_TOKEN = \"s3cr3t-two\"\n";
+
+#[test]
+fn what_would_change_is_shown_without_the_values_of_an_env() {
+    crate::setup::check(WITH_ENV).unwrap();
+    let (_dir, file) = file_with(Some(WITH_ENV));
+    let planned = plan(&file, "version = 1\n").unwrap();
+    // Refused, replaced and asked: the change is said the same way each time.
+    for (yes, force) in [(true, false), (true, true), (false, false)] {
+        let mut ask = Scripted::new(&[]);
+        let _ = decide(&mut ask, &planned, yes, force);
+        assert!(!ask.said.contains("s3cr3t"), "{}", ask.said);
+        assert!(
+            ask.said.contains(
+                "- when_env = { EXAMPLE_API_KEY = \"…\" }\n- env = { EXAMPLE_API_TOKEN = \"…\" }\n"
+            ),
+            "{}",
+            ask.said
+        );
+        assert!(
+            ask.said
+                .contains("- [pot.env]\n- EXAMPLE_API_TOKEN = \"…\"\n")
+        );
+        assert!(ask.said.contains("- id = \"claude-work\"\n"));
+        assert!(!ask.said.contains("not a valid configuration"));
+    }
+    assert!(!preview(&planned).contains("s3cr3t"));
+}
+
+#[test]
+fn a_file_the_loader_refuses_has_no_line_shown_and_that_is_said() {
+    let refused = [
+        // Not TOML.
+        "[[pot]\nenv = { EXAMPLE_API_TOKEN = \"s3cr3t\" }\n".to_string(),
+        // `[env]` where `[pot.env]` was meant, and `[[pots]]` for `[[pot]]`:
+        // TOML that `config check` refuses for an unknown key.
+        WITH_ENV.replace("[pot.env]", "[env]"),
+        WITH_ENV.replace("[[pot]]", "[[pots]]"),
+    ];
+    for old in &refused {
+        assert!(crate::setup::check(old).is_err(), "{old}");
+        let (_dir, file) = file_with(Some(old));
+        let planned = plan(&file, "# new\nversion = 1\n").unwrap();
+        let mut ask = Scripted::new(&[]);
+        assert!(decide(&mut ask, &planned, true, false).is_err());
+        assert!(!ask.said.contains("s3cr3t"), "{}", ask.said);
+        assert!(!ask.said.contains("EXAMPLE_API_TOKEN"), "{}", ask.said);
+        assert!(ask.said.contains("- …\n- …\n"), "{}", ask.said);
+        assert!(ask.said.contains("+ # new\n"), "{}", ask.said);
+        assert!(
+            ask.said.contains(
+                "The file that is there is not a valid configuration, so none of its lines is \
+                 shown; `tokendealer config check` says what is wrong with it.\n"
+            ),
+            "{}",
+            ask.said
+        );
+    }
+}
+
+#[test]
+fn the_new_text_is_shown_as_it_is() {
+    let (_dir, file) = file_with(Some("version = 1\n"));
+    let new = "version = 1\n# A comment setup wrote.\n";
+    let shown = preview(&plan(&file, new).unwrap());
+    assert!(shown.contains("+ # A comment setup wrote.\n"), "{shown}");
+    assert!(!shown.contains("not a valid configuration"), "{shown}");
 }
 
 #[test]

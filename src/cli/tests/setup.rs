@@ -150,6 +150,43 @@ fn a_dry_run_over_a_configuration_shows_what_would_change() {
 }
 
 #[test]
+fn a_configuration_that_is_there_is_shown_without_the_values_of_an_env() {
+    let with_env = format!("{CONFIG}env = {{ EXAMPLE_API_TOKEN = \"s3cr3t\" }}\n");
+    Config::parse(&with_env).unwrap();
+    for (dry_run, force) in [(true, false), (false, false), (false, true)] {
+        let rig = machine();
+        fs::write(config_file(&rig), &with_env).unwrap();
+        let mut given = args(&rig);
+        (given.yes, given.dry_run, given.force) = (true, dry_run, force);
+        let (said, _) = run_yes(&rig, &given);
+        assert!(
+            said.contains("- env = { EXAMPLE_API_TOKEN = \"…\" }\n"),
+            "{said}"
+        );
+        assert!(!said.contains("s3cr3t"), "{said}");
+    }
+}
+
+#[test]
+fn a_configuration_the_loader_refuses_is_not_shown_at_all() {
+    // The header is misspelt, so `config check` refuses the file for an
+    // unknown key, and the table below it is where the token stands.
+    let misspelt = format!("{CONFIG}\n[env]\nEXAMPLE_API_TOKEN = \"s3cr3t\"\n");
+    assert!(Config::parse(&misspelt).is_err());
+    for (dry_run, force) in [(true, false), (false, false), (false, true)] {
+        let rig = machine();
+        fs::write(config_file(&rig), &misspelt).unwrap();
+        let mut given = args(&rig);
+        (given.yes, given.dry_run, given.force) = (true, dry_run, force);
+        let (said, _) = run_yes(&rig, &given);
+        assert!(!said.contains("s3cr3t"), "{said}");
+        assert!(!said.contains("EXAMPLE_API_TOKEN"), "{said}");
+        assert!(said.contains("- …\n"), "{said}");
+        assert!(said.contains("The file that is there is not a valid configuration"));
+    }
+}
+
+#[test]
 fn yes_takes_every_default_and_writes_a_configuration_that_loads() {
     let rig = machine();
     let mut given = args(&rig);

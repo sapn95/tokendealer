@@ -28,20 +28,35 @@ pub(super) const HIDDEN_LINE: &str = "…\n";
 /// assistant that ran `install`. Only the printed text is changed; the plan,
 /// and so the file, keep every value.
 pub fn preview(plan: &FilePlan) -> String {
+    preview_with(plan, masked, masked)
+}
+
+/// [`preview`] of a file that is not a client's settings file, whose secrets
+/// stand elsewhere: `old_shown` gives the text to print for what the file
+/// holds now and `new_shown` the one for what it is to hold. Each has to keep
+/// every line break, so that its text has the lines of the original, one for
+/// one; a line that is missing all the same is printed as `…` and never as
+/// the file has it.
+pub(crate) fn preview_with(plan: &FilePlan, old_shown: Shown, new_shown: Shown) -> String {
     let (path, what) = (plan.path.display(), &plan.what);
     let new = plan.content.as_str();
+    let shown_diff = |old: &str, new: &str| masked_diff(old, new, (old_shown, new_shown));
     match plan.before.as_deref() {
         Some(old) if is_removal(plan) => {
-            format!("{path}: {what} (removed)\n{}", masked_diff(old, ""))
+            format!("{path}: {what} (removed)\n{}", shown_diff(old, ""))
         }
-        Some(old) if old != new => format!("{path}: {what}\n{}", masked_diff(old, new)),
+        Some(old) if old != new => format!("{path}: {what}\n{}", shown_diff(old, new)),
         None if !is_removal(plan) => {
-            format!("{path}: {what} (new file)\n{}", masked_diff("", new))
+            format!("{path}: {what} (new file)\n{}", shown_diff("", new))
         }
         // The content is already in place, or there is nothing to remove.
         _ => format!("{path}: {what} (unchanged)\n"),
     }
 }
+
+/// How a text is printed in a preview: the text with what may be a secret
+/// taken out and every line break kept.
+pub(crate) type Shown = fn(&str) -> String;
 
 /// Whether a plan asks for its file to be deleted. An adapter says so with
 /// empty content and no backup: only a file that is ours alone goes without a
@@ -50,13 +65,13 @@ pub(super) fn is_removal(plan: &FilePlan) -> bool {
     plan.content.is_empty() && !plan.backup
 }
 
-/// The [`diff`](super::diff::diff) of two texts with every line printed as `masked` has it.
-/// The texts are compared as they are, so a line is kept, removed or added
-/// by what it really holds, and only then is each line replaced by its
-/// masked form. Compared the other way round, two lines that differ in a
-/// hidden value alone would show as unchanged.
-fn masked_diff(old: &str, new: &str) -> String {
-    let (old_shown, new_shown) = (masked(old), masked(new));
+/// The [`diff`](super::diff::diff) of two texts with every line printed as its text's
+/// [`Shown`] has it. The texts are compared as they are, so a line is kept,
+/// removed or added by what it really holds, and only then is each line
+/// replaced by its masked form. Compared the other way round, two lines that
+/// differ in a hidden value alone would show as unchanged.
+fn masked_diff(old: &str, new: &str, (old_shown, new_shown): (Shown, Shown)) -> String {
+    let (old_shown, new_shown) = (old_shown(old), new_shown(new));
     let edits = edits(&lines(old), &lines(new));
     render(&shown_edits(&edits, &lines(&old_shown), &lines(&new_shown)))
 }

@@ -11,7 +11,8 @@
 //! - `render` writes the answers as commented configuration text and has the
 //!   real configuration loader judge it;
 //! - `write` puts the text in place without overwriting a configuration
-//!   silently.
+//!   silently, and `mask` keeps the secrets of the one that is there out of
+//!   what is shown first.
 //!
 //! The command in [`crate::cli`] puts them in order, offers the hook install
 //! and ends with the `doctor` summary.
@@ -24,6 +25,7 @@ mod answers;
 mod ask;
 mod discover;
 mod flow;
+mod mask;
 mod pots;
 mod remotes;
 mod render;
@@ -40,6 +42,7 @@ pub use discover::{
 pub use flow::{DEFAULT_PROFILES, interview};
 pub use remotes::{MAX_GROUPS, RemoteGroup, scan, scan_counting};
 pub use render::{check, render};
+pub(crate) use write::preview;
 pub use write::{Decision, decide, plan, write};
 
 #[cfg(test)]

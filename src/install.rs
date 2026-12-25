@@ -24,6 +24,7 @@ pub use plan::{
     COMMAND_MARKER, COMMAND_NAME, COMMAND_PURPOSE, command_plan, foreign_commands, plans,
 };
 pub use preview::preview;
+pub(crate) use preview::preview_with;
 pub use shell::{Shell, quote_program, shown_word};
 
 #[cfg(test)]

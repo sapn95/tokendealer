@@ -67,7 +67,7 @@ jobs:
         with:
           persist-credentials: false
       - name: actionlint
-        uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
         env:
           # shellcheck's info and style notes are advisory here; a warning or
           # worse blocks.
@@ -119,7 +119,7 @@ jobs:
           persist-credentials: false
       - name: toolchain
         run: rustup toolchain install
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: typos,taplo,shfmt,lychee,cargo-machete,zizmor
       - name: typos
@@ -161,7 +161,7 @@ jobs:
         run: |
           rustup toolchain install
           rustup component add llvm-tools
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-llvm-cov
       - name: cargo llvm-cov

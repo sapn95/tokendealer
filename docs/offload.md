@@ -21,8 +21,9 @@ and Linux only.
 2. The task is scanned in memory (see below). A hit refuses the call and
    names the rules that fired, never what matched.
 3. The pot's stored reading must have `min_left_percent` left in every
-   window, be younger than `max_reading_age_hours`, and be newer than the end
-   of the last run. A session on that pot refreshes the reading through its
+   window, be younger than `max_reading_age_hours`, and be newer than the
+   last run, counted from its start when its end is missing. A reset of
+   every window since that run waives this. A session on that pot refreshes the reading through its
    status line.
 4. The day's runs and cost must be under their caps, and fewer than three
    offloads may have been refused within the last hour. After three the
@@ -89,7 +90,10 @@ stays responsible for the text.
 
 The `[offload]` table lives in the global configuration only. Every key and
 its default is in [the example](../examples/config.toml). A project file may
-turn the offload off for its tree with `[settings] offload = false`.
+turn the offload off for its tree with `[settings] offload = false`, and a
+`max_mode` it sets limits the offload too. Both the directory the command
+starts in and the one the calling session was last seen in count. The
+offload pot's `require` entries are checked before the client starts.
 
 `tokendealer offload markers [--scan <dir>] [--profile <name>] [--apply]`
 reads the repositories below `<dir>` (default `~/git`) whose remotes the
@@ -97,8 +101,8 @@ rules give the profile (default: the first of `offload.from`). It collects
 their host names and domains, project and repository names, and the ticket
 prefixes of their branches. It prints counts only. With `--apply` it writes
 them into the table: `collected_markers` is replaced, `hosts` and
-`ticket_prefixes` keep what they held. Names of people go into `markers` by
-hand.
+`ticket_prefixes` keep what they held. A scan that could not list every
+directory writes nothing. Names of people go into `markers` by hand.
 
 `tokendealer offload clean [--all]` removes the directories of finished runs
 that are past `keep_hours`, or with `--all` every one that is not in use.

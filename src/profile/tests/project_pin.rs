@@ -13,6 +13,7 @@ fn with_project(dir: &str, profile: Option<&str>) -> Config {
         file: FILE.to_string(),
         dir: dir.to_string(),
         profile: profile.map(str::to_string),
+        max_mode: None,
     });
     config
 }

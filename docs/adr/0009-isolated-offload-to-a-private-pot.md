@@ -36,7 +36,8 @@ A call is refused, with exit code 3, unless all of this holds:
 - the mode is `read` or `write`, never `full`;
 - the scan of the task finds nothing (see below);
 - the pot's stored reading has `min_left_percent` left in every window, is
-  not too old, and is newer than the last run's end;
+  not too old, and is newer than the last run (its start, when its end is
+  missing);
 - the runs and cost of the day are under their caps, and fewer than three
   offloads were refused within the last hour;
 - the system is macOS or Linux.

@@ -133,6 +133,7 @@ fn adjusted(config: &Config, file: &Path, handle: File) -> Result<(Config, Vec<S
         file: file.display().to_string(),
         dir: root,
         profile: parsed.profile.clone(),
+        max_mode: parsed.settings.max_mode,
     });
     changes.extend(set_settings(&mut adjusted, &parsed.settings, file)?);
     adjusted

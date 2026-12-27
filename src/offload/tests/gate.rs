@@ -248,6 +248,21 @@ fn windows_that_all_reset_waive_the_age_checks() {
 }
 
 #[test]
+fn a_reset_before_the_last_run_does_not_waive_a_fresh_reading() {
+    // The window reset an hour ago, the last run was ten minutes ago, and the
+    // reading is from before that run: the run's use is not in it.
+    let stale = reading(30 * 60, &[0.1], Some(NOW - 3600));
+    let refused = quota(Some(&stale), Some(NOW - 600)).unwrap_err();
+    assert!(refused.contains("not newer than the last run"), "{refused}");
+}
+
+#[test]
+fn a_reset_after_the_last_run_waives_a_fresh_reading() {
+    let reset = reading(30 * 60, &[0.1], Some(NOW - 60));
+    assert!(quota(Some(&reset), Some(NOW - 600)).is_ok());
+}
+
+#[test]
 fn percent_is_the_whole_number_below() {
     assert_eq!(percent(30.0), 30);
     assert_eq!(percent(29.99), 29);

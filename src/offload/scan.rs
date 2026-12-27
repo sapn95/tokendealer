@@ -298,7 +298,8 @@ fn aws_id(view: &str) -> usize {
         .count()
 }
 
-/// Rule `ip`: an IPv4 or IPv6 address. An IPv6 address needs three colons,
+/// Rule `ip`: an IPv4 or IPv6 address, an IPv4 one also with a port or a
+/// prefix length. An IPv6 address needs three colons,
 /// or two and a group of four hex digits, and a digit: `a::b` in code is not
 /// taken for one.
 fn ip(view: &str) -> usize {
@@ -307,7 +308,8 @@ fn ip(view: &str) -> usize {
     })
     .filter(|run| {
         let run = run.trim_end_matches(['.', ':']);
-        let v4 = run.parse::<Ipv4Addr>().is_ok();
+        // A port or a scope after a colon leaves the IPv4 address in front.
+        let v4 = run.split(':').any(|part| part.parse::<Ipv4Addr>().is_ok());
         let colons = run.matches(':').count();
         let long_group = run.split(':').any(|group| group.len() == 4);
         let v6 = run.parse::<Ipv6Addr>().is_ok()

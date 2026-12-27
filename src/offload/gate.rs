@@ -134,7 +134,8 @@ pub(crate) fn check_request(
     if !caller_allows {
         return Err((
             "project",
-            "the project file of this directory turns the offload off".to_string(),
+            "a project file where this runs or where the session works turns the offload off"
+                .to_string(),
         ));
     }
     let max = offload.max_mode.min(caller_max).min(RunMode::Write);
@@ -199,7 +200,7 @@ pub(crate) fn check_quota(
     offload: &Offload,
     pot: &Pot,
     reading: Option<&Reading>,
-    last_end: Option<Unix>,
+    last_run: Option<Unix>,
     now: Unix,
 ) -> std::result::Result<u8, (&'static str, String)> {
     let Some(reading) = reading.filter(|reading| !reading.windows.is_empty()) else {
@@ -242,9 +243,17 @@ pub(crate) fn check_quota(
             ),
         ));
     }
+    // Every window of the reading has reset since the last run began, so
+    // what that run used is gone and an older reading still holds.
+    let reset_since = |run: Unix| {
+        reading.windows.iter().all(|window| {
+            window
+                .resets_at
+                .is_some_and(|reset| reset > run && reset <= now)
+        })
+    };
     if offload.refresh_between_runs
-        && !all_reset
-        && last_end.is_some_and(|end| reading.observed_at <= end)
+        && last_run.is_some_and(|run| reading.observed_at <= run && !reset_since(run))
     {
         return Err((
             "quota",

@@ -105,6 +105,19 @@ fn an_address_fires_ip() {
 }
 
 #[test]
+fn an_address_with_a_port_or_a_prefix_fires_ip() {
+    assert!(fires("connect to 192.0.2.10:8443 now", "ip"));
+    assert!(fires("allow 192.0.2.0/24 here", "ip"));
+    assert!(!fires("version v192.0.2.4 of it", "ip"));
+}
+
+#[test]
+fn base64_after_an_equals_sign_is_decoded_too() {
+    // `example.com` in base64, as the value of an assignment.
+    assert!(fires("set host=ZXhhbXBsZS5jb20= here", "work_host"));
+}
+
+#[test]
 fn an_internal_or_long_host_name_fires_host() {
     assert_eq!(rules("ping build.corp please"), ["host"]);
     assert_eq!(rules("ping api.service.ch please"), ["host"]);

@@ -486,6 +486,23 @@ fn doctor_checks_the_client_and_the_words_of_the_scan() {
 }
 
 #[test]
+fn doctor_notes_a_public_forge_in_the_hosts() {
+    let offload = Offload::new("hosts = [\"example.com\", \"github.com\"]");
+    let said = doctor(&offload);
+    assert!(
+        said.contains("-- offload: offload.hosts holds the public forge github.com"),
+        "{said}"
+    );
+}
+
+#[test]
+fn doctor_says_nothing_of_forges_when_the_hosts_hold_none() {
+    let offload = Offload::new("hosts = [\"example.com\"]");
+    let said = doctor(&offload);
+    assert!(!said.contains("public forge"), "{said}");
+}
+
+#[test]
 fn doctor_notes_run_directories_below_the_home_directory() {
     let offload = Offload::new("");
     let said = doctor(&offload);

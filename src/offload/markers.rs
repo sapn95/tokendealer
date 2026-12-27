@@ -17,6 +17,34 @@ const GENERIC_PARTS: [&str; 12] = [
     "_git",
 ];
 
+/// Public code forges. A remote on one of them names no work host: a work
+/// repository mirrored there would otherwise put the forge into `hosts`, and
+/// the scan would then refuse every task that names it. The `url` rule
+/// catches their addresses anyway.
+pub(crate) const PUBLIC_FORGES: [&str; 10] = [
+    "github.com",
+    "github.io",
+    "githubusercontent.com",
+    "gitlab.com",
+    "gitlab.io",
+    "bitbucket.org",
+    "codeberg.org",
+    "sr.ht",
+    "gitea.com",
+    "sourceforge.net",
+];
+
+/// Whether `host`, in lower case, is a public forge or one of its hosts.
+pub(crate) fn public_forge(host: &str) -> bool {
+    let host = host.to_lowercase();
+    PUBLIC_FORGES.iter().any(|forge| {
+        host == *forge
+            || host
+                .strip_suffix(forge)
+                .is_some_and(|rest| rest.ends_with('.'))
+    })
+}
+
 /// Words that stand before a dash and a number in branch names without
 /// being a ticket prefix.
 const NOT_PREFIXES: [&str; 16] = [
@@ -57,7 +85,7 @@ pub(crate) fn add_repository(collected: &mut Collected, remotes: &[String], bran
     for remote in remotes {
         let mut parts = remote.split('/');
         let host = parts.next().unwrap_or_default().to_lowercase();
-        if host.contains('.') {
+        if host.contains('.') && !public_forge(&host) {
             collected.hosts.insert(host.clone());
             let labels: Vec<&str> = host.split('.').collect();
             if let [.., second, top] = labels.as_slice() {

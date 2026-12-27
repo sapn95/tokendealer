@@ -172,7 +172,7 @@ pub(super) struct RunArgs {
     /// lists what each pot offers
     #[arg(long, requires = "pot")]
     pub(super) model: Option<String>,
-    /// Offload a task that holds no work data to the pot of the [offload]
+    /// Offload a task that holds no work data to the pot of the `[offload]`
     /// table, in an empty directory with no shell and no network tool; the
     /// answer comes back framed as untrusted
     #[arg(long, conflicts_with = "dry_run")]
@@ -257,7 +257,7 @@ pub(super) enum OffloadAction {
     },
     /// Collect the names an offloaded task must not hold from the remotes
     /// and branches of a profile's repositories, and with --apply write them
-    /// into the [offload] table; only counts are printed, never a name
+    /// into the `[offload]` table; only counts are printed, never a name
     Markers {
         /// The directory whose repositories are read; ~/git when left out
         #[arg(long, value_name = "DIR")]

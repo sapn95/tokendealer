@@ -643,6 +643,16 @@ pub(crate) fn health(world: &World) -> Vec<Health> {
         Some(Err(error)) => found.push(Health::Bad(error.to_string())),
         None => found.push(Health::Bad("offload: offload.pot is not a pot".to_string())),
     }
+    if let Some(forge) = offload
+        .hosts
+        .iter()
+        .find(|host| markers::public_forge(host))
+    {
+        found.push(Health::Note(format!(
+            "offload: offload.hosts holds the public forge {forge}, so every task that names it \
+             is refused; the url rule catches its addresses anyway, so it can go"
+        )));
+    }
     let words = offload.hosts.len()
         + offload.ticket_prefixes.len()
         + offload.markers.len()

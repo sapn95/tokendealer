@@ -2,7 +2,9 @@
 
 use std::fs;
 
-use super::super::markers::{Collected, add_repository, apply, branches, summary, ticket_prefixes};
+use super::super::markers::{
+    Collected, add_repository, apply, branches, public_forge, summary, ticket_prefixes,
+};
 use crate::config::{Config, Offload};
 
 /// A configuration with a private pot that work may offload to, and the
@@ -36,6 +38,47 @@ fn hosts_domains_and_project_names_come_from_remotes() {
     assert_eq!(hosts, ["example.com", "git.example.com"]);
     let names: Vec<&str> = collected.names.iter().map(String::as_str).collect();
     assert_eq!(names, ["example-repo", "example-team"]);
+}
+
+#[test]
+fn a_public_forge_gives_names_but_no_host() {
+    let mut collected = Collected::default();
+    add_repository(
+        &mut collected,
+        &owned(&[
+            "github.com/example-team/example-repo.git",
+            "GitLab.com/example-group/example-tool",
+            "pages.github.io/example-site",
+        ]),
+        &[],
+    );
+    assert!(collected.hosts.is_empty(), "{:?}", collected.hosts);
+    let names: Vec<&str> = collected.names.iter().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        [
+            "example-group",
+            "example-repo",
+            "example-site",
+            "example-team",
+            "example-tool"
+        ]
+    );
+}
+
+#[test]
+fn a_forge_is_told_by_whole_labels() {
+    for host in ["github.com", "GITHUB.COM", "api.github.com", "x.sr.ht"] {
+        assert!(public_forge(host), "{host}");
+    }
+    for host in [
+        "notgithub.com",
+        "github.com.example.com",
+        "example.com",
+        "ht",
+    ] {
+        assert!(!public_forge(host), "{host}");
+    }
 }
 
 #[test]

@@ -94,6 +94,9 @@ pub struct ProjectScope {
     pub dir: String,
     /// The profile the file gives its tree, if it names one.
     pub profile: Option<String>,
+    /// The `max_mode` the file sets itself, if it sets one: an offload
+    /// keeps its own limit unless the project lowers it explicitly.
+    pub max_mode: Option<RunMode>,
 }
 
 impl Default for Settings {

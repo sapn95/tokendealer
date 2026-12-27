@@ -551,3 +551,148 @@ fn doctor_fails_a_root_that_others_may_enter() {
         "{said}"
     );
 }
+
+/// Write the record of the calling Kiro session as last seen in `dir`.
+fn seen_in(offload: &Offload, dir: &std::path::Path) {
+    let sessions = offload.state().join("sessions/kiro");
+    fs::create_dir_all(&sessions).unwrap();
+    fs::write(
+        sessions.join(format!("{KIRO_SESSION}.json")),
+        format!(
+            "{{\"cwd\":{}}}",
+            serde_json::to_string(&dir.display().to_string()).unwrap()
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_project_that_turns_the_offload_off_holds_where_the_session_was_seen() {
+    let offload = Offload::new("");
+    let project = offload.bench.dir("work/other");
+    fs::write(
+        project.join(".tokendealer.toml"),
+        "[settings]\noffload = false\n",
+    )
+    .unwrap();
+    seen_in(&offload, &project);
+    let ran = offload.run(TASK, &["--data-free"]);
+    assert_eq!(ran.code, 3, "{ran:?}");
+    assert!(ran.err.contains("turns the offload off"), "{}", ran.err);
+    assert!(offload.note("args").is_none(), "the client was started");
+}
+
+#[test]
+fn a_project_without_max_mode_leaves_the_offload_its_own() {
+    let offload = Offload::new("");
+    let repo = offload.bench.dir("work/repo");
+    fs::write(
+        repo.join(".tokendealer.toml"),
+        "[settings]\nbrief = false\n",
+    )
+    .unwrap();
+    let ran = offload.run(TASK, &["--data-free"]);
+    assert_eq!(ran.code, 0, "{ran:?}");
+}
+
+#[test]
+fn a_project_max_mode_of_read_refuses_a_write_offload() {
+    let offload = Offload::new("");
+    let repo = offload.bench.dir("work/repo");
+    fs::write(
+        repo.join(".tokendealer.toml"),
+        "[settings]\nmax_mode = \"read\"\n",
+    )
+    .unwrap();
+    assert_eq!(offload.run(TASK, &["--data-free"]).code, 3);
+    assert_eq!(
+        offload.run(TASK, &["--data-free", "--mode", "read"]).code,
+        0
+    );
+}
+
+#[test]
+fn the_end_of_a_run_is_logged_at_its_end() {
+    let offload = Offload::new("");
+    offload.client("sleep 2");
+    let ran = offload.run(TASK, &["--data-free"]);
+    assert_eq!(ran.code, 0, "{ran:?}");
+    let log = offload.log();
+    let stamp = |event: &str| {
+        log.lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .find(|entry| entry["event"] == event)
+            .map(|entry| entry["ts"].as_str().unwrap().to_string())
+            .unwrap()
+    };
+    assert!(stamp("end") > stamp("start"), "{log}");
+}
+
+#[test]
+fn a_start_without_an_end_still_asks_for_a_newer_reading() {
+    let offload = Offload::new("");
+    assert_eq!(offload.run(TASK, &["--data-free"]).code, 0);
+    let log = offload.log();
+    let kept: String = log
+        .lines()
+        .filter(|line| !line.contains("\"event\":\"end\""))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    fs::write(offload.state().join("offload.log"), kept).unwrap();
+    offload.reading(0.2, 60);
+    let ran = offload.run(TASK, &["--data-free"]);
+    assert_eq!(ran.code, 3, "{ran:?}");
+    assert!(
+        ran.err.contains("not newer than the last run"),
+        "{}",
+        ran.err
+    );
+}
+
+#[test]
+fn a_marker_scan_that_misses_a_directory_writes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let offload = Offload::new("");
+    work_repository(&offload.bench);
+    let closed = offload.bench.dir("git/closed");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read_dir(&closed).is_ok() {
+        // A user who may read every directory, such as root, cannot test this.
+        return;
+    }
+    let before = fs::read_to_string(offload.config_file()).unwrap();
+    let ran = offload
+        .bench
+        .call(&["offload", "markers", "--apply"])
+        .env("TOKENDEALER_CONFIG", "")
+        .env("TOKENDEALER_STATE", "")
+        .run();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(ran.code, 3, "{ran:?}");
+    assert!(ran.err.contains("could not be listed"), "{}", ran.err);
+    assert_eq!(fs::read_to_string(offload.config_file()).unwrap(), before);
+}
+
+#[test]
+fn a_pot_whose_require_fails_is_refused_before_the_client_starts() {
+    let offload = Offload::new("");
+    let text = fs::read_to_string(offload.config_file()).unwrap();
+    let pot = "id = \"claude-private\"\nclient = \"claude-code\"\nprofiles = [\"private\"]\n";
+    assert!(text.contains(pot));
+    fs::write(
+        offload.config_file(),
+        text.replace(
+            pot,
+            &format!("{pot}require = [{{ file = \"~/.example/account.json\" }}]\n"),
+        ),
+    )
+    .unwrap();
+    let ran = offload.run(TASK, &["--data-free"]);
+    assert_eq!(ran.code, 3, "{ran:?}");
+    assert!(offload.note("args").is_none(), "the client was started");
+    assert!(
+        offload.log().contains("\"rule\":\"require\""),
+        "{}",
+        offload.log()
+    );
+}

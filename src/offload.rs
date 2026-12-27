@@ -28,7 +28,7 @@ mod views;
 #[cfg(test)]
 mod tests;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::clients::{ExecPlan, RunMode};
@@ -94,23 +94,16 @@ pub fn run(world: &World, request: &OffloadRequest) -> Result<Outcome> {
         .config
         .pot(&offload.pot)
         .ok_or_else(|| refuse("pot", "offload.pot is not a pot"))?;
-    let project = dealer::project_for_run(world, &request.cwd)
-        .map_err(|error| refuse("project", &error.to_string()))?;
-    // The global max_mode is the limit of hand-overs; the offload has its
-    // own. A project file that lowered max_mode for its tree lowers the
-    // offload's as well.
-    let caller_max = match project.config.project {
-        Some(_) => project.config.settings.max_mode,
-        None => RunMode::Write,
+    let (allowed, caller_max) =
+        project_limits(world, request).map_err(|error| refuse("project", &error.to_string()))?;
+    gate::check_request(offload, request, caller_max, allowed)
+        .map_err(|(gate, reason)| refuse(gate, &reason))?;
+    let counted = || {
+        log::entries(world.store)
+            .map(|entries| log::counts(&entries, world.now))
+            .map_err(|error| refuse("log", &error.to_string()))
     };
-    gate::check_request(
-        offload,
-        request,
-        caller_max,
-        project.config.settings.offload,
-    )
-    .map_err(|(gate, reason)| refuse(gate, &reason))?;
-    let counts = log::counts(&log::entries(world.store), world.now);
+    let counts = counted()?;
     gate::check_limits(offload, &counts).map_err(|(gate, reason)| refuse(gate, &reason))?;
     let findings = scan::scan(&request.task, &words(offload));
     if !findings.is_empty() {
@@ -121,8 +114,9 @@ pub fn run(world: &World, request: &OffloadRequest) -> Result<Outcome> {
         ));
     }
     let reading = dealer::stored_reading(world, pot);
-    let left = gate::check_quota(offload, pot, reading.as_ref(), counts.last_end, world.now)
+    gate::check_quota(offload, pot, reading.as_ref(), counts.last_run(), world.now)
         .map_err(|(gate, reason)| refuse(gate, &reason))?;
+    exec::check_require(world, pot).map_err(|error| refuse("require", &error.to_string()))?;
     let environment = |plan: ExecPlan| environment(world, pot, plan);
     let program = program::resolve(
         &offload.program,
@@ -134,6 +128,14 @@ pub fn run(world: &World, request: &OffloadRequest) -> Result<Outcome> {
     .map_err(|error| refuse("program", &error.to_string()))?;
     let scratch =
         prepare(world, offload, request).map_err(|error| refuse("scratch", &error.to_string()))?;
+    // The lock of the root is held from here to the end of the run, so no
+    // other offload can start in between: the limits and the reading are
+    // judged again on what the log holds now.
+    let counts = counted()?;
+    gate::check_limits(offload, &counts).map_err(|(gate, reason)| refuse(gate, &reason))?;
+    let reading = dealer::stored_reading(world, pot);
+    let left = gate::check_quota(offload, pot, reading.as_ref(), counts.last_run(), world.now)
+        .map_err(|(gate, reason)| refuse(gate, &reason))?;
     let mut start = entry(world, "start", &caller, request, offload);
     start.id = Some(scratch.id.clone());
     start.reading_left_percent = Some(left);
@@ -142,7 +144,11 @@ pub fn run(world: &World, request: &OffloadRequest) -> Result<Outcome> {
     log::write(world.store, &start)?;
     let started = Instant::now();
     let finished = execute(world, offload, pot, request, &program, &scratch);
-    let mut end = entry(world, "end", &caller, request, offload);
+    let elapsed = i64::try_from(started.elapsed().as_secs()).unwrap_or(i64::MAX);
+    let mut end = Entry {
+        ts: Entry::new("end", world.now.saturating_add(elapsed)).ts,
+        ..entry(world, "end", &caller, request, offload)
+    };
     end.id = Some(scratch.id.clone());
     end.duration_ms = Some(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
     let outcome = match finished {
@@ -161,6 +167,42 @@ pub fn run(world: &World, request: &OffloadRequest) -> Result<Outcome> {
     // about it, and the next run refuses if the log stays unwritable.
     let _ = log::write(world.store, &end);
     Ok(outcome)
+}
+
+/// What the project files allow the offload: whether it may run at all,
+/// and the most it may do. Both the directory the command starts in and the
+/// directory the calling session was last seen in count, as for a
+/// hand-over, so that a shell call from elsewhere cannot leave a project's
+/// limit behind; the lower limit of the two holds. The global `max_mode` is
+/// the limit of hand-overs and the offload has its own, so only a
+/// `max_mode` that a project file sets itself lowers it.
+fn project_limits(world: &World, request: &OffloadRequest) -> Result<(bool, RunMode)> {
+    let here = dealer::resolved_dir(&request.cwd);
+    let mut dirs = vec![here.clone()];
+    if let Some((client, id)) = dealer::calling_session(world) {
+        let record = world.store.session(client, &id)?;
+        if let Some(seen) = record.and_then(|record| record.cwd) {
+            let seen = dealer::resolved_dir(Path::new(&seen));
+            if seen != here {
+                dirs.push(seen);
+            }
+        }
+    }
+    let mut allowed = true;
+    let mut most = RunMode::Write;
+    for dir in &dirs {
+        let project = dealer::project_for_run_in(world, dir)?;
+        allowed &= project.config.settings.offload;
+        if let Some(mode) = project
+            .config
+            .project
+            .as_ref()
+            .and_then(|scope| scope.max_mode)
+        {
+            most = most.min(mode);
+        }
+    }
+    Ok((allowed, most))
 }
 
 /// Log a refusal and make its error. The text of the task never goes into
@@ -455,14 +497,15 @@ pub struct MarkerScan<'a> {
 /// remotes the rules give `profile`, collect their host names, project and
 /// repository names and the ticket prefixes of their branches, and with
 /// `apply` write them into the `[offload]` table of the configuration file.
-/// Nothing that was found is returned or printed, only how much.
+/// Nothing that was found is returned or printed, only how much. A scan
+/// that could not list every directory writes nothing.
 pub fn markers(config: &Config, asked: &MarkerScan) -> Result<MarkerReport> {
     let profile = asked.profile;
     if !config.has_profile(profile) {
         return Err(Error::Usage(format!("{profile:?} is not a profile")));
     }
     let rules = dealer::path_rules(config, asked.home);
-    let (repos, _) = crate::setup::repositories(asked.scan, asked.home);
+    let (repos, unreadable) = crate::setup::repositories(asked.scan, asked.home);
     let mut collected = markers::Collected::default();
     let mut matched = 0;
     for (root, remotes) in repos {
@@ -473,7 +516,20 @@ pub fn markers(config: &Config, asked: &MarkerScan) -> Result<MarkerReport> {
         }
     }
     let offload = config.offload.clone().unwrap_or_default();
-    let summary = markers::summary(matched, &collected, &offload);
+    let mut summary = markers::summary(matched, &collected, &offload);
+    if unreadable > 0 {
+        summary.push_str(&format!(
+            "\n{unreadable} directories could not be listed, so the scan is incomplete"
+        ));
+    }
+    if asked.apply && unreadable > 0 {
+        // collected_markers is replaced as a whole: an incomplete scan would
+        // drop words that the last complete one found.
+        return Err(Error::Policy(format!(
+            "{summary}\nnothing was written; make those directories readable or scan another \
+             directory"
+        )));
+    }
     if !asked.apply {
         return Ok(MarkerReport {
             summary,
@@ -520,11 +576,11 @@ pub(crate) fn offer<'a>(
     }
     let config: &'a Config = world.config;
     let pot = config.pot(&offload.pot)?;
-    let counts = log::counts(&log::entries(world.store), world.now);
+    let counts = log::counts(&log::entries(world.store).ok()?, world.now);
     gate::check_limits(offload, &counts).ok()?;
     let reading = dealer::stored_reading(world, pot);
     let left =
-        gate::check_quota(offload, pot, reading.as_ref(), counts.last_end, world.now).ok()?;
+        gate::check_quota(offload, pot, reading.as_ref(), counts.last_run(), world.now).ok()?;
     Some((pot.id.as_str(), left))
 }
 

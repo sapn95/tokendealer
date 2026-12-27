@@ -74,7 +74,7 @@ fn entries_are_written_and_read_back_with_the_rotated_file_first() {
     entry.rule = Some("marker (1 hit)".to_string());
     entry.task_bytes = Some(12);
     write(&store, &entry).unwrap();
-    let read = entries(&store);
+    let read = entries(&store).unwrap();
     assert_eq!(read.len(), 2);
     assert_eq!(read[0].ts, format_rfc3339(NOON - 9));
     assert_eq!(read[1], entry);
@@ -93,5 +93,37 @@ fn a_log_that_cannot_be_written_is_a_refusal() {
     let store = Store::open(&file).unwrap();
     let result = write(&store, &at("start", NOON));
     assert!(matches!(result, Err(Error::Policy(_))), "{result:?}");
-    assert!(entries(&store).is_empty());
+    // Below a file there is no log, and none can be told to be empty.
+    assert!(matches!(entries(&store), Err(Error::Policy(_))));
+}
+
+#[test]
+fn a_missing_log_is_an_empty_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    assert!(entries(&store).unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_log_that_is_there_and_cannot_be_read_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let file = dir.path().join(OFFLOAD_LOG);
+    std::fs::write(&file, "").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(&file).is_ok() {
+        // A user who may read every file, such as root, cannot test this.
+        return;
+    }
+    assert!(matches!(entries(&store), Err(Error::Policy(_))));
+}
+
+#[test]
+fn the_last_run_is_the_later_of_its_start_and_its_end() {
+    let unended = counts(&[at("start", NOON - 100), at("end", NOON - 200)], NOON);
+    assert_eq!(unended.last_run(), Some(NOON - 100));
+    let ended = counts(&[at("start", NOON - 300), at("end", NOON - 200)], NOON);
+    assert_eq!(ended.last_run(), Some(NOON - 200));
 }

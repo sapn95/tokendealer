@@ -128,31 +128,38 @@ pub(crate) fn write(store: &Store, entry: &Entry) -> Result<()> {
 /// Every entry of the log and of the file it was last rotated to, oldest
 /// first. Lines that do not parse are skipped: a damaged line must not lift
 /// a limit, but neither can it be counted.
-pub(crate) fn entries(store: &Store) -> Vec<Entry> {
+pub(crate) fn entries(store: &Store) -> Result<Vec<Entry>> {
     let path = store.root().join(OFFLOAD_LOG);
     let rotated = store.root().join(format!("{OFFLOAD_LOG}.1"));
-    [rotated, path]
+    let mut lines = read_lines(&rotated)?;
+    lines.extend(read_lines(&path)?);
+    Ok(lines
         .iter()
-        .flat_map(|file| read_lines(file))
-        .filter_map(|line| serde_json::from_str(&line).ok())
-        .collect()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect())
 }
 
-/// The lines of a log file, up to [`MAX_READ_BYTES`]; none when it cannot
-/// be read.
-fn read_lines(file: &Path) -> Vec<String> {
-    let Ok(handle) = fs::File::open(file) else {
-        return Vec::new();
+/// The lines of a log file, up to [`MAX_READ_BYTES`]; none when there is
+/// no such file. A file that is there and cannot be read is an error: the
+/// limits counted from it would be too low.
+fn read_lines(file: &Path) -> Result<Vec<String>> {
+    let unreadable = |error: std::io::Error| {
+        Error::Policy(format!(
+            "offload: {} cannot be read ({error}), so the limits cannot be counted",
+            file.display()
+        ))
+    };
+    let handle = match fs::File::open(file) {
+        Ok(handle) => handle,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(unreadable(error)),
     };
     let mut text = String::new();
-    if handle
+    handle
         .take(MAX_READ_BYTES)
         .read_to_string(&mut text)
-        .is_err()
-    {
-        return Vec::new();
-    }
-    text.lines().map(str::to_string).collect()
+        .map_err(unreadable)?;
+    Ok(text.lines().map(str::to_string).collect())
 }
 
 /// What the log says about the limits at `now`.
@@ -168,6 +175,15 @@ pub(crate) struct Counts {
     pub(crate) last_end: Option<Unix>,
     /// When the last run started, if one did.
     pub(crate) last_start: Option<Unix>,
+}
+
+impl Counts {
+    /// When the last run began or ended, whichever is later. A start without
+    /// an end, from a run that was cut off or an end that could not be
+    /// logged, still counts as a run that may have used the pot.
+    pub(crate) fn last_run(&self) -> Option<Unix> {
+        self.last_start.max(self.last_end)
+    }
 }
 
 /// Count `entries` as at `now`.

@@ -183,7 +183,12 @@ fn undefang(text: &str) -> String {
 /// What the base64 and hex runs of `text` decode to, where the result is
 /// printable ASCII, one per line.
 fn unpack(text: &str) -> String {
-    let runs = text.split(|c: char| !is_base64_char(c));
+    // `=` is padding at the end of a run and a separator inside one, as in
+    // `key=<base64>`: the parts on each side are tried as well.
+    let runs = text.split(|c: char| !is_base64_char(c)).flat_map(|run| {
+        let inner = run.trim_end_matches('=').contains('=');
+        std::iter::once(run).chain(run.split_inclusive('=').filter(move |_| inner))
+    });
     let long = runs.filter(|run| run.len() >= MIN_ENCODED_RUN);
     let decoded = long.filter_map(|run| hex(run).or_else(|| base64(run)));
     decoded.collect::<Vec<String>>().join("\n")

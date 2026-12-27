@@ -27,6 +27,7 @@ pub mod exec;
 pub mod git;
 pub mod glob;
 pub mod install;
+pub mod offload;
 pub mod paths;
 pub mod process;
 pub mod profile;

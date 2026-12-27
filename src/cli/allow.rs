@@ -44,6 +44,7 @@ fn name(command: &Command) -> &'static str {
         Command::Setup(_) => "setup",
         Command::Hook { .. } => "hook",
         Command::Statusline { .. } => "statusline",
+        Command::Offload { .. } => "offload",
     }
 }
 

@@ -6,7 +6,7 @@ use super::*;
 fn an_unknown_key_at_the_top_is_refused_by_key() {
     let message = refusal(&with("version = 1", "version = 1\ncolour = \"red\""));
     let expected = "line 3: unknown key; the keys here are `version`, `settings`, `profile`, \
-                        `pot`";
+                        `pot`, `offload`";
     assert_eq!(message, expected);
 }
 

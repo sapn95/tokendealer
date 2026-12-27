@@ -113,3 +113,70 @@ fn capture_does_not_wait_for_output_something_else_holds_open() {
     );
     assert!(took < SOON);
 }
+
+#[cfg(unix)]
+#[test]
+fn capture_all_keeps_both_outputs_apart_with_the_exit_code() {
+    let mut stage = Stage::new("cat\necho Example-error >&2\nexit 3");
+    stage.plan.stdin = Some("Example-input".to_string());
+    let captured =
+        capture_all_within(&stage.plan, stage.dir.path(), ROOMY, &stage.env(), 1024).unwrap();
+    assert_eq!(captured.code, 3);
+    assert_eq!(captured.stdout, b"Example-input");
+    assert_eq!(captured.stderr, b"Example-error\n");
+    assert!(!captured.cut);
+}
+
+#[cfg(unix)]
+#[test]
+fn capture_all_says_when_an_output_was_cut() {
+    let stage = Stage::new("echo 0123456789\necho Example >&2");
+    let captured =
+        capture_all_within(&stage.plan, stage.dir.path(), ROOMY, &stage.env(), 4).unwrap();
+    assert_eq!(captured.stdout, b"0123");
+    assert_eq!(captured.stderr, b"Exam");
+    assert!(captured.cut);
+}
+
+#[cfg(unix)]
+#[test]
+fn capture_all_ends_a_run_that_takes_too_long_with_the_timeout_code() {
+    let stage = Stage::new(&format!("echo Example-output\n{WAIT_20S}"));
+    let limits = Limits {
+        time: Duration::from_secs(1),
+        grace: ROOMY.grace,
+    };
+    let started = std::time::Instant::now();
+    let captured =
+        capture_all_within(&stage.plan, stage.dir.path(), limits, &stage.env(), 1024).unwrap();
+    assert_eq!(captured.code, TIMEOUT_EXIT);
+    assert_eq!(captured.stdout, b"Example-output\n");
+    assert!(started.elapsed() < SOON);
+}
+
+#[cfg(unix)]
+#[test]
+fn capture_all_refuses_output_that_a_left_behind_child_keeps_open() {
+    let stage = Stage::new(&format!("( {WAIT_20S} ) &\nexit 0"));
+    let limits = Limits {
+        time: ROOMY.time,
+        grace: Duration::from_millis(300),
+    };
+    let message = client_error(capture_all_within(
+        &stage.plan,
+        stage.dir.path(),
+        limits,
+        &stage.env(),
+        1024,
+    ));
+    assert_eq!(message, "example-tool left its output open or unreadable");
+}
+
+#[test]
+fn capture_all_of_a_missing_program_is_a_client_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = env_of(&[("PATH", &tmp.path().to_string_lossy())]);
+    let plan = plan_for("example-tool");
+    let message = client_error(capture_all(&plan, tmp.path(), 30, &env, 1024));
+    assert_eq!(message, "example-tool is not on PATH");
+}

@@ -28,7 +28,7 @@ pub(crate) use shell::{Briefly, start_shell_briefly};
 
 use ending::{Limits, Reach, ask, exit_code, group_kill, signal_of, wait_limited};
 use lookup::is_runnable;
-use spawn::{collect, start, text_of};
+use spawn::{collect, collect_errors, start, text_of};
 
 /// The exit code of a program that ran out of time, as `timeout(1)` uses it.
 pub const TIMEOUT_EXIT: i32 = 124;
@@ -180,6 +180,77 @@ impl Started {
         };
         text_of(bytes, cut).ok_or_else(|| failed("printed text that is not UTF-8"))
     }
+}
+
+/// What [`capture_all`] saw of a program: how it ended and what it wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Captured {
+    /// Its exit code as [`run_to_end`] reports it, or [`TIMEOUT_EXIT`].
+    pub code: i32,
+    /// Standard output, up to the limit.
+    pub stdout: Vec<u8>,
+    /// Standard error, up to the limit.
+    pub stderr: Vec<u8>,
+    /// Whether either output went beyond the limit, so that the rest was
+    /// dropped.
+    pub cut: bool,
+}
+
+/// Run `plan` in `cwd` with both outputs captured, each up to `limit` bytes,
+/// and the rest read and dropped. The program leads a process group of its
+/// own on Unix, and a program that runs out of time is ended with all of the
+/// group ([`TIMEOUT_EXIT`] is then its code), so that nothing it started can
+/// outlive the limit. It gets no interrupt from the terminal: the time limit
+/// is what ends it. What it wrote is returned whatever its exit code; output
+/// that is still open [`KILL_GRACE_SECS`] after it ended is an error, and the
+/// group is killed first.
+pub fn capture_all(
+    plan: &ExecPlan,
+    cwd: &Path,
+    timeout_secs: u64,
+    env: Env,
+    limit: u64,
+) -> Result<Captured> {
+    capture_all_within(plan, cwd, Limits::for_secs(timeout_secs), env, limit)
+}
+
+/// [`capture_all`] with both limits given.
+fn capture_all_within(
+    plan: &ExecPlan,
+    cwd: &Path,
+    limits: Limits,
+    env: Env,
+    limit: u64,
+) -> Result<Captured> {
+    let outputs = (Stdio::piped(), Stdio::piped());
+    let mut child = start(plan, None, cwd, env, outputs, Reach::Group)?;
+    let stdout = collect(&mut child, limit);
+    let stderr = collect_errors(&mut child, limit);
+    let status =
+        wait_limited(&mut child, limits, Reach::Group, env).map_err(lost(&plan.program))?;
+    let code = status.map_or(TIMEOUT_EXIT, |status| {
+        exit_code(status.code(), signal_of(status))
+    });
+    let read = |output: &Receiver<io::Result<(Vec<u8>, bool)>>| {
+        output
+            .recv_timeout(limits.grace)
+            .ok()
+            .and_then(|read| read.ok())
+    };
+    let (Some((stdout, cut_out)), Some((stderr, cut_err))) = (read(&stdout), read(&stderr)) else {
+        let kill = group_kill(child.id(), Reach::Group, cfg!(windows), &is_runnable);
+        ask(kill, limits.grace.max(BRIEF_GRACE));
+        return Err(Error::Client(format!(
+            "{} left its output open or unreadable",
+            plan.program
+        )));
+    };
+    Ok(Captured {
+        code,
+        stdout,
+        stderr,
+        cut: cut_out || cut_err,
+    })
 }
 
 #[cfg(test)]

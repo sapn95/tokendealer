@@ -6,17 +6,33 @@ use std::path::Path;
 use super::args::RunArgs;
 use super::guard::MAX_PAYLOAD_BYTES;
 use super::output::Output;
+use crate::clients::RunMode;
 use crate::dealer::World;
 use crate::error::{Error, Result};
 use crate::exec::{self, RunRequest};
+use crate::offload::OffloadRequest;
 
 /// `tokendealer run`: make the request from what the command line gave and
 /// hand it over from the directory `cwd`.
 pub(super) fn run(world: &World, cwd: &Path, args: RunArgs) -> Result<Output> {
+    if args.offload {
+        let request = OffloadRequest {
+            profile: args.profile,
+            pot: args.pot,
+            mode: args.mode.unwrap_or(RunMode::Write),
+            task: task_text(&args.task, read_task)?,
+            cwd: cwd.to_path_buf(),
+            timeout_secs: args.timeout,
+            model: args.model,
+            data_free: args.data_free,
+            keep: args.keep,
+        };
+        return super::offload::run(world, &request);
+    }
     let request = RunRequest {
         profile: args.profile,
         pot: args.pot,
-        mode: args.mode,
+        mode: args.mode.unwrap_or(RunMode::Read),
         task: task_text(&args.task, read_task)?,
         cwd: cwd.to_path_buf(),
         timeout_secs: args.timeout,

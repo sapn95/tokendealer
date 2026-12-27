@@ -95,6 +95,25 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   that cannot be opened, not as no file. A directory on the way up that cannot be searched is
   handled the same way, because it is not known whether a file is there.
 
+## Offload
+
+- The scan of an offloaded task is a guard rail. It cannot tell that a text
+  holds no work data: a paraphrase, a translation, a short snippet or a name
+  that no list holds passes. The session that writes the task stays
+  responsible for it, and a text that passes reaches the provider of the
+  offload's pot under that account's terms.
+- The isolation of the run rests on Claude Code honouring its flags and its
+  settings file. It is no sandbox of the operating system. Managed settings
+  of an administrator still apply. Test the first run, and again after each
+  Claude Code upgrade, as [offload.md](offload.md) describes.
+- The run uses the normal Claude Code directory for its login, and the
+  client may keep state of its own there. Claude Code attaches the
+  account's e-mail address to the context of every run.
+- A task given as an argument is visible on the process command line and in
+  the calling client's own logs, like any `run`.
+- The answer is untrusted text. tokendealer frames it and writes nothing into
+  the caller's directory; whether the caller reviews it is up to the caller.
+
 ## Known limits
 
 - Copilot answers from another sign-in. A `COPILOT_HOME` without a sign-in

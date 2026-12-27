@@ -8,11 +8,13 @@ use std::path::Path;
 
 use crate::error::Result;
 
+pub(crate) use self::offload_check::{MAX_MARKERS, valid_marker, valid_prefix};
 pub(crate) use self::read::{in_file, read_bounded, read_bounded_from};
 pub(crate) use self::shape::shape_error;
 
 mod check;
 mod defaults;
+mod offload_check;
 mod pot_check;
 mod read;
 mod schema;
@@ -21,13 +23,13 @@ mod texts;
 
 pub use defaults::{DEFAULT_ENV_CLEAR, DEFAULT_HANDOVER_TOOLS, DEFAULT_TEMPLATE};
 pub use schema::{
-    Config, Cost, Limit, OnMismatch, Pot, Profile, ProjectScope, Require, Settings, Unit,
+    Config, Cost, Limit, Offload, OnMismatch, Pot, Profile, ProjectScope, Require, Settings, Unit,
     UnknownProfile,
 };
 pub use texts::{
     TEXT_ACCESS_FULL, TEXT_ACCESS_READ, TEXT_ACCESS_WRITE, TEXT_ASK, TEXT_BLOCK, TEXT_BLOCK_NOTICE,
-    TEXT_HANDOVER, TEXT_HANDOVER_BLOCK, TEXT_MISMATCH, TEXT_OVERRIDE, TEXT_OVERRIDE_ASK,
-    TEXT_THRESHOLD, TEXT_UNKNOWN_POT, Texts, fill,
+    TEXT_HANDOVER, TEXT_HANDOVER_BLOCK, TEXT_MISMATCH, TEXT_OFFLOAD, TEXT_OFFLOAD_REFUSED,
+    TEXT_OVERRIDE, TEXT_OVERRIDE_ASK, TEXT_THRESHOLD, TEXT_UNKNOWN_POT, Texts, fill,
 };
 
 /// A commented configuration to start from, written by `tokendealer config

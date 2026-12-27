@@ -52,3 +52,89 @@ fn the_help_of_next_says_which_pot_it_prints_and_that_run_asks_more() {
         "{help}"
     );
 }
+
+#[test]
+fn data_free_and_keep_need_offload_and_offload_takes_no_dry_run() {
+    for line in [
+        &["tokendealer", "run", "--data-free", "--", "Example"][..],
+        &["tokendealer", "run", "--keep", "--", "Example"][..],
+        &[
+            "tokendealer",
+            "run",
+            "--offload",
+            "--dry-run",
+            "--",
+            "Example",
+        ][..],
+    ] {
+        assert!(Cli::try_parse_from(args(line)).is_err(), "{line:?}");
+    }
+}
+
+#[test]
+fn an_offload_leaves_the_mode_open_for_its_own_default() {
+    let line = args(&[
+        "tokendealer",
+        "run",
+        "--offload",
+        "--data-free",
+        "--keep",
+        "--",
+        "Example",
+    ]);
+    let Command::Run(run) = Cli::try_parse_from(line).unwrap().command else {
+        panic!("expected run");
+    };
+    assert!(run.offload && run.data_free && run.keep);
+    assert_eq!(run.mode, None);
+}
+
+#[test]
+fn offload_clean_and_markers_parse() {
+    for line in [
+        &["tokendealer", "offload", "clean"][..],
+        &["tokendealer", "offload", "clean", "--all"][..],
+        &["tokendealer", "offload", "markers"][..],
+        &[
+            "tokendealer",
+            "offload",
+            "markers",
+            "--scan",
+            "/x",
+            "--profile",
+            "work",
+            "--apply",
+        ][..],
+    ] {
+        let parsed = Cli::try_parse_from(args(line));
+        assert!(
+            matches!(
+                parsed,
+                Ok(Cli {
+                    command: Command::Offload { .. },
+                    ..
+                })
+            ),
+            "{line:?}"
+        );
+    }
+}
+
+#[test]
+fn a_handed_over_task_may_not_run_the_offload_commands() {
+    for line in [
+        &["tokendealer", "offload", "clean"][..],
+        &["tokendealer", "offload", "markers", "--apply"][..],
+    ] {
+        assert!(!crate::cli::handover_may_run(&words(line)), "{line:?}");
+    }
+    assert!(crate::cli::handover_may_run(&words(&[
+        "tokendealer",
+        "status"
+    ])));
+}
+
+/// A command line as the handover check reads it.
+fn words(line: &[&str]) -> Vec<String> {
+    line.iter().map(|word| (*word).to_string()).collect()
+}

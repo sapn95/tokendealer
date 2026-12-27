@@ -13,6 +13,9 @@ command-line program.
 | `tokendealer next [--profile <name>]` | The first usable pot in that order: the subscription to turn to |
 | `tokendealer profile [show\|set <name>\|unset]` | Which profile applies here and why, pin one, or take a pin back; `--this-session` pins the chat the command runs in |
 | `tokendealer run [options] [-- <task>]` | Hand a task to the best pot that can take one and print its answer |
+| `tokendealer run --offload --data-free [-- <task>]` | Offload a task without work data to the pot of `[offload]`, isolated; see [offload.md](offload.md) |
+| `tokendealer offload clean [--all]` | Remove the directories of finished offloads |
+| `tokendealer offload markers [--scan <dir>] [--profile <name>] [--apply]` | Collect the words an offloaded task must not hold, and write them into `[offload]`; prints counts only |
 | `tokendealer refresh [<pot>...]` | Ask the clients themselves how much is used |
 | `tokendealer models [<pot>...] [--json]` | The models each pot's client offers, for `run --model` |
 | `tokendealer install <client> [--apply] [--remove]` | Show the hook files a client needs, write or remove them |
@@ -31,7 +34,7 @@ The options of the subcommands:
 | `profile show` | `--dir <dir>` |
 | `profile set <name>` | `--dir <dir>`, or `--session <id>` with `--client`, or `--this-session` (with `--client`, or without it) |
 | `profile unset` | the same as `set`, without a name |
-| `run` | `--profile`, `--pot`, `--mode read\|write\|full`, `--timeout <seconds>`, `--dry-run`, `--model` (needs `--pot`) |
+| `run` | `--profile`, `--pot`, `--mode read\|write\|full`, `--timeout <seconds>`, `--dry-run`, `--model` (needs `--pot`), `--offload` with `--data-free` and `--keep`; with `--offload` the mode is `write` unless `--mode read` |
 | `models`, `refresh` | pot ids; all pots when left out. `models` also takes `--json` |
 | `install <client>` | `--apply`, `--remove` |
 | `setup` | `--yes` (ask nothing, take every default), `--dry-run` (write nothing), `--force` (replace a configuration, keeping a backup), `--scan <dir>` (where to read git remotes from) |
@@ -41,7 +44,7 @@ The clients are `claude-code`, `kiro` and `copilot`. `hook` and `statusline`
 read their input on standard input and are started by the client, not by a
 person. For what each command does, see [profiles.md](profiles.md),
 [pots.md](pots.md), [handover.md](handover.md), [clients.md](clients.md) and
-[configuration.md](configuration.md).
+[configuration.md](configuration.md) and [offload.md](offload.md).
 
 ## Exit codes
 
@@ -57,6 +60,9 @@ with 1. Otherwise:
 | 4 | the configuration is missing or invalid |
 | 5 | a client is missing or failed |
 | 124 | `run`: the task ran out of time |
+
+`run --offload` exits with 5 when the client failed or called its answer an
+error; nothing of the answer is printed then.
 
 `setup` exits with 3 when a configuration is there and `--yes` was given
 without `--force`, and with 2 when it is started without a terminal and

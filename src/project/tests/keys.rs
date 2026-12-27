@@ -92,7 +92,7 @@ fn the_settings_that_are_listed_are_the_only_ones_the_message_names() {
     assert!(
         message.ends_with(
             "unknown key; the keys here are `on_mismatch`, `unknown_profile`, `brief`, \
-             `warn_at`, `handover_tools`, `max_mode`"
+             `warn_at`, `handover_tools`, `max_mode`, `offload`"
         ),
         "{message}"
     );

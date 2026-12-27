@@ -24,6 +24,10 @@ pub struct Config {
     /// Pots in the order that breaks ties.
     #[serde(default, rename = "pot")]
     pub pots: Vec<Pot>,
+    /// The offload of tasks without work data to a private pot; off while
+    /// the table is absent. Only the global file may hold it.
+    #[serde(default)]
+    pub offload: Option<Offload>,
     /// The project file this configuration was adjusted by. Never read from
     /// the file; `None` for the configuration as it is loaded.
     #[serde(skip)]
@@ -71,6 +75,10 @@ pub struct Settings {
     /// top of the clients' own account variables: names, or prefixes ending
     /// in `*`.
     pub env_clear: Vec<String>,
+    /// Whether `run --offload` may be used here at all. On by default, so
+    /// that `[offload]` alone decides; a project file may turn it off for its
+    /// tree, and never on.
+    pub offload: bool,
     /// The sentences the hooks and the hand-over use.
     pub texts: Texts,
 }
@@ -110,6 +118,7 @@ impl Default for Settings {
             max_mode: RunMode::Read,
             run_metered: false,
             env_clear: DEFAULT_ENV_CLEAR.iter().map(ToString::to_string).collect(),
+            offload: true,
             texts: Texts::default(),
         }
     }
@@ -301,5 +310,95 @@ impl Pot {
     /// The label if there is one, else the id.
     pub fn name(&self) -> &str {
         self.label.as_deref().unwrap_or(&self.id)
+    }
+}
+
+/// The `[offload]` table: how a session of one profile may hand a task that
+/// holds none of its data to a pot of another, in an empty directory and
+/// with a fixed, small set of tools; see `docs/adr/0009-*`. Every field has a
+/// default, and the defaults are careful: the table alone turns nothing on.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Offload {
+    /// Whether `run --offload` is allowed at all.
+    pub enabled: bool,
+    /// The pot the tasks go to: a `claude-code` pot that takes tasks.
+    pub pot: String,
+    /// The profiles whose sessions may offload. None of them may use `pot`.
+    pub from: Vec<String>,
+    /// The most an offloaded task may do: `read` or `write`, never `full`.
+    pub max_mode: RunMode,
+    /// Percent every known window of the pot must still have left.
+    pub min_left_percent: u8,
+    /// Hours after which a reading of the pot is too old, unless its windows
+    /// have reset since.
+    pub max_reading_age_hours: u32,
+    /// Whether a run needs a reading taken after the last run ended, unless
+    /// the windows have reset since.
+    pub refresh_between_runs: bool,
+    /// Runs that may start in one UTC day.
+    pub max_runs_per_day: u32,
+    /// What the client's own cost estimates of one UTC day may add up to.
+    pub max_daily_usd: f64,
+    /// Seconds a run may take; `--timeout` can only shorten it.
+    pub timeout_secs: u64,
+    /// What one run may cost by the client's estimate (`--max-budget-usd`).
+    pub budget_usd: f64,
+    /// The longest task, in bytes.
+    pub max_task_bytes: u64,
+    /// The most lines of code a task may carry.
+    pub max_code_lines: u32,
+    /// The most output, answer and files together, in bytes.
+    pub max_output_bytes: u64,
+    /// The most files a run may hand back.
+    pub max_files: u32,
+    /// Hours a run's directory is kept before it is swept.
+    pub keep_hours: u32,
+    /// The directory the runs' directories are made in; empty means a
+    /// directory of this user below the system's temporary directory.
+    pub dir: String,
+    /// The client program by absolute path; empty means `claude` on `PATH`.
+    pub program: String,
+    /// Host names and domains a task may not name, matched without regard to
+    /// case and also with the separators taken out.
+    pub hosts: Vec<String>,
+    /// Ticket prefixes: `ABC` refuses a task that holds `ABC-123`.
+    pub ticket_prefixes: Vec<String>,
+    /// Words a task may not hold, kept by hand: names of people, teams,
+    /// products.
+    pub markers: Vec<String>,
+    /// Words a task may not hold, as `offload markers --apply` collects them
+    /// from the remotes of a profile's repositories. Written by that command;
+    /// `markers` is the place for words of one's own.
+    pub collected_markers: Vec<String>,
+}
+
+impl Default for Offload {
+    /// Off, and with the limits the design names.
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            pot: "claude-max".to_string(),
+            from: vec!["work".to_string()],
+            max_mode: RunMode::Write,
+            min_left_percent: 25,
+            max_reading_age_hours: 12,
+            refresh_between_runs: true,
+            max_runs_per_day: 6,
+            max_daily_usd: 5.0,
+            timeout_secs: 600,
+            budget_usd: 2.0,
+            max_task_bytes: 8000,
+            max_code_lines: 10,
+            max_output_bytes: 1024 * 1024,
+            max_files: 50,
+            keep_hours: 24,
+            dir: String::new(),
+            program: String::new(),
+            hosts: Vec::new(),
+            ticket_prefixes: Vec::new(),
+            markers: Vec::new(),
+            collected_markers: Vec::new(),
+        }
     }
 }

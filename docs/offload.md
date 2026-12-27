@@ -101,8 +101,9 @@ rules give the profile (default: the first of `offload.from`). It collects
 their host names and domains, project and repository names, and the ticket
 prefixes of their branches. A public forge such as `github.com` is no work
 host and stays out of `hosts`, because the scan would then refuse every task
-that names it; `doctor` notes one that is already there. It prints counts only. With `--apply` it writes
-them into the table: `collected_markers` is replaced, `hosts` and
+that names it. A tenant below it, as in `example.github.io`, is kept as a
+name. `doctor` notes a forge that is already in `hosts`. The command prints
+counts only. With `--apply` it writes them into the table: `collected_markers` is replaced, `hosts` and
 `ticket_prefixes` keep what they held. A scan that could not list every
 directory writes nothing. Names of people go into `markers` by hand.
 

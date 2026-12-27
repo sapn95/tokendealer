@@ -41,7 +41,7 @@ fn hosts_domains_and_project_names_come_from_remotes() {
 }
 
 #[test]
-fn a_public_forge_gives_names_but_no_host() {
+fn a_public_forge_gives_names_and_its_tenant_but_no_host() {
     let mut collected = Collected::default();
     add_repository(
         &mut collected,
@@ -49,6 +49,8 @@ fn a_public_forge_gives_names_but_no_host() {
             "github.com/example-team/example-repo.git",
             "GitLab.com/example-group/example-tool",
             "pages.github.io/example-site",
+            "example-tenant.github.io/example-docs",
+            "api.github.com/example-api",
         ]),
         &[],
     );
@@ -57,10 +59,13 @@ fn a_public_forge_gives_names_but_no_host() {
     assert_eq!(
         names,
         [
+            "example-api",
+            "example-docs",
             "example-group",
             "example-repo",
             "example-site",
             "example-team",
+            "example-tenant",
             "example-tool"
         ]
     );

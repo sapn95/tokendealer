@@ -19,6 +19,7 @@ mod handover;
 mod hook;
 mod install;
 mod models;
+mod offload;
 mod output;
 mod overview;
 mod profile;
@@ -35,7 +36,7 @@ use std::time::Instant;
 
 use clap::Parser;
 
-use self::args::{Cli, Command, ProfileAction};
+use self::args::{Cli, Command, OffloadAction, ProfileAction};
 use self::output::{Output, emit};
 use self::scene::in_world;
 use crate::error::Result;
@@ -166,6 +167,14 @@ fn answer(command: Command, started: Instant) -> Result<Output> {
         Command::Run(args) => in_world(|scene, world| handover::run(world, &scene.cwd, args)),
         Command::Refresh { pots } => in_world(|_, world| refresh::run(world, &pots)),
         Command::Models { pots, json } => in_world(|_, world| models::run(world, &pots, json)),
+        Command::Offload { action } => match action {
+            OffloadAction::Clean { all } => in_world(|_, world| offload::clean(world, all)),
+            OffloadAction::Markers {
+                scan,
+                profile,
+                apply,
+            } => offload::markers(scan, profile, apply),
+        },
         Command::Install {
             client,
             apply,

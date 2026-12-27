@@ -331,6 +331,11 @@ fn a_project_file_may_not_loosen_a_guard() {
             "handover_tools = [\"Bash\"]",
             "settings.handover_tools names a tool the configuration does not allow",
         ),
+        (
+            "offload = false",
+            "offload = true",
+            "settings.offload is true, which is weaker than the false",
+        ),
     ] {
         let tree = Tree::new();
         let dir = tree.dir("home/repo");
@@ -351,8 +356,19 @@ fn a_project_file_may_tighten_a_guard() {
         ("unknown_profile = \"ignore\"", "unknown_profile = \"ask\""),
         ("unknown_profile = \"ask\"", "unknown_profile = \"block\""),
         ("", "handover_tools = []"),
+        ("", "offload = false"),
+        ("offload = false", "offload = false"),
+        ("", "offload = true"),
     ] {
         let (_, _, found, _) = applied(&config_with(global), &format!("[settings]\n{line}\n"));
         assert!(matches!(found, Found::Applied { .. }), "{line}: {found:?}");
     }
+}
+
+#[test]
+fn a_project_file_turns_the_offload_off_for_its_tree() {
+    let (_, _, _, adjusted) = applied(&config(), "[settings]\noffload = false\n");
+    assert!(!adjusted.settings.offload);
+    let (_, _, _, kept) = applied(&config(), "[settings]\noffload = true\n");
+    assert!(kept.settings.offload);
 }

@@ -118,8 +118,25 @@ pub(super) fn feed(child: &mut Child, text: Option<&str>) {
 /// arrives once the output is closed; when there is no output to read, the
 /// receiver finds the channel closed instead.
 pub(super) fn collect(child: &mut Child, limit: u64) -> Receiver<io::Result<(Vec<u8>, bool)>> {
+    read_on_thread(child.stdout.take(), limit)
+}
+
+/// [`collect`] for standard error.
+pub(super) fn collect_errors(
+    child: &mut Child,
+    limit: u64,
+) -> Receiver<io::Result<(Vec<u8>, bool)>> {
+    read_on_thread(child.stderr.take(), limit)
+}
+
+/// Read `output`, if there is one, on a thread of its own with
+/// [`read_bounded`], and hand the result over through the receiver.
+fn read_on_thread(
+    output: Option<impl Read + Send + 'static>,
+    limit: u64,
+) -> Receiver<io::Result<(Vec<u8>, bool)>> {
     let (sender, receiver) = mpsc::channel();
-    if let Some(output) = child.stdout.take() {
+    if let Some(output) = output {
         thread::spawn(move || {
             // The receiver is gone when the program ran out of time.
             let _ = sender.send(read_bounded(output, limit));

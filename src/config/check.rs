@@ -48,7 +48,11 @@ impl Config {
             ));
         }
         self.pots.iter().try_for_each(|pot| pot.check(self))?;
-        check_twins(&self.pots)
+        check_twins(&self.pots)?;
+        match &self.offload {
+            Some(offload) => offload.check(self),
+            None => Ok(()),
+        }
     }
 }
 

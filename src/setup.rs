@@ -40,10 +40,12 @@ pub use discover::{
     report, tilde,
 };
 pub use flow::{DEFAULT_PROFILES, interview};
+pub(crate) use remotes::repositories;
 pub use remotes::{MAX_GROUPS, RemoteGroup, scan, scan_counting};
 pub use render::{check, render};
 pub(crate) use write::preview;
 pub use write::{Decision, decide, plan, write};
+pub(crate) use write::{plan as config_plan, write as config_write};
 
 #[cfg(test)]
 mod tests;

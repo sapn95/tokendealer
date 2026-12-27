@@ -159,7 +159,8 @@ fn check_profile(config: &Config, file: &Path, name: &str) -> Result<()> {
 /// set. A project file sits in a tree that may have been cloned from anyone,
 /// so it may only tighten a guard, never loosen one: `on_mismatch`,
 /// `unknown_profile` and `max_mode` may only go up in strictness or down in
-/// reach, and `handover_tools` may only drop tools.
+/// reach, `handover_tools` may only drop tools, and `offload` may only be
+/// turned off.
 fn set_settings(config: &mut Config, wanted: &ProjectSettings, file: &Path) -> Result<Vec<String>> {
     let settings = &mut config.settings;
     let mut changes = Vec::new();
@@ -217,6 +218,13 @@ fn set_settings(config: &mut Config, wanted: &ProjectSettings, file: &Path) -> R
         }
         settings.max_mode = mode;
         changes.push(format!("max_mode = {}", mode.as_str()));
+    }
+    if let Some(offload) = wanted.offload {
+        if offload && !settings.offload {
+            return Err(loosens(file, "offload", "false", "true"));
+        }
+        settings.offload = settings.offload && offload;
+        changes.push(format!("offload = {}", settings.offload));
     }
     Ok(changes)
 }

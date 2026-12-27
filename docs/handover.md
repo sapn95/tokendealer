@@ -458,6 +458,8 @@ starts with `tokendealer:` marks tokendealer's own refusal or failure. See
 
 ## See also
 
+- [offload.md](offload.md) for `run --offload`, which hands a task without
+  work data to a pot of another profile, isolated.
 - [clients.md](clients.md) for what each client supports.
 - [guarantees-and-limits.md](guarantees-and-limits.md) for what the hand-over
   does not promise.

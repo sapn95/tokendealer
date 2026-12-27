@@ -99,6 +99,7 @@ The decisions a reviewer would question are in [docs/adr](adr):
 | [0006](adr/0006-the-text-of-a-prompt-is-never-stored.md) | The text of a prompt is never stored |
 | [0007](adr/0007-rules-and-wording-are-configuration.md) | Rules and wording are configuration |
 | [0008](adr/0008-project-files-may-tighten-and-never-widen.md) | Project files may tighten and never widen |
+| [0009](adr/0009-isolated-offload-to-a-private-pot.md) | Isolated offload to a private pot |
 
 ## Security
 

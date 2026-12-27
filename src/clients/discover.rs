@@ -38,6 +38,7 @@ fn bare_config() -> Config {
         settings: Settings::default(),
         profiles: Vec::new(),
         pots: Vec::new(),
+        offload: None,
         project: None,
     }
 }

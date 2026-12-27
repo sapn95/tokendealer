@@ -113,6 +113,13 @@ pub(super) enum Command {
         /// The event name, for clients whose JSON does not carry one
         event: Option<String>,
     },
+    /// Work with offloaded tasks: their directories and the words their
+    /// tasks are checked for
+    Offload {
+        /// What to do
+        #[command(subcommand)]
+        action: OffloadAction,
+    },
     /// Print the status line for Claude Code; reads its JSON on standard input
     Statusline {
         /// A status line command to run first, as `install` encodes it
@@ -152,9 +159,9 @@ pub(super) struct RunArgs {
     /// Use this pot instead of the best one
     #[arg(long)]
     pub(super) pot: Option<String>,
-    /// How much the task may do
-    #[arg(long, value_enum, default_value_t = RunMode::Read)]
-    pub(super) mode: RunMode,
+    /// How much the task may do; read by default, and write with --offload
+    #[arg(long, value_enum)]
+    pub(super) mode: Option<RunMode>,
     /// Seconds the task may run, at least 1
     #[arg(long, value_parser = timeout_secs)]
     pub(super) timeout: Option<u64>,
@@ -165,6 +172,17 @@ pub(super) struct RunArgs {
     /// lists what each pot offers
     #[arg(long, requires = "pot")]
     pub(super) model: Option<String>,
+    /// Offload a task that holds no work data to the pot of the [offload]
+    /// table, in an empty directory with no shell and no network tool; the
+    /// answer comes back framed as untrusted
+    #[arg(long, conflicts_with = "dry_run")]
+    pub(super) offload: bool,
+    /// State that the task holds no work data; --offload needs it
+    #[arg(long, requires = "offload")]
+    pub(super) data_free: bool,
+    /// Keep the offload's directory for a week instead of offload.keep_hours
+    #[arg(long, requires = "offload")]
+    pub(super) keep: bool,
     /// The task; read from standard input when left out
     #[arg(last = true)]
     pub(super) task: Vec<String>,
@@ -225,6 +243,33 @@ pub(super) enum ProfileAction {
         /// The client the session belongs to; needs --session or --this-session
         #[arg(long, value_enum)]
         client: Option<ClientKind>,
+    },
+}
+
+/// What `tokendealer offload` can do.
+#[derive(Debug, Subcommand)]
+pub(super) enum OffloadAction {
+    /// Remove the directories of finished offloads that are past their time
+    Clean {
+        /// Remove every one that is not in use, whatever its age
+        #[arg(long)]
+        all: bool,
+    },
+    /// Collect the names an offloaded task must not hold from the remotes
+    /// and branches of a profile's repositories, and with --apply write them
+    /// into the [offload] table; only counts are printed, never a name
+    Markers {
+        /// The directory whose repositories are read; ~/git when left out
+        #[arg(long, value_name = "DIR")]
+        scan: Option<PathBuf>,
+        /// The profile whose remote rules select the repositories; the first
+        /// of offload.from when left out
+        #[arg(long)]
+        profile: Option<String>,
+        /// Write what was found into the configuration file; the old file is
+        /// kept as a backup
+        #[arg(long)]
+        apply: bool,
     },
 }
 

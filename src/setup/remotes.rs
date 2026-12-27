@@ -48,7 +48,7 @@ pub fn scan(dir: &Path, home: &Path) -> Vec<RemoteGroup> {
 pub fn scan_counting(dir: &Path, home: &Path) -> (Vec<RemoteGroup>, usize) {
     let (repos, unreadable) = repositories(dir, home);
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for repo in repos {
+    for (_, repo) in repos {
         let keys: BTreeSet<String> = repo.iter().map(|remote| group_key(remote)).collect();
         for key in keys {
             *counts.entry(key).or_default() += 1;
@@ -79,9 +79,9 @@ fn group_key(remote: &str) -> String {
     }
 }
 
-/// The remotes of every repository at or below `dir`, one list per
-/// repository that has any, and how many directories could not be listed.
-fn repositories(dir: &Path, home: &Path) -> (Vec<Vec<String>>, usize) {
+/// Every repository at or below `dir` that has remotes, with the remotes,
+/// and how many directories could not be listed.
+pub(crate) fn repositories(dir: &Path, home: &Path) -> (Vec<(PathBuf, Vec<String>)>, usize) {
     let mut found = Vec::new();
     let mut unreadable = 0;
     let mut queue: Vec<(PathBuf, usize)> = vec![(dir.to_path_buf(), 0)];
@@ -94,7 +94,7 @@ fn repositories(dir: &Path, home: &Path) -> (Vec<Vec<String>>, usize) {
         if fs::symlink_metadata(current.join(".git")).is_ok() {
             let remotes = git::remotes_at(&current, home);
             if !remotes.is_empty() {
-                found.push(remotes);
+                found.push((current, remotes));
             }
             continue;
         }

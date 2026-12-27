@@ -33,6 +33,16 @@ pub use self::plan::plan;
 pub(crate) use self::require::check_require;
 pub use self::usage::refresh;
 
+/// Complete the environment of a command planned for `pot` the way every
+/// hand-over's is completed; see [`plan`](fn@plan). The offload builds on it.
+pub(crate) fn with_environment(
+    world: &World,
+    pot: &Pot,
+    command: crate::clients::ExecPlan,
+) -> crate::clients::ExecPlan {
+    self::plan::with_environment(world, pot, command, process::covers)
+}
+
 /// Seconds a usage command may take.
 pub(crate) const USAGE_TIMEOUT_SECS: u64 = 60;
 

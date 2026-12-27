@@ -41,6 +41,8 @@ pub(super) struct ProjectSettings {
     pub(super) handover_tools: Option<Vec<String>>,
     /// See `settings.max_mode`; never above the configuration's own.
     pub(super) max_mode: Option<RunMode>,
+    /// See `settings.offload`; only `false`.
+    pub(super) offload: Option<bool>,
 }
 
 /// Read the project file `handle`, which is open on `file`: at most 1 MiB,

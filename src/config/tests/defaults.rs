@@ -10,6 +10,7 @@ fn a_file_with_only_a_version_gets_the_default_settings_and_nothing_else() {
         settings: Settings::default(),
         profiles: Vec::new(),
         pots: Vec::new(),
+        offload: None,
         project: None,
     };
     assert_eq!(config, expected);
@@ -57,7 +58,7 @@ fn every_setting_can_be_set() {
                    run_timeout_secs = 60\ntemplate = \"Do this: {task}\"\n\
                    max_mode = \"write\"\nrun_metered = true\n\
                    env_clear = [\"EXAMPLE_*\", \"EXAMPLE_TOKEN\"]\n\
-                   override_words = [\"override\"]";
+                   override_words = [\"override\"]\noffload = false";
     let config = Config::parse(&with("warn_at = [80, 95]", all)).unwrap();
     let expected = Settings {
         unknown_profile: UnknownProfile::Block,
@@ -73,6 +74,7 @@ fn every_setting_can_be_set() {
         max_mode: RunMode::Write,
         run_metered: true,
         env_clear: vec!["EXAMPLE_*".to_string(), "EXAMPLE_TOKEN".to_string()],
+        offload: false,
         // A text is reworded in a test of its own.
         texts: Texts::default(),
     };

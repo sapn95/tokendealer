@@ -76,6 +76,7 @@ yet` and is assumed usable.
 - [Profiles](https://github.com/sapn95/tokendealer/blob/main/docs/profiles.md): rules, pins and the `/td` chat command.
 - [Pots](https://github.com/sapn95/tokendealer/blob/main/docs/pots.md): what a pot is and how pressure orders them.
 - [Handing a task over](https://github.com/sapn95/tokendealer/blob/main/docs/handover.md): `run`, modes, environment, time limit and choosing the model.
+- [Offloading a task](https://github.com/sapn95/tokendealer/blob/main/docs/offload.md): `run --offload`, an isolated run of a task without work data on a pot of another profile.
 - [Clients](https://github.com/sapn95/tokendealer/blob/main/docs/clients.md): wiring each client up and what it supports.
 - [Guarantees and limits](https://github.com/sapn95/tokendealer/blob/main/docs/guarantees-and-limits.md): what it promises and where it falls short.
 - [Commands](https://github.com/sapn95/tokendealer/blob/main/docs/commands.md): the command table and exit codes.

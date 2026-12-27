@@ -48,7 +48,7 @@ does not know is an error and a misspelt rule cannot go unnoticed.
 ## The shape of the file
 
 `examples/config.toml` in the repository shows every key there is, each below
-a comment. The file starts with `version = 1` and has four kinds of table.
+a comment. The file starts with `version = 1` and has five kinds of table.
 
 | Table | What it holds |
 | --- | --- |
@@ -56,6 +56,7 @@ a comment. The file starts with `version = 1` and has four kinds of table.
 | `[settings.texts]` | The sentences tokendealer says, which can be reworded |
 | `[[profile]]` | A context that must not mix with the others; see [profiles.md](profiles.md) |
 | `[[pot]]` | One quota; see [pots.md](pots.md) |
+| `[offload]` | Offloading a task without work data to a pot of another profile; off by default, see [offload.md](offload.md) |
 
 The keys of `[settings]`, with their defaults:
 
@@ -74,6 +75,7 @@ The keys of `[settings]`, with their defaults:
 | `run_metered` | Whether a pot that is paid per use may get a task without being named | `false` |
 | `env_clear` | Variables taken away from every handed-over task | `AWS_*`, `ANTHROPIC_*`, `CLAUDE_CODE_USE_*`, `GOOGLE_*`, `GCLOUD_PROJECT`, `CLOUDSDK_*`, `AZURE_*`, `GH_*`, `GITHUB_ENTERPRISE_TOKEN` |
 | `template` | The wrapper around a handed-over task. It must contain `{task}`. | see `examples/config.toml` |
+| `offload` | Whether `run --offload` may be used at all; `[offload]` decides the rest. A project file may set it to `false` only. | `true` |
 
 [handover.md](handover.md) explains `max_mode`, `run_metered`, `env_clear`,
 `template`, and the `handover` value of `on_mismatch` with `handover_tools`.
@@ -117,6 +119,7 @@ read. These are the only keys:
 | `[settings]` `unknown_profile` | Only as strict as the global value or stricter, in the order `ignore`, `ask`, `block`. |
 | `[settings]` `handover_tools` | Only tools the global list names; a project may leave tools out. |
 | `[settings]` `max_mode` | Only equal to or lower than the global value. |
+| `[settings]` `offload` | Only `false`. |
 
 A project may tighten a guard and never loosen one.
 
@@ -152,3 +155,4 @@ starts with a letter or a digit.
 - [profiles.md](profiles.md) for how a directory or a session gets its profile.
 - [pots.md](pots.md) for the pots and their order.
 - [commands.md](commands.md) for every command.
+- [offload.md](offload.md) for the `[offload]` table.

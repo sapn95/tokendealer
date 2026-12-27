@@ -114,7 +114,10 @@ impl Check {
 /// - for the directory `cwd`, on Unix: whether a repository around it is
 ///   passed over because its files belong to another user than the home
 ///   directory, or because the owner of the home directory cannot be read.
-///   A `remotes` rule cannot match there, so that is a note as well.
+///   A `remotes` rule cannot match there, so that is a note as well;
+/// - with `[offload]` on: whether this system can offload, the root of the
+///   runs' directories, the client and its flags, and whether the scan has
+///   words to look for.
 pub fn report(world: &World, cwd: &Path) -> Vec<Check> {
     let has_pot = |kind: &ClientKind| world.config.pots.iter().any(|pot| pot.client == *kind);
     let clients: Vec<ClientKind> = ClientKind::ALL.into_iter().filter(has_pot).collect();
@@ -135,7 +138,22 @@ pub fn report(world: &World, cwd: &Path) -> Vec<Check> {
     checks.extend(include_check(world, cwd));
     checks.extend(owner_check(world, cwd));
     checks.extend(project_check(world, cwd));
+    checks.extend(offload_checks(world));
     checks
+}
+
+/// The offload's checks, when its table is there and on; see
+/// [`crate::offload`].
+fn offload_checks(world: &World) -> Vec<Check> {
+    use crate::offload::Health;
+    crate::offload::health(world)
+        .into_iter()
+        .map(|health| match health {
+            Health::Good(text) => Check::passed(text),
+            Health::Note(text) => Check::note(text),
+            Health::Bad(text) => Check::failed(text),
+        })
+        .collect()
 }
 
 /// What is found of a project file for the directory `cwd`: nothing to say

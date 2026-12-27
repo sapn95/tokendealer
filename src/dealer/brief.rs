@@ -13,7 +13,7 @@ use crate::rank::Ranked;
 use crate::render;
 use crate::time::Unix;
 
-/// The overview a session opens with, at most four lines:
+/// The overview a session opens with, at most five lines:
 ///
 /// 1. `Profile work (remote git.example.com/team/repo matches git.example.com/*).`
 /// 2. `This session draws from claude-private: 5h 66% left, 7d 39% left.`, or
@@ -21,13 +21,15 @@ use crate::time::Unix;
 /// 3. `Pots for work, best first: kiro-work (98% left, resets in 3d 2h); claude-work (metered).`
 ///    with each pot written by [`crate::render::pot_summary`]; left out when
 ///    the profile has no pots.
-/// 4. `texts.handover`, when a task that names no pot would go to another
+/// 4. `texts.offload`, when the session may offload a task that holds none
+///    of its data now; see [`crate::offload`].
+/// 5. `texts.handover`, when a task that names no pot would go to another
 ///    pot than the session's own ([`crate::exec::handover_pot`], the rule
 ///    `run` goes by, on the readings given here) and that pot stands before
 ///    the session's own in `ranked`.
 ///
-/// A control character in a line is written as a space, so that four lines
-/// stay four.
+/// A control character in a line is written as a space, so that five lines
+/// stay five.
 pub fn brief(
     world: &World,
     profile: &Resolved,
@@ -35,7 +37,7 @@ pub fn brief(
     ranked: &[Ranked],
     readings: &BTreeMap<String, Reading>,
 ) -> String {
-    let lines = [
+    let lines: [Option<String>; 5] = [
         Some(format!(
             "Profile {} ({}).",
             profile.profile,
@@ -43,6 +45,7 @@ pub fn brief(
         )),
         own.map(|pot| own_line(pot, readings.get(&pot.id), world.now)),
         (!ranked.is_empty()).then(|| ranked_line(&profile.profile, ranked, world.now)),
+        offload_line(world, profile, own),
         handover_line(world, profile, own, ranked, readings),
     ];
     let lines = lines.iter().flatten().map(|line| render::printable(line));
@@ -109,5 +112,21 @@ fn handover_line(
         ),
     ];
     let text = config::fill(&world.config.settings.texts.handover, &values);
+    Some(handover::with_path_note(world, text))
+}
+
+/// The line that offers the offload, in the words of `texts.offload`, when
+/// [`crate::offload::offer`] says the session can use it now.
+fn offload_line(world: &World, profile: &Resolved, own: Option<&Pot>) -> Option<String> {
+    let (pot, left) = crate::offload::offer(world, &profile.profile, own)?;
+    let values = [
+        ("pot", pot),
+        ("percent", &left.to_string()),
+        (
+            "program",
+            handover::command_word(world).unwrap_or(handover::PROGRAM),
+        ),
+    ];
+    let text = config::fill(&world.config.settings.texts.offload, &values);
     Some(handover::with_path_note(world, text))
 }

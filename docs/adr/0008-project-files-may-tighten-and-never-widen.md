@@ -27,7 +27,8 @@ The file may hold these keys and no others:
 
 - `profile`, which names a profile of the global configuration;
 - under `[settings]`: `on_mismatch`, `unknown_profile`, `brief`, `warn_at`,
-  `handover_tools` and `max_mode`.
+  `handover_tools`, `max_mode` and `offload`, which may only be `false`
+  ([ADR 0009](0009-isolated-offload-to-a-private-pot.md)).
 
 Any other key is an error that names the file and the line, as in the global
 file. The file cannot define pots, profiles, rules, homes, arguments,

@@ -131,7 +131,9 @@ pub(super) fn or_ask(
 /// ended is one that was put to the user: it ran, so the user said yes. The
 /// override is logged first, then the call it let through, and then the
 /// override is written to the record, as [`in_force`] does; a call nobody
-/// asked about changes nothing.
+/// asked about changes nothing. Only the ended call is taken off the list of
+/// calls asked about, so that a call asked about at the same time is logged
+/// when it ends too.
 pub(super) fn confirm(
     world: &World,
     scene: &Scene,
@@ -146,15 +148,21 @@ pub(super) fn confirm(
         return;
     };
     let call = safe_name(call);
-    let asked = record.is_some_and(|record| record.override_asked_for.contains(&call));
-    if !asked || !log(world, scene, profile, pot, "override", Field::By(BY_DIALOG)) {
+    let Some(record) = record.filter(|record| record.override_asked_for.contains(&call)) else {
+        return;
+    };
+    // A call asked about while another was pending ends after the first yes
+    // lifted the guard: it is logged as a call, and the override stays the
+    // one that was logged already.
+    let lifted = record.override_since.is_some();
+    if !lifted && !log(world, scene, profile, pot, "override", Field::By(BY_DIALOG)) {
         return;
     }
     log_tool(world, scene, profile, pot);
     let since = world.now;
     let _ = world.store.update_session(client, id, |record| {
         record.override_since.get_or_insert(since);
-        record.override_asked_for.clear();
+        record.override_asked_for.retain(|known| *known != call);
     });
 }
 

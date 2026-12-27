@@ -114,6 +114,33 @@ fn the_end_of_the_asked_call_lifts_the_guard_and_is_logged() {
 }
 
 #[test]
+fn two_calls_asked_about_at_once_are_both_logged_and_the_override_once() {
+    let machine = machine_with(ASKING);
+    answer(&machine, &write_call(&machine, Some("toolu_1")));
+    answer(&machine, &write_call(&machine, Some("toolu_2")));
+    answer(&machine, &call_ended(&machine, "toolu_1"));
+    assert_eq!(
+        record(&machine, ClientKind::ClaudeCode).override_asked_for,
+        ["toolu_2"]
+    );
+    answer(&machine, &call_ended(&machine, "toolu_2"));
+    assert!(
+        record(&machine, ClientKind::ClaudeCode)
+            .override_asked_for
+            .is_empty()
+    );
+    let session = "session=example-session-1 profile=work pot=claude-private";
+    assert_eq!(
+        logged(&machine),
+        [
+            format!("override client=claude-code {session} by=dialog"),
+            format!("tool client=claude-code {session} tool=Write"),
+            format!("tool client=claude-code {session} tool=Write"),
+        ]
+    );
+}
+
+#[test]
 fn the_next_prompt_hears_that_the_guard_is_lifted() {
     let machine = machine_with(ASKING);
     answer(&machine, &write_call(&machine, Some("toolu_1")));

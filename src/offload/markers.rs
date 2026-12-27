@@ -45,6 +45,22 @@ pub(crate) fn public_forge(host: &str) -> bool {
     })
 }
 
+/// First labels of a forge host that name the forge's own service, not a
+/// tenant.
+const FORGE_SERVICES: [&str; 8] = [
+    "www", "api", "raw", "gist", "pages", "ssh", "git", "codeload",
+];
+
+/// The tenant a host below a public forge names, such as the first label
+/// of a `github.io` page: a name of its own, kept as a marker.
+fn forge_tenant(host: &str) -> Option<&str> {
+    let first = host.split('.').next()?;
+    let tenant = host != first
+        && PUBLIC_FORGES.iter().all(|forge| host != *forge)
+        && !FORGE_SERVICES.contains(&first);
+    tenant.then_some(first)
+}
+
 /// Words that stand before a dash and a number in branch names without
 /// being a ticket prefix.
 const NOT_PREFIXES: [&str; 16] = [
@@ -85,7 +101,11 @@ pub(crate) fn add_repository(collected: &mut Collected, remotes: &[String], bran
     for remote in remotes {
         let mut parts = remote.split('/');
         let host = parts.next().unwrap_or_default().to_lowercase();
-        if host.contains('.') && !public_forge(&host) {
+        if public_forge(&host) {
+            if let Some(tenant) = forge_tenant(&host).filter(|tenant| valid_marker(tenant)) {
+                collected.names.insert(tenant.to_string());
+            }
+        } else if host.contains('.') {
             collected.hosts.insert(host.clone());
             let labels: Vec<&str> = host.split('.').collect();
             if let [.., second, top] = labels.as_slice() {

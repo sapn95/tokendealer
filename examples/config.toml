@@ -235,6 +235,33 @@ limit = { amount = 300, unit = "requests" }
 # of its own uses another one found on the machine.
 require = [{ file = "~/.copilot-work/config.json", contains = "example-work-login" }]
 
+# How fast handed-over tasks may use a Kiro or Copilot pot up, and on which
+# models. The limits hold without this table too: each line that is commented
+# out shows what holds without it, here for the 300 requests above. Amounts
+# are in the unit of the pot's limit.
+[pot.budget]
+# The model of a task that names none. Set it: without it the client picks
+# one, and tokendealer cannot tell whether that is an expensive one.
+default_model = "example-small-model"
+# The models a task may use, as globs, whatever the case. Empty is any.
+# models = []
+# The models that need `run --allow-expensive`, as globs.
+# expensive = ["*opus*", "*fable*"]
+# The most one run may use; a run that goes over it is ended. A twentieth of
+# the limit, at least 30 credits or 1 request; 100 where the limit is not known.
+# max_per_run = 15
+# The most the runs that ended within sixty minutes and those under way may
+# use together. A quarter of the day, and at least one run of max_per_run.
+# max_per_hour = 15
+# The most the pot may lose in one day (UTC), your own sessions included.
+# Unless set, what the month had left this morning, divided by the working days
+# it still has.
+# max_per_day = 14
+# The most runs on expensive models may use in one day. A tenth of the limit.
+# max_expensive_per_day = 30
+# Runs that may be under way at once; the others wait. 1 on Copilot, 4 on Kiro.
+# max_parallel = 1
+
 # Offload: a session of a profile in `from` may hand a task that holds none
 # of its data to `pot`, a Claude Code pot of another profile, with
 # `tokendealer run --offload --data-free -- 'the task'`. The task runs in an

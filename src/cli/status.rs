@@ -1,6 +1,7 @@
 //! `tokendealer status` and `tokendealer next`: what each pot has left, and
 //! which one to turn to.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::json;
@@ -8,6 +9,7 @@ use serde_json::json;
 use super::output::Output;
 use super::overview::{Overview, overview};
 use super::profile::{calling_pot, no_profile, profile_here};
+use crate::budget::{self, Spend};
 use crate::config::{Config, Pot};
 use crate::dealer::{self, World};
 use crate::error::{Error, Result};
@@ -19,6 +21,9 @@ use crate::time::Unix;
 
 /// What `status --profile` gives as the reason for the profile it shows.
 pub(super) const NAMED_BECAUSE: &str = "named with --profile";
+
+/// What each pot spends, by pot id; see [`budget::spend`].
+type Spending = BTreeMap<String, Spend>;
 
 /// `tokendealer status`: the pots of the profile, or of `named`, or with
 /// `all` every pot, ranked on readings taken now.
@@ -53,11 +58,15 @@ pub(super) fn show<'a>(
         fresh,
         world.now,
     );
+    let spending: Spending = pots
+        .iter()
+        .filter_map(|pot| Some((pot.id.clone(), budget::spend(world, pot)?)))
+        .collect();
     let named = named.filter(|name| Some(*name) != here);
     Ok(Output::text(if as_json {
-        status_json(&view, profile.as_ref(), named)
+        status_json(&view, &spending, profile.as_ref(), named)
     } else {
-        status_table(&view, profile.as_ref(), named, world.now)
+        status_table(&view, &spending, profile.as_ref(), named, world.now)
     }))
 }
 
@@ -65,6 +74,7 @@ pub(super) fn show<'a>(
 /// when the table is about a profile `named` on the command line.
 fn status_table(
     view: &Overview,
+    spending: &Spending,
     profile: Option<&Resolved>,
     named: Option<&str>,
     now: Unix,
@@ -75,6 +85,7 @@ fn status_table(
         view.mismatch,
         &view.ranked,
         &view.readings,
+        spending,
         now,
     );
     let rest = table.split_once('\n').map_or("", |(_, rest)| rest);
@@ -87,13 +98,19 @@ fn status_table(
 /// [`render::status_json`] as pretty text with a final newline, with the
 /// `profile` member rewritten when the answer is about a profile `named` on
 /// the command line.
-fn status_json(view: &Overview, profile: Option<&Resolved>, named: Option<&str>) -> String {
+fn status_json(
+    view: &Overview,
+    spending: &Spending,
+    profile: Option<&Resolved>,
+    named: Option<&str>,
+) -> String {
     let mut value = render::status_json(
         profile,
         view.own,
         view.mismatch,
         &view.ranked,
         &view.readings,
+        spending,
     );
     if let (Some(name), Some(members)) = (named, value.as_object_mut()) {
         let profile = json!({ "name": name, "because": NAMED_BECAUSE });

@@ -38,6 +38,55 @@ cannot know whether it does. A variable made up to get past it leaves both
 pots on the same sign-in, and `run` sets it for every task of that pot
 besides.
 
+## The budget
+
+A Kiro or Copilot pot has a budget for the tasks `run` hands to it. It holds
+without any configuration. `[pot.budget]`, written below its `[[pot]]`,
+changes it:
+
+```toml
+[[pot]]
+id = "copilot-work"
+client = "copilot"
+profiles = ["work"]
+limit = { amount = 1000 }
+
+[pot.budget]
+default_model = "example-small-model"
+max_per_run = 40
+```
+
+Amounts are in the unit of the pot's `limit`, and in credits without one.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `default_model` | The model of a task that names none | the client's own choice |
+| `models` | The models a task may use, as globs | any |
+| `expensive` | The models that need `--allow-expensive`, as globs | `["*opus*", "*fable*"]` |
+| `max_per_run` | The most one run may use; a run above it is ended | a twentieth of the limit, at least 30 credits or 1 request; 100 where the limit is not known |
+| `max_per_hour` | The most for the runs that ended within sixty minutes and those under way | a quarter of the day, at least `max_per_run` |
+| `max_per_day` | The most the pot may lose in one day (UTC), your own sessions included | what the month had left this morning, divided by the working days it still has |
+| `max_expensive_per_day` | The most for runs on expensive models in one day | a tenth of the limit |
+| `max_parallel` | Runs that may be under way at once | 1 on Copilot, 4 on Kiro |
+
+Set `default_model` on a Copilot pot. Without it the client picks the model.
+A working day is Monday to Friday; public holidays are not known. A pot whose
+limit is not known has no limit for the hour, the day and the month until
+`limit` is set or `refresh` has read it. A `claude-code` pot cannot have the
+table, because Claude Code reports percentages and not amounts.
+
+`status` shows the spending in the note, and warns when more than 50 and more
+than 80 percent of the month are used:
+
+```text
+WARNING: over 50% of the period used; today 12 of 40 credits; 31.5 a day so far; 12 in the last hour; 1 run under way
+```
+
+`status --json` has the same as `spend`: `unit`, `today`, `day_limit`,
+`last_hour`, `per_day`, `running` and `warning`. It is null for a pot that
+counts no amounts. How `run` applies the budget is in
+[handover.md](handover.md#the-budget-of-a-pot).
+
 ## The order
 
 The order compares, in turn: usable before not usable, higher `priority`, flat

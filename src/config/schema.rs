@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 use crate::clients::{ClientKind, RunMode};
 
+use super::budget::Budget;
 use super::defaults::{DEFAULT_ENV_CLEAR, DEFAULT_HANDOVER_TOOLS, DEFAULT_TEMPLATE};
 use super::texts::Texts;
 
@@ -217,6 +218,11 @@ pub struct Pot {
     /// Claude Code can, so a `claude-code` pot has none; Kiro counts credits.
     #[serde(default)]
     pub limit: Option<Limit>,
+    /// How fast handed-over tasks may use the pot up, and on which models.
+    /// A Kiro or Copilot pot without the table gets its defaults, and a
+    /// `claude-code` pot has none.
+    #[serde(default)]
+    pub budget: Option<Budget>,
     /// The client's own data directory, if it is not the default one. Kiro
     /// cannot be pointed at a directory, so there it tells no pots apart; see
     /// `home_moves` in the checks.

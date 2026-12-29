@@ -38,6 +38,7 @@ fn the_json_status_holds_the_profile_the_own_pot_and_every_pot_in_order() {
                 "source": "kiro-sessions",
                 "note": null,
                 "windows": [{ "name": "month", "used": month.used, "resets_at": reset }],
+                "spend": null,
             },
             {
                 "id": "claude-work",
@@ -54,10 +55,18 @@ fn the_json_status_holds_the_profile_the_own_pot_and_every_pot_in_order() {
                 "source": null,
                 "note": null,
                 "windows": [],
+                "spend": null,
             },
         ],
     });
-    let value = status_json(Some(&work()), Some(&claude), false, &ranked, &readings);
+    let value = status_json(
+        Some(&work()),
+        Some(&claude),
+        false,
+        &ranked,
+        &readings,
+        &no_spending(),
+    );
     assert_eq!(value, expected);
 }
 
@@ -65,14 +74,28 @@ fn the_json_status_holds_the_profile_the_own_pot_and_every_pot_in_order() {
 fn a_mismatch_is_stated_at_the_top_of_the_json_status() {
     let claude = private_pot("claude-private", ClientKind::ClaudeCode);
     let ranked = [unknown(&claude, "")];
-    let value = status_json(Some(&work()), Some(&claude), true, &ranked, &none());
+    let value = status_json(
+        Some(&work()),
+        Some(&claude),
+        true,
+        &ranked,
+        &none(),
+        &no_spending(),
+    );
     assert_eq!(value["mismatch"], Value::Bool(true));
 }
 
 #[test]
 fn unknown_numbers_are_null_in_json() {
     let copilot = pot("copilot-work", ClientKind::Copilot);
-    let value = status_json(None, None, false, &[unknown(&copilot, "")], &none());
+    let value = status_json(
+        None,
+        None,
+        false,
+        &[unknown(&copilot, "")],
+        &none(),
+        &no_spending(),
+    );
     for key in ["left", "pressure", "resets_at"] {
         assert_eq!(value["pots"][0].get(key), Some(&Value::Null), "{key}");
     }
@@ -81,7 +104,14 @@ fn unknown_numbers_are_null_in_json() {
 #[test]
 fn a_pot_without_a_reading_has_null_for_what_a_reading_would_say() {
     let copilot = pot("copilot-work", ClientKind::Copilot);
-    let value = status_json(None, None, false, &[unknown(&copilot, "")], &none());
+    let value = status_json(
+        None,
+        None,
+        false,
+        &[unknown(&copilot, "")],
+        &none(),
+        &no_spending(),
+    );
     for key in ["observed_at", "estimate", "source", "note"] {
         assert_eq!(value["pots"][0].get(key), Some(&Value::Null), "{key}");
     }
@@ -93,7 +123,14 @@ fn the_label_of_a_pot_is_part_of_the_json_status() {
         label: Some("Kiro (Example team)".to_string()),
         ..pot("kiro-work", ClientKind::Kiro)
     };
-    let value = status_json(None, None, false, &[unknown(&labelled, "")], &none());
+    let value = status_json(
+        None,
+        None,
+        false,
+        &[unknown(&labelled, "")],
+        &none(),
+        &no_spending(),
+    );
     assert_eq!(
         value["pots"][0].get("label"),
         Some(&json!("Kiro (Example team)"))
@@ -103,14 +140,28 @@ fn the_label_of_a_pot_is_part_of_the_json_status() {
 #[test]
 fn a_pot_without_a_label_has_null_for_it_in_json() {
     let copilot = pot("copilot-work", ClientKind::Copilot);
-    let value = status_json(None, None, false, &[unknown(&copilot, "")], &none());
+    let value = status_json(
+        None,
+        None,
+        false,
+        &[unknown(&copilot, "")],
+        &none(),
+        &no_spending(),
+    );
     assert_eq!(value["pots"][0].get("label"), Some(&Value::Null));
 }
 
 #[test]
 fn a_pot_without_a_reading_has_an_empty_list_of_windows() {
     let copilot = pot("copilot-work", ClientKind::Copilot);
-    let value = status_json(None, None, false, &[unknown(&copilot, "")], &none());
+    let value = status_json(
+        None,
+        None,
+        false,
+        &[unknown(&copilot, "")],
+        &none(),
+        &no_spending(),
+    );
     assert_eq!(value["pots"][0].get("windows"), Some(&json!([])));
 }
 
@@ -122,7 +173,7 @@ fn the_note_of_a_reading_is_part_of_the_json_status() {
         ..estimate(&kiro, Vec::new())
     };
     let ranked = [unknown(&kiro, "")];
-    let value = status_json(None, None, false, &ranked, &by_pot([noted]));
+    let value = status_json(None, None, false, &ranked, &by_pot([noted]), &no_spending());
     assert_eq!(
         value["pots"][0]["note"],
         "199.4 credits used this month, limit unknown"
@@ -141,7 +192,7 @@ fn every_window_of_a_reading_is_listed_with_name_use_and_reset() {
         },
     ];
     let readings = by_pot([reading(&claude, windows)]);
-    let value = status_json(None, None, false, &ranked, &readings);
+    let value = status_json(None, None, false, &ranked, &readings, &no_spending());
     let expected = json!([
         { "name": "5h", "used": 0.34, "resets_at": NOW + 2 * HOUR },
         { "name": "7d", "used": 0.61, "resets_at": null },
@@ -156,7 +207,7 @@ fn a_number_that_json_cannot_hold_is_null() {
         pressure: Some(f64::NAN),
         ..ready(&kiro, 0.5, DAY, "")
     };
-    let value = status_json(None, None, false, &[entry], &none());
+    let value = status_json(None, None, false, &[entry], &none(), &no_spending());
     assert_eq!(value["pots"][0]["pressure"], Value::Null);
 }
 
@@ -168,7 +219,10 @@ fn no_profile_and_no_own_pot_are_null_in_json() {
         "mismatch": false,
         "pots": [],
     });
-    assert_eq!(status_json(None, None, false, &[], &none()), expected);
+    assert_eq!(
+        status_json(None, None, false, &[], &none(), &no_spending()),
+        expected
+    );
 }
 
 #[test]
@@ -176,7 +230,7 @@ fn the_keys_of_the_json_status_come_in_the_documented_order() {
     let kiro = pot("kiro-work", ClientKind::Kiro);
     let ranked = [unknown(&kiro, "")];
     let readings = by_pot([estimate(&kiro, vec![window("month", 0.5, DAY, 30 * DAY)])]);
-    let text = status_json(None, None, false, &ranked, &readings).to_string();
+    let text = status_json(None, None, false, &ranked, &readings, &no_spending()).to_string();
     let expected = format!(
         concat!(
             r#"{{"profile":null,"own_pot":null,"mismatch":false,"pots":[{{"id":"kiro-work","#,
@@ -184,7 +238,7 @@ fn the_keys_of_the_json_status_come_in_the_documented_order() {
             r#""client":"kiro","state":"unknown","cost":"flat","left":null,"pressure":null,"#,
             r#""resets_at":null,"reason":"","observed_at":{observed},"estimate":true,"#,
             r#""source":"kiro-sessions","note":null,"#,
-            r#""windows":[{{"name":"month","used":0.5,"resets_at":{reset}}}]}}]}}"#,
+            r#""windows":[{{"name":"month","used":0.5,"resets_at":{reset}}}],"spend":null}}]}}"#,
         ),
         observed = NOW - 60,
         reset = NOW + DAY,
@@ -205,7 +259,7 @@ fn every_state_has_its_own_name_in_json() {
         state,
         ..unknown(&kiro, "")
     });
-    let value = status_json(None, None, false, &ranked, &none());
+    let value = status_json(None, None, false, &ranked, &none(), &no_spending());
     let names: Vec<&Value> = (0..states.len())
         .map(|at| &value["pots"][at]["state"])
         .collect();

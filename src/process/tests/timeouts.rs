@@ -92,3 +92,34 @@ fn a_helper_that_hangs_is_ended_and_has_not_asked() {
     assert!(!ask(Some(request), Duration::from_millis(100)));
     assert!(started.elapsed() < SOON);
 }
+
+#[test]
+fn a_watched_program_that_ends_by_itself_keeps_its_exit_code() {
+    let stage = Stage::new("exit 7");
+    let ending = run_watched(&stage.plan, stage.dir.path(), 20, &stage.env(), || false);
+    assert_eq!(ending.unwrap(), Ending::Exited(7));
+}
+
+#[test]
+fn a_watched_program_is_ended_when_the_watch_says_so() {
+    let stage = Stage::new("echo $$ > pid\nexec sleep 20");
+    let started = Instant::now();
+    let mut looks = 0;
+    let ending = run_watched(&stage.plan, stage.dir.path(), 20, &stage.env(), || {
+        looks += 1;
+        looks == 2
+    });
+    assert_eq!(ending.unwrap(), Ending::Stopped);
+    assert!(started.elapsed() >= 2 * WATCH_INTERVAL);
+    assert!(started.elapsed() < SOON);
+    assert!(!shell_kill("-0", stage.pid("pid")));
+}
+
+#[test]
+fn a_watched_program_still_has_its_time_limit() {
+    let stage = Stage::new("exec sleep 20");
+    let started = Instant::now();
+    let ending = run_watched(&stage.plan, stage.dir.path(), 2, &stage.env(), || false);
+    assert_eq!(ending.unwrap(), Ending::Exited(TIMEOUT_EXIT));
+    assert!(started.elapsed() < SOON);
+}

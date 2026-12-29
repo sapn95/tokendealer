@@ -87,6 +87,7 @@ fn request(cwd: &Path) -> RunRequest {
         cwd: cwd.to_path_buf(),
         timeout_secs: None,
         model: None,
+        allow_expensive: false,
     }
 }
 

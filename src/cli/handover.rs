@@ -1,6 +1,6 @@
 //! `tokendealer run`: take a task and hand it to the best pot's client.
 
-use std::io::{self, IsTerminal, Read};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::Path;
 
 use super::args::RunArgs;
@@ -11,6 +11,7 @@ use crate::dealer::World;
 use crate::error::{Error, Result};
 use crate::exec::{self, RunRequest};
 use crate::offload::OffloadRequest;
+use crate::render;
 
 /// `tokendealer run`: make the request from what the command line gave and
 /// hand it over from the directory `cwd`.
@@ -37,6 +38,7 @@ pub(super) fn run(world: &World, cwd: &Path, args: RunArgs) -> Result<Output> {
         cwd: cwd.to_path_buf(),
         timeout_secs: args.timeout,
         model: args.model,
+        allow_expensive: args.allow_expensive,
     };
     hand_over(world, &request, args.dry_run)
 }
@@ -111,19 +113,27 @@ pub(super) fn hand_over(world: &World, request: &RunRequest, dry_run: bool) -> R
         return describe(world, request);
     }
     Ok(Output {
-        code: exec::run(world, request)?,
+        code: exec::run(world, request, &mut say)?,
         ..Output::default()
     })
 }
 
+/// Write a line about the budget to standard error at once: a run that waits
+/// for its place has to say so before it waits. It does not start with
+/// `tokendealer:`, which marks a refusal or a failure.
+fn say(line: &str) {
+    let _ = writeln!(io::stderr().lock(), "{}", render::printable(line));
+}
+
 /// What `run --dry-run` prints: the pot the task would go to and the command
-/// that would be started, after every check a real run makes.
+/// that would be started, after every check a real run makes. The line about
+/// the budget goes to standard error, as it does in a real run.
 fn describe(world: &World, request: &RunRequest) -> Result<Output> {
-    let chosen = exec::choose(world, request)?;
-    exec::check_model(world, &chosen, request)?;
-    exec::check_installed(world, &chosen)?;
-    let plan = exec::plan(world, &chosen, request);
+    let preview = exec::preview(world, request)?;
     let mut output = Output::default();
-    output.push_line(&exec::describe(&chosen, &plan));
+    output.push_line(&exec::describe(&preview.chosen, &preview.plan));
+    if let Some(budget) = preview.budget {
+        output.stderr = format!("{}\n", render::printable(&budget));
+    }
     Ok(output)
 }

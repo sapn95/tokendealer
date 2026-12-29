@@ -8,7 +8,8 @@
 //!   [`store`], [`time`].
 //! - **What follows from it**: [`profile`] decides which profile a directory or
 //!   session belongs to, [`quota`] and [`rank`] decide which pot to use next,
-//!   [`dealer`] turns a hook event into a decision.
+//!   [`dealer`] turns a hook event into a decision, and [`budget`] decides how
+//!   fast a pot may be used up.
 //! - **How each client is spoken to**: [`clients`] holds one adapter per
 //!   client; [`exec`] decides what may be handed to a client and [`process`]
 //!   starts it; [`install`] writes its hook files; [`setup`] finds the clients
@@ -16,6 +17,7 @@
 //!
 //! Nothing in here talks to a network, and nothing stores the text of a prompt.
 
+pub mod budget;
 pub mod cli;
 pub mod clients;
 pub mod commandline;

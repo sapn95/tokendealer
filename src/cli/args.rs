@@ -172,6 +172,9 @@ pub(super) struct RunArgs {
     /// lists what each pot offers
     #[arg(long, requires = "pot")]
     pub(super) model: Option<String>,
+    /// Let the task use a model the pot's budget counts as expensive
+    #[arg(long, conflicts_with = "offload")]
+    pub(super) allow_expensive: bool,
     /// Offload a task that holds no work data to the pot of the `[offload]`
     /// table, in an empty directory with no shell and no network tool; the
     /// answer comes back framed as untrusted

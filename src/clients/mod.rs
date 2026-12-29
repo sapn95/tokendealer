@@ -25,12 +25,14 @@ mod hook_files;
 pub mod kiro;
 mod logs;
 mod payload;
+mod spend;
 
 pub(crate) use payload::prompt_names_any;
 mod pots;
 
 pub use discover::Siblings;
 pub use pots::{pot_args, pot_env, pot_home};
+pub use spend::{RunKey, RunUsage, Tally};
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -459,6 +461,36 @@ pub trait Client: Sync {
     /// directory listings are sorted before use. `Ok(None)` when there is
     /// nothing to read or the scan stopped at the limit.
     fn read_usage(&self, pot: &Pot, ctx: &SourceCtx) -> Result<Option<Reading>>;
+
+    /// The amounts behind the reading of `pot`, by the same scan and the same
+    /// rules as [`Client::read_usage`]. `Ok(None)` when there is nothing to
+    /// read, when the scan stopped at the limit, and for a client that
+    /// reports no amounts, which is the default.
+    fn tally(&self, _pot: &Pot, _ctx: &SourceCtx) -> Result<Option<Tally>> {
+        Ok(None)
+    }
+
+    /// What the handed-over run `run` on `pot` has used so far, by the files
+    /// the client keeps on this machine. Asked while the run is under way and
+    /// once more when it has ended. `None` while the client has written
+    /// nothing that belongs to the run, and by default.
+    fn run_usage(&self, _pot: &Pot, _home: &Path, _run: &RunKey) -> Option<RunUsage> {
+        None
+    }
+
+    /// The arguments that make a run on `pot` the session `session` and that
+    /// tell the client itself to stop at `cap`, as far as its command line
+    /// has them. None by default.
+    fn run_args(&self, _pot: &Pot, _session: &str, _cap: f64) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// What one call of an ordinary model costs in a session of this client,
+    /// roughly, in credits: what an estimate starts from while no run has
+    /// been measured.
+    fn credits_per_call(&self) -> f64 {
+        1.0
+    }
 
     /// The official command that prints this pot's usage, if the client has
     /// one. Most clients have none, so the default is none.

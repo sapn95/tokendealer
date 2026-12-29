@@ -70,6 +70,7 @@ fn the_valid_fixture_parses() {
 }
 
 mod accessors;
+mod budget;
 mod defaults;
 mod example;
 mod handover;

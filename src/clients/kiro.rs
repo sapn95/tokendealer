@@ -46,14 +46,15 @@ mod install_plan;
 mod lines;
 mod period;
 mod run_plan;
+mod runs;
 mod scan;
 mod usage;
 
 use std::path::{Path, PathBuf};
 
 use crate::clients::{
-    Client, ClientKind, Decision, Event, EventKind, ExecPlan, FilePlan, HookOutput, Model, RunMode,
-    SourceCtx,
+    Client, ClientKind, Decision, Event, EventKind, ExecPlan, FilePlan, HookOutput, Model, RunKey,
+    RunMode, RunUsage, SourceCtx, Tally,
 };
 use crate::config::{Config, Pot, Unit};
 use crate::error::Result;
@@ -209,6 +210,27 @@ impl Client for Kiro {
     /// what the calibration says.
     fn read_usage(&self, pot: &Pot, ctx: &SourceCtx) -> Result<Option<Reading>> {
         usage::read_usage(pot, ctx)
+    }
+
+    /// The counts of the current period and of the day from the same logs.
+    /// A handed-over task runs on the v2 engine, whose sessions the scan does
+    /// not read, so runs are missing from the end of the client's own count
+    /// on, or from the start of the period.
+    fn tally(&self, pot: &Pot, ctx: &SourceCtx) -> Result<Option<Tally>> {
+        usage::tally(pot, ctx)
+    }
+
+    /// What the session of the run in `sessions/cli` was metered at once its
+    /// turn has ended, and until then the number of answers in its message
+    /// log. The client takes no id for a new session, so the session is the
+    /// earliest one created in the run's directory since the run began.
+    fn run_usage(&self, pot: &Pot, home: &Path, run: &RunKey) -> Option<RunUsage> {
+        runs::run_usage(pot, home, run)
+    }
+
+    /// Half a credit, before the multiplier of the model.
+    fn credits_per_call(&self) -> f64 {
+        0.5
     }
 
     /// `kiro-cli chat --v2 --no-interactive /usage`, with nothing on standard

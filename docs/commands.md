@@ -34,7 +34,7 @@ The options of the subcommands:
 | `profile show` | `--dir <dir>` |
 | `profile set <name>` | `--dir <dir>`, or `--session <id>` with `--client`, or `--this-session` (with `--client`, or without it) |
 | `profile unset` | the same as `set`, without a name |
-| `run` | `--profile`, `--pot`, `--mode read\|write\|full`, `--timeout <seconds>`, `--dry-run`, `--model` (needs `--pot`), `--offload` with `--data-free` and `--keep`; with `--offload` the mode is `write` unless `--mode read` |
+| `run` | `--profile`, `--pot`, `--mode read\|write\|full`, `--timeout <seconds>`, `--dry-run`, `--model` (needs `--pot`), `--allow-expensive` (for a model the pot's budget counts as expensive), `--offload` with `--data-free` and `--keep`; with `--offload` the mode is `write` unless `--mode read` |
 | `models`, `refresh` | pot ids; all pots when left out. `models` also takes `--json` |
 | `install <client>` | `--apply`, `--remove` |
 | `setup` | `--yes` (ask nothing, take every default), `--dry-run` (write nothing), `--force` (replace a configuration, keeping a backup), `--scan <dir>` (where to read git remotes from) |
@@ -61,6 +61,10 @@ with 1. Otherwise:
 | 5 | a client is missing or failed |
 | 124 | `run`: the task ran out of time |
 
+`run` also exits with 3 when the budget of the pot does not hold the task, and
+when it ended the client because the task used more than it may. In the second
+case the client may have printed a part of its answer.
+
 `run --offload` exits with 5 when the client failed or called its answer an
 error; nothing of the answer is printed then.
 
@@ -73,7 +77,8 @@ the exit code of that install, the first one where several failed: 4 for a
 
 `run` passes the client's exit code through, so 1 to 5 and 124 can come from
 the client as well as from tokendealer. Only a line on standard error that
-starts with `tokendealer:` marks tokendealer's own refusal or failure. A
+starts with `tokendealer:` marks tokendealer's own refusal or failure. Lines
+that start with `budget:` say what a run may use and has used. A
 client ended by a signal gives 128 plus the signal's number. On Windows an
 exit code above 255 becomes 1, so that it cannot read as success.
 `run --dry-run --pot <pot>` fails with 5 like the real run when the pot's

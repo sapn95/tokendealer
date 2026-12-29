@@ -124,3 +124,21 @@ fn the_models_are_asked_of_the_config_help_without_input() {
     };
     assert_eq!(plan, Some(expected));
 }
+
+#[test]
+fn a_run_gets_its_session_and_its_limit_in_whole_credits() {
+    let args = Copilot.run_args(&credit_pot(), SESSION, 95.7);
+    assert_eq!(args, ["--session-id", SESSION, "--max-ai-credits", "95"]);
+}
+
+#[test]
+fn the_limit_of_a_run_is_never_below_the_least_the_client_takes() {
+    let args = Copilot.run_args(&credit_pot(), SESSION, 12.0);
+    assert_eq!(args[2..], ["--max-ai-credits", "30"]);
+}
+
+#[test]
+fn a_run_on_a_pot_counted_in_requests_gets_no_limit_in_credits() {
+    let args = Copilot.run_args(&request_pot(), SESSION, 12.0);
+    assert_eq!(args, ["--session-id", SESSION]);
+}

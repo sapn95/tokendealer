@@ -192,12 +192,20 @@ fn the_example_shows_every_key_there_is() {
         ),
         with("name = \"private\"", unknown),
         with("limit = { amount = 1000 }", unknown),
+        with(
+            "limit = { amount = 1000 }",
+            &format!("[pot.budget]\n{unknown}"),
+        ),
     ];
     for table in tables {
         for key in keys_of(&table) {
-            // `settings`, `profile`, `pot` and `texts` are written as
-            // table headers, the last one commented out with its keys.
-            let headers = [format!("[{key}]"), format!("# [settings.{key}]")];
+            // `settings`, `profile`, `pot`, `budget` and `texts` are written
+            // as table headers, the last one commented out with its keys.
+            let headers = [
+                format!("[{key}]"),
+                format!("# [settings.{key}]"),
+                format!("[pot.{key}]"),
+            ];
             let as_header = headers.iter().any(|header| EXAMPLE.contains(header));
             assert!(as_header || !example_lines_of(&key).is_empty(), "{key}");
         }

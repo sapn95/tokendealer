@@ -12,6 +12,7 @@ pub(crate) use self::offload_check::{MAX_MARKERS, valid_marker, valid_prefix};
 pub(crate) use self::read::{in_file, read_bounded, read_bounded_from};
 pub(crate) use self::shape::shape_error;
 
+mod budget;
 mod check;
 mod defaults;
 mod offload_check;
@@ -21,6 +22,7 @@ mod schema;
 mod shape;
 mod texts;
 
+pub use budget::Budget;
 pub use defaults::{DEFAULT_ENV_CLEAR, DEFAULT_HANDOVER_TOOLS, DEFAULT_TEMPLATE};
 pub use schema::{
     Config, Cost, Limit, Offload, OnMismatch, Pot, Profile, ProjectScope, Require, Settings, Unit,

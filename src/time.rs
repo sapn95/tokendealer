@@ -83,6 +83,30 @@ pub fn next_month_start(t: Unix) -> Unix {
     days_from_civil(year, month, 1) * DAY
 }
 
+/// Midnight UTC on the day that contains `t`.
+pub fn day_start(t: Unix) -> Unix {
+    in_range(t).div_euclid(DAY) * DAY
+}
+
+/// How many days are left to work in before `end`, seen at `now`: the day of
+/// `now`, whatever day of the week it is, and every Monday to Friday after it
+/// that begins before `end`. Never zero, so that it can be divided by. Public
+/// holidays are not known here.
+pub fn working_days_left(now: Unix, end: Unix) -> u32 {
+    let today = in_range(now).div_euclid(DAY);
+    // The last day that begins before `end`, and at most a year from today:
+    // a quota with a longer window is not spread by days.
+    let last = in_range(end.saturating_sub(1))
+        .div_euclid(DAY)
+        .min(today + 366);
+    // 1970-01-01 was a Thursday, so 0 is a Monday here.
+    let is_working_day = |day: i64| (day + 3).rem_euclid(7) < 5;
+    let after_today = ((today + 1)..=last).filter(|day| is_working_day(*day));
+    u32::try_from(after_today.count())
+        .unwrap_or(u32::MAX)
+        .saturating_add(1)
+}
+
 /// `t` as `2026-12-01`.
 pub fn format_date(t: Unix) -> String {
     let (year, month, day) = civil(t);

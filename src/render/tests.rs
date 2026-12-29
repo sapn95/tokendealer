@@ -20,6 +20,7 @@ fn pot_of(profile: &str, id: &str, client: ClientKind) -> Pot {
         priority: 0,
         reserve_percent: 0,
         limit: None,
+        budget: None,
         home: None,
         when_env: BTreeMap::new(),
         env: BTreeMap::new(),
@@ -161,6 +162,11 @@ fn by_pot<const N: usize>(readings: [Reading; N]) -> BTreeMap<String, Reading> {
 
 /// No readings at all.
 fn none() -> BTreeMap<String, Reading> {
+    BTreeMap::new()
+}
+
+/// No pot spends anything.
+fn no_spending() -> BTreeMap<String, Spend> {
     BTreeMap::new()
 }
 

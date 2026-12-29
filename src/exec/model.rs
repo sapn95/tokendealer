@@ -34,11 +34,7 @@ pub fn check_model(world: &World, chosen: &Chosen, request: &RunRequest) -> Resu
         )));
     }
     let pot = chosen.pot;
-    if pot
-        .args
-        .iter()
-        .any(|arg| arg == "--model" || arg.starts_with("--model="))
-    {
+    if pot.model_in_args().is_some() {
         return Err(Error::Usage(format!(
             "the pot {} picks its model in its args; leave out --model or take it out of args",
             pot.id

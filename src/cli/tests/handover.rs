@@ -72,6 +72,7 @@ fn a_dry_run_is_returned_as_text_and_not_printed_on_the_way() {
         cwd: cwd.clone(),
         timeout_secs: None,
         model: None,
+        allow_expensive: false,
     };
     let output = rig
         .world(&cwd, |world| hand_over(world, &request, true))

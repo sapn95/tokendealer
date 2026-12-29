@@ -77,8 +77,8 @@ use std::path::{Path, PathBuf};
 
 use crate::clients::pots::owns_session;
 use crate::clients::{
-    Client, ClientKind, Decision, Event, EventKind, ExecPlan, FilePlan, HookOutput, Model, RunMode,
-    Siblings, SourceCtx,
+    Client, ClientKind, Decision, Event, EventKind, ExecPlan, FilePlan, HookOutput, Model, RunKey,
+    RunMode, RunUsage, Siblings, SourceCtx, Tally,
 };
 use crate::config::{Config, Pot, Unit};
 use crate::error::Result;
@@ -332,6 +332,34 @@ impl Client for Copilot {
     /// `session-state`.
     fn read_usage(&self, pot: &Pot, ctx: &SourceCtx) -> Result<Option<Reading>> {
         reading::read_usage(pot, ctx)
+    }
+
+    /// The month's and the day's counts from the same event logs. A
+    /// handed-over task writes such a log too, so none is missing.
+    fn tally(&self, pot: &Pot, ctx: &SourceCtx) -> Result<Option<Tally>> {
+        reading::tally(pot, ctx)
+    }
+
+    /// The count of `session-state/<session>/events.jsonl`: the run was
+    /// started with `--session-id`, so the log is its own. Each call of a
+    /// model adds a usage record, so the count grows while the run is under
+    /// way.
+    fn run_usage(&self, pot: &Pot, home: &Path, run: &RunKey) -> Option<RunUsage> {
+        reading::run_usage(pot, home, run)
+    }
+
+    /// `--session-id <session>` and, on a pot counted in credits,
+    /// `--max-ai-credits <cap>`, both listed by `copilot --help` (1.0.129).
+    /// The client takes no limit below 30, and it learns what a call cost
+    /// only after the call, so one call can go past the limit before the next
+    /// one is refused (`copilot help limits`).
+    fn run_args(&self, pot: &Pot, session: &str, cap: f64) -> Vec<String> {
+        run_plan::run_args(pot, session, cap)
+    }
+
+    /// One and a half credits.
+    fn credits_per_call(&self) -> f64 {
+        1.5
     }
 
     /// `copilot help config`, whose entry for `model` lists the models the

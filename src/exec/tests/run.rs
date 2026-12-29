@@ -22,6 +22,6 @@ fn a_task_that_is_refused_is_not_run() {
     let mut machine = machine();
     machine.set(DEPTH_ENV, "1");
     let repo = machine.dir("work/repo");
-    let result = machine.with(|world| run(world, &request(&repo)));
+    let result = machine.with(|world| run(world, &request(&repo), &mut |_| {}));
     assert!(matches!(result, Err(Error::Policy(_))));
 }

@@ -276,3 +276,88 @@ fn the_logs_are_those_of_the_pots_own_directory() {
         Some("9.0 credits and 12 premium requests used since 2026-11-01, limit unknown")
     );
 }
+
+/// The last second of the day before [`now`].
+fn before_midnight() -> String {
+    time::format_rfc3339(time::day_start(now()) - 1)
+}
+
+/// What the tally of `pot` says on `machine`.
+fn tally_of(machine: &Machine, pot: &Pot) -> crate::clients::Tally {
+    let ctx = SourceCtx {
+        store: &machine.store,
+        home: &machine.home(),
+        now: now(),
+        max_bytes: None,
+    };
+    Copilot.tally(pot, &ctx).unwrap().unwrap()
+}
+
+#[test]
+fn the_day_counts_only_what_a_session_added_since_midnight() {
+    let machine = Machine::new();
+    let lines = [
+        checkpoint(&before_midnight(), 30 * CREDIT, 2),
+        checkpoint(&time::format_rfc3339(now()), 42 * CREDIT, 5),
+    ];
+    machine.write_log(SESSION, &lines);
+    let yesterday = [checkpoint(&before_midnight(), 7 * CREDIT, 1)];
+    machine.write_log(OTHER_SESSION, &yesterday);
+    let tally = tally_of(&machine, &credit_pot());
+    assert_eq!((tally.used, tally.today), (49.0, 12.0));
+    assert_eq!(tally.limit, Some(CREDIT_LIMIT));
+    assert_eq!(tally.runs_missing_from, None);
+    assert_eq!(tally_of(&machine, &request_pot()).today, 3.0);
+}
+
+#[test]
+fn a_cache_from_before_the_day_was_kept_is_filled_from_the_logs_again() {
+    let machine = Machine::new();
+    let lines = [
+        checkpoint(&before_midnight(), 30 * CREDIT, 2),
+        checkpoint(&time::format_rfc3339(now()), 42 * CREDIT, 5),
+    ];
+    machine.write_log(SESSION, &lines);
+    let pot = credit_pot();
+    tally_of(&machine, &pot);
+    let mut old = machine.cache(&pot);
+    old.version = 0;
+    for log in old.logs.values_mut() {
+        log.before_day_credits = 0.0;
+    }
+    machine.store.write(&scan_key(&pot.id), &old).unwrap();
+    assert_eq!(tally_of(&machine, &pot).today, 12.0);
+}
+
+/// What a run that was given the session `session` has used.
+fn run_usage(machine: &Machine, pot: &Pot, session: &str) -> Option<crate::clients::RunUsage> {
+    let run = crate::clients::RunKey {
+        session,
+        started: now(),
+        cwd: home(),
+        claimed: &[],
+    };
+    Copilot.run_usage(pot, &machine.home(), &run)
+}
+
+#[test]
+fn a_run_has_used_what_its_own_session_states() {
+    let machine = Machine::new();
+    machine.write_log(
+        SESSION,
+        &[
+            user_call(THIS_MONTH, 3 * CREDIT),
+            agent_call(THIS_MONTH, 2 * CREDIT),
+        ],
+    );
+    machine.write_log(OTHER_SESSION, &[user_call(THIS_MONTH, 90 * CREDIT)]);
+    let usage = run_usage(&machine, &credit_pot(), SESSION).unwrap();
+    assert_eq!((usage.amount, usage.session.as_str()), (Some(5.0), SESSION));
+    let usage = run_usage(&machine, &request_pot(), SESSION).unwrap();
+    assert_eq!(usage.amount, Some(1.0));
+}
+
+#[test]
+fn a_run_without_a_log_has_no_usage() {
+    assert_eq!(run_usage(&Machine::new(), &credit_pot(), SESSION), None);
+}

@@ -5,7 +5,14 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::lines::{Call, MAX_LINE_BYTES, NANO_PER_CREDIT, Stated, Totals, usage_in};
+use crate::config::Unit;
 use crate::time::{self, Unix};
+
+/// What the entries of a [`Cache`] hold. A cache of another version keeps
+/// what it knows of logs that are gone, and the logs that are still there
+/// are read again from their start. Version 1 added what a session had
+/// reached before the day of its last rise.
+pub(super) const CACHE_VERSION: u32 = 1;
 
 /// What a scan remembers between two calls, so that the next one reads only
 /// what was written since. It can be deleted at any time: the next scan
@@ -17,6 +24,10 @@ pub(super) struct Cache {
     /// other logs. Empty for a cache written before this was kept.
     #[serde(default)]
     pub(super) dir: String,
+    /// The [`CACHE_VERSION`] the entries were written by; 0 for a cache from
+    /// before this was kept.
+    #[serde(default)]
+    pub(super) version: u32,
     /// One entry per event log, by the name of its session's directory.
     pub(super) logs: BTreeMap<String, LogState>,
 }
@@ -57,6 +68,13 @@ pub(super) struct LogState {
     pub(super) earlier_credits: f64,
     /// The premium requests it had reached before the month of `at`.
     pub(super) earlier_requests: f64,
+    /// The credits the session had reached before the UTC day of `at`, kept
+    /// like `earlier_credits` and for the same reason.
+    #[serde(default)]
+    pub(super) before_day_credits: f64,
+    /// The premium requests it had reached before the day of `at`.
+    #[serde(default)]
+    pub(super) before_day_requests: f64,
     /// Whether the log is gone. What the session counted still counts in
     /// the month it was counted in, and nothing else of the state does:
     /// should a log of that name turn up again, it is read from its start
@@ -127,6 +145,18 @@ impl LogState {
         })
     }
 
+    /// What the session added to its count on the UTC day that contains
+    /// `now`: [`LogState::added_in`] for a day. `None` when its count did not
+    /// rise on that day.
+    pub(super) fn added_on_day_of(&self, now: Unix) -> Option<Used> {
+        let today = time::day_start(now);
+        let rose_today = self.at.is_some_and(|at| time::day_start(at) == today);
+        rose_today.then_some(Used {
+            credits: self.credits - self.before_day_credits,
+            requests: self.requests - self.before_day_requests,
+        })
+    }
+
     /// Raise the session's count to what one more line says it has reached.
     /// A count only grows, so a line that states nothing higher changes
     /// nothing, the time included: usage belongs to the moment it was first
@@ -134,7 +164,8 @@ impl LogState {
     ///
     /// When the line that raises the count is of another month than the one
     /// before it, what stood until then was reached before that month and is
-    /// kept as `earlier`, for [`LogState::added_in`] to take off.
+    /// kept as `earlier`, for [`LogState::added_in`] to take off. The same
+    /// is done for the day.
     fn raise(&mut self, line: Totals) {
         let higher = line.credits > self.credits || line.requests > self.requests;
         if self.at.is_some() && !higher {
@@ -143,6 +174,10 @@ impl LogState {
         let month = time::year_month(line.at);
         if self.at.is_some_and(|at| time::year_month(at) != month) {
             (self.earlier_credits, self.earlier_requests) = (self.credits, self.requests);
+        }
+        let day = time::day_start(line.at);
+        if self.at.is_some_and(|at| time::day_start(at) != day) {
+            (self.before_day_credits, self.before_day_requests) = (self.credits, self.requests);
         }
         self.at = Some(line.at);
         self.credits = self.credits.max(line.credits);
@@ -209,4 +244,28 @@ pub(super) struct Used {
     pub(super) credits: f64,
     /// Premium requests.
     pub(super) requests: f64,
+}
+
+impl Used {
+    /// Nothing used.
+    pub(super) const NOTHING: Self = Self {
+        credits: 0.0,
+        requests: 0.0,
+    };
+
+    /// The two together.
+    pub(super) fn plus(self, other: Self) -> Self {
+        Self {
+            credits: self.credits + other.credits,
+            requests: self.requests + other.requests,
+        }
+    }
+
+    /// The amount in `unit`.
+    pub(super) fn in_unit(self, unit: Unit) -> f64 {
+        match unit {
+            Unit::Credits => self.credits,
+            Unit::Requests => self.requests,
+        }
+    }
 }

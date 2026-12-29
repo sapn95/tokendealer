@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
+use crate::budget::{Spend, unit_name};
 use crate::config::{Cost, Pot};
 use crate::profile::Resolved;
 use crate::quota::{Reading, Window};
@@ -92,16 +93,18 @@ fn until_reset(resets_at: Option<Unix>, now: Unix) -> Option<String> {
 /// - `left`: starts with `~` when the pot's reading is an estimate.
 /// - `note`: the ranked reason; then what the reading itself says, its `note`
 ///   or else the `detail` of its binding window; then `as of 3d 2h ago` for a
-///   reading taken more than an hour before `now`. The parts are joined with
-///   `; `.
+///   reading taken more than an hour before `now`; then what the pot spends,
+///   as [`Spend::in_words`] puts it. The parts are joined with `; `.
 ///
-/// The reading of a pot is looked up in `readings` by pot id.
+/// The reading of a pot is looked up in `readings` by pot id, and what it
+/// spends in `spending`.
 pub fn status(
     profile: Option<&Resolved>,
     own: Option<&Pot>,
     mismatch: bool,
     ranked: &[Ranked],
     readings: &BTreeMap<String, Reading>,
+    spending: &BTreeMap<String, Spend>,
     now: Unix,
 ) -> String {
     let mut lines = vec![profile_line(profile)];
@@ -110,7 +113,8 @@ pub fn status(
     } else {
         let rows = ranked.iter().zip(1..).map(|(entry, position)| {
             let mark = own_mark(entry, own, mismatch);
-            row(position, entry, mark, readings.get(&entry.pot.id), now)
+            let known = (readings.get(&entry.pot.id), spending.get(&entry.pot.id));
+            row(position, entry, mark, known, now)
         });
         lines.extend(table(rows.collect()));
     }
@@ -130,16 +134,19 @@ fn profile_line(profile: Option<&Resolved>) -> String {
     }
 }
 
+/// What is known of a pot besides its rank: its reading and its spending.
+type Known<'a> = (Option<&'a Reading>, Option<&'a Spend>);
+
 /// The cells of one pot's row. `mark` is what [`own_mark`] gave for the pot.
-fn row(position: usize, entry: &Ranked, mark: &str, reading: Option<&Reading>, now: Unix) -> Row {
+fn row(position: usize, entry: &Ranked, mark: &str, known: Known, now: Unix) -> Row {
     let resets = until_reset(entry.resets_at, now).map(|span| format!("in {span}"));
     [
         position.to_string(),
         format!("{}{mark}", entry.pot.id),
         entry.pot.client.to_string(),
-        left_cell(entry, reading),
+        left_cell(entry, known.0),
         resets.unwrap_or_else(|| UNKNOWN.to_string()),
-        note_cell(entry, reading, now),
+        note_cell(entry, known, now),
     ]
 }
 
@@ -166,13 +173,15 @@ fn left_cell(entry: &Ranked, reading: Option<&Reading>) -> String {
 }
 
 /// The `note` cell: why the pot stands where it stands, what its reading says
-/// in words, and how old the reading is when that matters. What a reading says
+/// in words, how old the reading is when that matters, and how fast the pot is
+/// being used up. What a reading says
 /// was written by a client, so the cell is made [`printable`].
-fn note_cell(entry: &Ranked, reading: Option<&Reading>, now: Unix) -> String {
+fn note_cell(entry: &Ranked, (reading, spend): Known, now: Unix) -> String {
     let parts = [
         Some(entry.reason.clone()),
         reading.and_then(|reading| in_words(reading, now)),
         reading.and_then(|reading| age(reading, now)),
+        spend.map(Spend::in_words),
     ];
     let parts: Vec<String> = parts
         .into_iter()
@@ -234,13 +243,17 @@ fn table(rows: Vec<Row>) -> Vec<String> {
 /// `observed_at`, `estimate`, `source`, `note` and `windows`, an array of
 /// objects with `name`, `used` and `resets_at`. Unknown numbers are null.
 /// Without a reading, looked up in `readings` by pot id, the reading's values
-/// are null and `windows` is empty.
+/// are null and `windows` is empty. `spend` is what the pot spends, looked up
+/// in `spending`: an object with `unit`, `today`, `day_limit`, `last_hour`,
+/// `per_day`, `running` and `warning` (50, 80 or null), or null for a pot
+/// that counts no amounts.
 pub fn status_json(
     profile: Option<&Resolved>,
     own: Option<&Pot>,
     mismatch: bool,
     ranked: &[Ranked],
     readings: &BTreeMap<String, Reading>,
+    spending: &BTreeMap<String, Spend>,
 ) -> Value {
     let profile = profile.map(|resolved| {
         json!({
@@ -248,9 +261,10 @@ pub fn status_json(
             "because": resolved.because(),
         })
     });
-    let pots = ranked
-        .iter()
-        .map(|entry| pot_json(entry, readings.get(&entry.pot.id)));
+    let pots = ranked.iter().map(|entry| {
+        let id = &entry.pot.id;
+        pot_json(entry, (readings.get(id), spending.get(id)))
+    });
     json!({
         "profile": profile,
         "own_pot": own.map(|pot| pot.id.as_str()),
@@ -261,7 +275,7 @@ pub fn status_json(
 
 /// One pot of [`status_json`]. Shares are the plain numbers between 0 and 1,
 /// not percentages, so a program can do its own arithmetic.
-fn pot_json(entry: &Ranked, reading: Option<&Reading>) -> Value {
+fn pot_json(entry: &Ranked, (reading, spend): Known) -> Value {
     let windows = reading.into_iter().flat_map(|reading| &reading.windows);
     json!({
         "id": entry.pot.id,
@@ -278,6 +292,20 @@ fn pot_json(entry: &Ranked, reading: Option<&Reading>) -> Value {
         "source": reading.map(|reading| reading.source.as_str()),
         "note": reading.and_then(|reading| reading.note.as_deref()),
         "windows": windows.map(window_json).collect::<Vec<Value>>(),
+        "spend": spend.map(spend_json),
+    })
+}
+
+/// What a pot spends in [`status_json`].
+fn spend_json(spend: &Spend) -> Value {
+    json!({
+        "unit": unit_name(spend.unit),
+        "today": spend.today,
+        "day_limit": spend.day_limit,
+        "last_hour": spend.last_hour,
+        "per_day": spend.per_day,
+        "running": spend.running,
+        "warning": spend.warning,
     })
 }
 

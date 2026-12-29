@@ -48,7 +48,7 @@ does not know is an error and a misspelt rule cannot go unnoticed.
 ## The shape of the file
 
 `examples/config.toml` in the repository shows every key there is, each below
-a comment. The file starts with `version = 1` and has five kinds of table.
+a comment. The file starts with `version = 1` and has six kinds of table.
 
 | Table | What it holds |
 | --- | --- |
@@ -56,6 +56,7 @@ a comment. The file starts with `version = 1` and has five kinds of table.
 | `[settings.texts]` | The sentences tokendealer says, which can be reworded |
 | `[[profile]]` | A context that must not mix with the others; see [profiles.md](profiles.md) |
 | `[[pot]]` | One quota; see [pots.md](pots.md) |
+| `[pot.budget]` | How fast handed-over tasks may use the pot above it up, and on which models; see [pots.md](pots.md#the-budget) |
 | `[offload]` | Offloading a task without work data to a pot of another profile; off by default, see [offload.md](offload.md) |
 
 The keys of `[settings]`, with their defaults:

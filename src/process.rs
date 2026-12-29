@@ -26,7 +26,7 @@ pub use environment::{covers, removed_variables};
 pub use lookup::find_program;
 pub(crate) use shell::{Briefly, start_shell_briefly};
 
-use ending::{Limits, Reach, ask, exit_code, group_kill, signal_of, wait_limited};
+use ending::{Limits, Reach, ask, exit_code, group_kill, signal_of, wait_limited, wait_until};
 use lookup::is_runnable;
 use spawn::{collect, collect_errors, start, text_of};
 
@@ -66,6 +66,61 @@ pub const MAX_CAPTURE_BYTES: u64 = 1024 * 1024;
 /// interrupt to its own group only. On Windows `taskkill /T` ends the tree.
 pub fn run_to_end(plan: &ExecPlan, cwd: &Path, timeout_secs: u64, env: Env) -> Result<i32> {
     run_within(plan, cwd, Limits::for_secs(timeout_secs), env)
+}
+
+/// How a program that was watched came to its end; see [`run_watched`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// It ended by itself or ran out of time, with the exit code that
+    /// [`run_to_end`] gives.
+    Exited(i32),
+    /// It was ended because the watch said so.
+    Stopped,
+}
+
+/// How often [`run_watched`] asks its watch.
+pub const WATCH_INTERVAL: Duration = Duration::from_secs(1);
+
+/// [`run_to_end`] with a `watch` that is asked every [`WATCH_INTERVAL`]
+/// whether the program has to stop. When it says yes, the program is ended
+/// the way one that ran out of time is.
+pub fn run_watched(
+    plan: &ExecPlan,
+    cwd: &Path,
+    timeout_secs: u64,
+    env: Env,
+    mut watch: impl FnMut() -> bool,
+) -> Result<Ending> {
+    let limits = Limits::for_secs(timeout_secs);
+    let outputs = (Stdio::inherit(), Stdio::inherit());
+    let mut child = start(plan, None, cwd, env, outputs, Reach::Program)?;
+    let started = Instant::now();
+    loop {
+        let left = limits.time.saturating_sub(started.elapsed());
+        if left > WATCH_INTERVAL {
+            let status = wait_until(&mut child, WATCH_INTERVAL).map_err(lost(&plan.program))?;
+            if let Some(status) = status {
+                return Ok(Ending::Exited(exit_code(status.code(), signal_of(status))));
+            }
+            if !watch() {
+                continue;
+            }
+        }
+        // The last stretch before the time limit, or none at all when the
+        // watch said stop: what is still running after it is ended.
+        let stopped = left > WATCH_INTERVAL;
+        let limits = Limits {
+            time: if stopped { Duration::ZERO } else { left },
+            ..limits
+        };
+        let status =
+            wait_limited(&mut child, limits, Reach::Program, env).map_err(lost(&plan.program))?;
+        return Ok(match status {
+            Some(status) => Ending::Exited(exit_code(status.code(), signal_of(status))),
+            None if stopped => Ending::Stopped,
+            None => Ending::Exited(TIMEOUT_EXIT),
+        });
+    }
 }
 
 /// [`run_to_end`] with both limits given.

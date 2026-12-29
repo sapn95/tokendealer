@@ -19,8 +19,8 @@ tokendealer run --dry-run -- list the public functions in src/rank.rs
 tokendealer run --mode write --pot kiro-work --timeout 300 -- add a test for the empty case
 ```
 
-The options are `--profile`, `--pot`, `--mode`, `--timeout`, `--dry-run` and
-`--model`.
+The options are `--profile`, `--pot`, `--mode`, `--timeout`, `--dry-run`,
+`--model` and `--allow-expensive`.
 
 ## The flow
 
@@ -41,7 +41,9 @@ sequenceDiagram
     else a pot is chosen
         R->>R: skip pots whose client is not on PATH, with executor = false, or metered
         R->>R: check --model against the stored list
+        R->>R: check the budget of the pot, wait for a place
         R->>X: start by absolute path, no shell, mode flags, cleaned environment, task on stdin
+        R->>X: end it when it uses more than it may
         X-->>R: answer
         R-->>S: answer and the client's exit code
     end
@@ -393,13 +395,59 @@ out of time the whole group is ended, first with `kill -TERM` and then with
 that touches the terminal, such as `stty`, is stopped by the system as a
 background job would be, and shows nothing until its time is up.
 
+## The budget of a pot
+
+A quota for a month can be gone in minutes when several tasks run on a large
+model. So a Kiro or Copilot pot has a budget for the tasks handed to it, also
+when the configuration does not mention one. The keys of `[pot.budget]` and
+their defaults are in [pots.md](pots.md#the-budget).
+
+Before a task starts, `run` says on standard error what the pot has left and
+what the task is likely to use, and afterwards what it did use:
+
+```text
+budget: copilot-work has 980 of 1000 credits left, 60 of 80 for today; a run on example-small uses about 10 credits by the last 3 runs on it, and this one is ended at 40
+budget: the run on copilot-work used 8.4 credits
+```
+
+The estimate is the average of the last five measured runs on that model
+within a week. Before there is one, it is a guess by the size of the model.
+`run` refuses with exit code 3 when the estimate is above the limit for one
+run, or above what is left of the hour, the day, the month or the allowance
+for expensive models. The refusal has the numbers and names a cheaper model or
+another pot.
+
+A model that counts as expensive needs `--allow-expensive`:
+
+```sh
+tokendealer run --pot copilot-work --model claude-opus-5.5 --allow-expensive -- 'the task'
+```
+
+**Several runs at once.** Only one task at a time runs on a Copilot pot, and
+four on a Kiro pot, unless `max_parallel` says otherwise. A further `run`
+waits for a place, says so once, and gives up with exit code 3 when its own
+time limit has passed. The time limit of the task starts when the task does.
+When several calls start together and no run on the model has been measured
+within the last hour, one goes ahead and the others wait until it has
+finished. Its real cost then decides how many of them the budget still holds.
+
+**A run that costs too much.** `run` looks at the usage the client logs once
+a second and ends the client when it has used more than it may. That is exit
+code 3, and what was printed so far is not a finished answer. Copilot also
+gets the limit as `--max-ai-credits` and stops itself. The call that is under
+way is still paid for, so a run can end a little above its limit.
+
+A run whose cost cannot be read counts with its estimate. A client that fails
+before it opens a session, for example without a sign-in, counts nothing.
+
 ## When run refuses
 
 `run` refuses whenever it is not certain, with exit code 3 and a sentence on
 what to do about it: no profile applies, the task's directory belongs to
 another profile than the session that asks, the pot is not for the profile or
 its `require` entry does not hold, the task was started from inside a
-handed-over task, or the pins cannot be read
+handed-over task, the budget of the pot does not hold the task, or the pins
+cannot be read
 ([ADR 0003](adr/0003-hooks-fail-open-the-hand-over-fails-closed.md) has
 the whole list). `--profile` decides only where the directory has no profile
 and no session is calling. A calling session is known by the variable its
@@ -415,11 +463,17 @@ resets and why each was left out.
 `--dry-run` starts nothing and prints four lines: the pot and profile, the
 program with its arguments, and the names of the variables it would get and
 lose. A fifth, `keeps:`, follows when the pot passes a variable on. It never
-prints the prompt or the value of a variable.
+prints the prompt or the value of a variable. The line about the budget goes
+to standard error, and a task the budget refuses is refused here too. The
+session id and the limit a real Copilot run gets are not among the arguments
+shown.
 
 ## Choosing the model
 
-The session that hands a task over decides which model the task needs.
+The session that hands a task over decides which model the task needs. A task
+without `--model` runs on the `default_model` of the pot's budget. Where that
+is not set either, the client chooses, and tokendealer cannot tell whether its
+choice is an expensive one.
 `tokendealer models` lists, pot by pot, what each client offers:
 
 ```sh

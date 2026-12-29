@@ -1,10 +1,12 @@
 //! The reading that follows from the event logs.
 
+use std::path::Path;
+
 use super::DEFAULT_HOME;
-use super::scan::scan;
-use super::state::{Cache, Used};
+use super::scan::{scan, session_usage};
+use super::state::{CACHE_VERSION, Cache, Used};
 use crate::clients::logs::Budget;
-use crate::clients::{SourceCtx, pot_home};
+use crate::clients::{RunKey, RunUsage, SourceCtx, Tally, pot_home};
 use crate::config::{Limit, Pot, Unit};
 use crate::error::Result;
 use crate::quota::{Reading, Window};
@@ -28,6 +30,29 @@ pub(super) fn scan_key(pot_id: &str) -> String {
 /// [`Client::read_usage`](crate::clients::Client::read_usage) for the rules
 /// of the scan.
 pub(super) fn read_usage(pot: &Pot, ctx: &SourceCtx) -> Result<Option<Reading>> {
+    let cache = current_cache(pot, ctx)?;
+    Ok(cache.map(|cache| reading(pot, month_usage(&cache, ctx.now), ctx.now)))
+}
+
+/// The counts behind the reading; see
+/// [`Client::tally`](crate::clients::Client::tally). A pot without a limit is
+/// counted in credits, which is what usage-billed plans count.
+pub(super) fn tally(pot: &Pot, ctx: &SourceCtx) -> Result<Option<Tally>> {
+    let unit = pot.unit();
+    Ok(current_cache(pot, ctx)?.map(|cache| Tally {
+        used: month_usage(&cache, ctx.now).in_unit(unit),
+        today: day_usage(&cache, ctx.now).in_unit(unit),
+        limit: pot.limit.map(|limit| limit.amount),
+        start: time::month_start(ctx.now),
+        reset: time::next_month_start(ctx.now),
+        // A handed-over task writes the same event log as any session.
+        runs_missing_from: None,
+    }))
+}
+
+/// The scan cache, brought up to date with the logs and stored. `None` when
+/// there are no logs, and when the scan stopped at its byte limit.
+fn current_cache(pot: &Pot, ctx: &SourceCtx) -> Result<Option<Cache>> {
     let session_state = pot_home(pot, DEFAULT_HOME, ctx.home).join(SESSION_STATE);
     let key = scan_key(&pot.id);
     let dir = session_state.to_string_lossy().into_owned();
@@ -35,31 +60,51 @@ pub(super) fn read_usage(pot: &Pot, ctx: &SourceCtx) -> Result<Option<Reading>> 
     if cached.dir != dir {
         cached = Cache::default();
     }
+    if cached.version != CACHE_VERSION {
+        cached.logs.retain(|_, log| log.gone);
+    }
     let mut budget = Budget::new(ctx.max_bytes);
     let Some((mut cache, complete)) = scan(&session_state, &cached, &mut budget, ctx.now)? else {
         return Ok(None);
     };
     cache.dir = dir;
+    cache.version = CACHE_VERSION;
     // A hook runs this on many prompts; most of the time nothing is new.
     if cache != cached {
         ctx.store.write(&key, &cache)?;
     }
-    Ok(complete.then(|| reading(pot, month_usage(&cache, ctx.now), ctx.now)))
+    Ok(complete.then_some(cache))
 }
 
 /// The usage of the UTC month that contains `now`: the sum, over the
 /// sessions, of what each added to its count in that month.
 fn month_usage(cache: &Cache, now: Unix) -> Used {
     let month = time::year_month(now);
-    let mut used = Used {
-        credits: 0.0,
-        requests: 0.0,
-    };
-    for added in cache.logs.values().filter_map(|log| log.added_in(month)) {
-        used.credits += added.credits;
-        used.requests += added.requests;
-    }
-    used
+    let added = cache.logs.values().filter_map(|log| log.added_in(month));
+    added.fold(Used::NOTHING, Used::plus)
+}
+
+/// The usage of the UTC day that contains `now`, summed up like the month's.
+fn day_usage(cache: &Cache, now: Unix) -> Used {
+    let added = cache
+        .logs
+        .values()
+        .filter_map(|log| log.added_on_day_of(now));
+    added.fold(Used::NOTHING, Used::plus)
+}
+
+/// What the one session `run` was given has used so far; see
+/// [`Client::run_usage`](crate::clients::Client::run_usage). `None` while the
+/// client has not written the session's log, and for a log that cannot be
+/// read.
+pub(super) fn run_usage(pot: &Pot, home: &Path, run: &RunKey) -> Option<RunUsage> {
+    let sessions = pot_home(pot, DEFAULT_HOME, home).join(SESSION_STATE);
+    let used = session_usage(&sessions.join(run.session))?;
+    Some(RunUsage {
+        amount: Some(used.in_unit(pot.unit())),
+        calls: 0,
+        session: run.session.to_string(),
+    })
 }
 
 /// The reading that follows from a month's usage: a window when the pot has

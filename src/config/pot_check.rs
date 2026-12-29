@@ -24,6 +24,7 @@ impl Pot {
         self.check_profiles(config)?;
         self.check_numbers()?;
         self.check_limit()?;
+        self.check_budget()?;
         self.check_variables()?;
         self.check_own_variables()?;
         self.check_unset_variables()?;
@@ -309,7 +310,7 @@ impl Pot {
     }
 
     /// A violation in this pot, led by the pot's id so the user can find it.
-    fn invalid<T>(&self, problem: impl Display) -> Result<T> {
+    pub(super) fn invalid<T>(&self, problem: impl Display) -> Result<T> {
         invalid(format!("pot {}: {problem}", quote(&self.id)))
     }
 }

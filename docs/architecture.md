@@ -41,8 +41,9 @@ what follows from it: `profile` decides which profile a directory or session
 belongs to, `quota` and `rank` decide which pot to use next, and `dealer`
 turns a hook event into a decision. The third is how each client is spoken to:
 `clients` holds one adapter per client, `exec` decides what may be handed to a
-client, `process` starts it and `install` writes its hook files. The rest is
-the command line (`cli`), `doctor`, `setup`, `render`, `glob` and `error`.
+client, `budget` how fast a pot may be used up by it, `process` starts it and
+`install` writes its hook files. The rest is the command line (`cli`),
+`doctor`, `setup`, `render`, `glob` and `error`.
 `setup` holds the discovery, the questions and the text of a first
 configuration. It asks each adapter what it needs through the `Client` trait
 and names no client itself; the command in `cli/setup.rs` runs it in order.
@@ -65,6 +66,9 @@ flowchart TD
     dealer --> git["git"]
     exec --> clients["clients"]
     exec --> process["process"]
+    exec --> budget["budget"]
+    budget --> clients
+    budget --> store
     exec --> profile
     exec --> rank
     install --> clients
@@ -99,6 +103,7 @@ flowchart TD
 | `dealer` | What tokendealer decides when a client fires a hook. Nothing here returns an error. |
 | `clients` | One adapter per client, behind one trait: how its hooks speak, where its usage can be read, how it is started without a terminal. Submodules `claude`, `kiro` and `copilot`. |
 | `exec` | Handing a task to a client, and asking a client for its usage. This is where the profile rule is enforced for `run`. |
+| `budget` | What handed-over tasks may use of a pot: the estimate, the limits, the places, and the ledger of what each run used ([ADR 0010](adr/0010-a-pot-has-a-budget-for-handed-over-tasks.md)). |
 | `process` | Starting other programs: finding them, giving them a clean environment, making sure they end. It knows nothing of pots or profiles. |
 | `install` | Writing the hook files of a client: shows the change first, writes only where the file is still what it showed, keeps a backup, leaves foreign entries alone. |
 | `doctor` | `tokendealer doctor`: what works on this machine and what does not. |
@@ -106,7 +111,7 @@ flowchart TD
 | `error` | One error type for the whole crate. Its kinds map to the exit codes in [commands.md](commands.md). |
 
 An adapter in `clients` only knows how its client speaks. Everything that
-decides something lives in `dealer` and `exec`.
+decides something lives in `dealer`, `exec` and `budget`.
 
 ## A prompt passes the hook
 

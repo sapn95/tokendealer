@@ -447,3 +447,39 @@ fn the_longest_span_is_shown_in_days_and_hours() {
     let (days, hours) = (i64::MAX / DAY, i64::MAX % DAY / 3_600);
     assert_eq!(human_duration(i64::MAX), format!("{days}d {hours}h"));
 }
+
+#[test]
+fn a_day_starts_at_midnight_utc() {
+    let noon = parse_rfc3339("2026-12-01T12:34:56Z").unwrap();
+    let midnight = parse_rfc3339("2026-12-01T00:00:00Z").unwrap();
+    assert_eq!(day_start(noon), midnight);
+    assert_eq!(day_start(midnight), midnight);
+}
+
+/// The working days left from noon of one day to midnight of another.
+fn days_left(from: &str, end: &str) -> u32 {
+    let now = parse_rfc3339(&format!("{from}T12:00:00Z")).unwrap();
+    working_days_left(now, parse_rfc3339(&format!("{end}T00:00:00Z")).unwrap())
+}
+
+#[test]
+fn working_days_are_counted_from_today_to_the_day_before_the_end() {
+    // 2026-12-01 is a Tuesday; December 2026 has 23 working days.
+    assert_eq!(days_left("2026-12-01", "2027-01-01"), 23);
+    // Tuesday to Thursday.
+    assert_eq!(days_left("2026-12-29", "2027-01-01"), 3);
+}
+
+#[test]
+fn a_day_of_the_weekend_counts_only_when_it_is_today() {
+    // A Saturday, followed by a Sunday and a Monday.
+    assert_eq!(days_left("2026-12-05", "2026-12-08"), 2);
+    // A Friday, followed by a weekend.
+    assert_eq!(days_left("2026-12-04", "2026-12-07"), 1);
+}
+
+#[test]
+fn there_is_always_a_day_left_and_never_more_than_a_year_of_them() {
+    assert_eq!(days_left("2026-12-31", "2026-12-01"), 1);
+    assert!(days_left("2026-12-01", "2126-12-01") < 300);
+}

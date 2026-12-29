@@ -5,7 +5,7 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::lines::MAX_LINE_BYTES;
-use super::state::{Cache, LogState};
+use super::state::{Cache, LogState, Used};
 use crate::clients::logs::{Budget, follows_a_newline, modified_secs};
 use crate::error::{Error, Result};
 use crate::time::{self, Unix};
@@ -84,6 +84,23 @@ pub(super) fn scan(
         }
     }
     Ok(Some((cache, complete)))
+}
+
+/// What the session whose directory is `session` has used by its event log,
+/// read from the start: the log of one session, looked at while it runs.
+/// `None` when there is no such log or it cannot be read.
+pub(super) fn session_usage(session: &Path) -> Option<Used> {
+    let log = session.join(EVENT_LOG);
+    let (size, _) = regular_file(&log)?;
+    let mut state = LogState {
+        size,
+        ..LogState::default()
+    };
+    catch_up(&log, &mut state, &mut Budget::new(None)).ok()?;
+    Some(Used {
+        credits: state.credits,
+        requests: state.requests,
+    })
 }
 
 /// Whether the state of a log may be taken further on the log at `path`.

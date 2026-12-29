@@ -15,18 +15,20 @@ mod usage;
 
 use std::path::PathBuf;
 
+use crate::budget::Guard;
 use crate::clients::RunMode;
 use crate::config::Pot;
 use crate::dealer::{self, World};
 use crate::error::{Error, Result};
 use crate::paths::Env;
-use crate::process;
+use crate::process::{self, Ending};
 
 pub use self::choose::choose;
 pub(crate) use self::choose::mode_name;
 pub use self::describe::describe;
 pub use self::handover::handover_pot;
 pub(crate) use self::handover::no_pots;
+use self::model::models_of;
 pub use self::model::{check_model, models};
 pub(crate) use self::plan::passed;
 pub use self::plan::plan;
@@ -67,6 +69,8 @@ pub struct RunRequest {
     pub timeout_secs: Option<u64>,
     /// The model the client is told to use; its own choice when `None`.
     pub model: Option<String>,
+    /// Whether the model may be one the pot's budget counts as expensive.
+    pub allow_expensive: bool,
 }
 
 /// The pot a task goes to, and the profile that allowed it.
@@ -102,20 +106,105 @@ fn check_installed_with(world: &World, chosen: &Chosen, find: ProgramFinder) -> 
 }
 
 /// Hand over a task and wait for it: [`choose`](fn@choose), [`plan`](fn@plan), then
-/// [`crate::process::run_to_end`] in the directory of the request after
+/// the client in the directory of the request after
 /// [`crate::paths::resolve_dir`]. Returns the client's exit code. The time
 /// limit is `request.timeout_secs`, at most `settings.run_timeout_secs`.
-/// Nothing is printed here: what would be started is [`describe`](fn@describe)d by the
-/// caller that was asked for a dry run, which then does not call this.
-pub fn run(world: &World, request: &RunRequest) -> Result<i32> {
+///
+/// On a pot with a budget the run first takes a place, for which it waits up
+/// to its time limit, and it is ended when it uses more than it may; see
+/// [`crate::budget`]. What there is to tell about that goes to `say`, line by
+/// line, while it happens. Nothing else is printed here: what would be
+/// started is [`describe`](fn@describe)d by the caller that was asked for a dry run,
+/// which then does not call this.
+pub fn run(world: &World, request: &RunRequest, say: &mut dyn FnMut(&str)) -> Result<i32> {
     let chosen = choose(world, request)?;
-    check_model(world, &chosen, request)?;
-    let plan = plan(world, &chosen, request);
+    let guard = guard(world, &chosen);
+    let request = with_default_model(request, &chosen, guard.as_ref());
+    check_model(world, &chosen, &request)?;
     let limit = time_limit(request.timeout_secs, world.config.settings.run_timeout_secs);
     // The directory is resolved the way `choose` resolved it, so that the
     // task starts in the directory its profile was decided for.
     let cwd = dealer::resolved_dir(&request.cwd);
-    process::run_to_end(&plan, &cwd, limit, world.env)
+    let mut plan = plan(world, &chosen, &request);
+    let Some(guard) = guard else {
+        return process::run_to_end(&plan, &cwd, limit, world.env);
+    };
+    let model = model_of(&chosen, &request);
+    guard.check_model(model, request.allow_expensive)?;
+    // Nobody should wait for a place and then hear that there is no client.
+    check_installed(world, &chosen)?;
+    let ticket = guard.admit(model, &cwd, limit, say)?;
+    plan.args.extend(ticket.args());
+    match process::run_watched(&plan, &cwd, limit, world.env, || ticket.is_over()) {
+        Ok(Ending::Exited(code)) => {
+            say(&ticket.settle(Some(code)));
+            Ok(code)
+        }
+        Ok(Ending::Stopped) => {
+            let error = ticket.overrun();
+            say(&ticket.settle(None));
+            Err(error)
+        }
+        Err(error) => {
+            ticket.give_back();
+            Err(error)
+        }
+    }
+}
+
+/// What a dry run finds out: the pot, the plan, and on a pot with a budget
+/// the line about it.
+pub struct Preview<'a> {
+    /// The pot and the profile.
+    pub chosen: Chosen<'a>,
+    /// The command that would be started. The arguments that tie a real run
+    /// to its place in the budget are not among it.
+    pub plan: crate::clients::ExecPlan,
+    /// What the pot has left and what the run would use.
+    pub budget: Option<String>,
+}
+
+/// Make every check [`run`] makes, in the same order, and start nothing.
+pub fn preview<'a>(world: &World<'a>, request: &RunRequest) -> Result<Preview<'a>> {
+    let chosen = choose(world, request)?;
+    let guard = guard(world, &chosen);
+    let request = with_default_model(request, &chosen, guard.as_ref());
+    check_model(world, &chosen, &request)?;
+    let model = model_of(&chosen, &request);
+    if let Some(guard) = &guard {
+        guard.check_model(model, request.allow_expensive)?;
+    }
+    check_installed(world, &chosen)?;
+    let budget = guard.map(|guard| guard.preview(model)).transpose()?;
+    let plan = plan(world, &chosen, &request);
+    Ok(Preview {
+        chosen,
+        plan,
+        budget,
+    })
+}
+
+/// The budget guard of the chosen pot, if the pot has one.
+fn guard<'a>(world: &'a World<'a>, chosen: &'a Chosen<'a>) -> Option<Guard<'a>> {
+    let models = models_of(world, chosen.pot);
+    Guard::new(world, chosen.pot, &chosen.profile, models)
+}
+
+/// The request with the default model of the pot's budget, where neither the
+/// request nor the pot's `args` name a model.
+fn with_default_model(request: &RunRequest, chosen: &Chosen, guard: Option<&Guard>) -> RunRequest {
+    let mut request = request.clone();
+    if request.model.is_none() && chosen.pot.model_in_args().is_none() {
+        let default = guard.and_then(Guard::default_model);
+        request.model = default.map(str::to_string);
+    }
+    request
+}
+
+/// The model a run is started with, as far as tokendealer picks it.
+fn model_of<'a>(chosen: &'a Chosen, request: &'a RunRequest) -> Option<&'a str> {
+    let asked = request.model.as_deref();
+    asked.or_else(|| chosen.pot.model_in_args())
 }
 
 /// The seconds a task may run: what was asked for, but never more than the

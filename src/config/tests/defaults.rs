@@ -117,6 +117,7 @@ fn a_pot_with_only_the_required_keys_gets_the_defaults() {
         priority: 0,
         reserve_percent: 0,
         limit: None,
+        budget: None,
         home: None,
         when_env: BTreeMap::new(),
         env: BTreeMap::new(),

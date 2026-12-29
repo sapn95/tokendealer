@@ -23,6 +23,7 @@ mod shape;
 mod texts;
 
 pub use budget::Budget;
+pub(crate) use budget::{MAX_MODEL_CHARS, is_model_name};
 pub use defaults::{DEFAULT_ENV_CLEAR, DEFAULT_HANDOVER_TOOLS, DEFAULT_TEMPLATE};
 pub use schema::{
     Config, Cost, Limit, Offload, OnMismatch, Pot, Profile, ProjectScope, Require, Settings, Unit,

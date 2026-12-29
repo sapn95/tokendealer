@@ -3,6 +3,7 @@
 use crate::config::{Pot, Unit};
 use crate::dealer::{self, World};
 
+use super::alive::is_gone;
 use super::amount;
 use super::ledger::{HOUR, Ledger};
 use super::limits::{limits, settled};
@@ -61,7 +62,10 @@ pub fn spend(world: &World, pot: &Pot) -> Option<Spend> {
         day_limit: limits.per_day,
         last_hour: ledger.ended_since(now - HOUR),
         per_day: used.period / days,
-        running: ledger.active().count(),
+        running: ledger
+            .active()
+            .filter(|run| !is_gone(world.store.root(), &run.id))
+            .count(),
         warning: WARN_AT.into_iter().find(passed),
     })
 }

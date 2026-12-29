@@ -74,7 +74,7 @@ pub(super) fn settled(tally: Option<&Tally>, ledger: &Ledger, now: Unix) -> Sett
         },
         None => Settled {
             today: tally.today.max(runs_today),
-            period: tally.used,
+            period: tally.used.max(ledger.ended_since(tally.start)),
         },
     }
 }
@@ -162,6 +162,8 @@ struct Room {
     used: f64,
     /// What the runs under way are expected to add.
     reserved: f64,
+    /// What they are allowed to add.
+    granted: f64,
 }
 
 impl Room {
@@ -169,11 +171,18 @@ impl Room {
     fn left(&self) -> f64 {
         (self.limit - self.used - self.reserved).max(0.0)
     }
+
+    /// What is left even if the runs under way use all they are allowed to.
+    fn sure(&self) -> f64 {
+        self.limit - self.used - self.granted
+    }
 }
 
 /// Decide about a run: refuse one that cannot fit whatever the runs under
 /// way come to, let one wait that has to see them end first, and admit any
-/// other with the smallest amount a limit still has room for.
+/// other. It may use the smallest amount a limit has room for once the runs
+/// under way have used all they may, and always as much as it is expected to:
+/// runs side by side can go past a limit by their estimates and no further.
 ///
 /// A run also waits while others are under way and no run on its model has
 /// been measured within the last hour. The first of a batch is the probe:
@@ -223,8 +232,8 @@ pub(super) fn decide(
                 .to_string(),
         );
     }
-    let least = rooms.iter().map(Room::left).fold(limits.per_run, f64::min);
-    Verdict::Admit(least)
+    let least = rooms.iter().map(Room::sure).fold(limits.per_run, f64::min);
+    Verdict::Admit(least.max(estimate))
 }
 
 /// The limits beyond the one per run that hold for a run, each with what
@@ -243,10 +252,11 @@ fn rooms(
             limit,
             used,
             reserved,
+            granted: ledger.granted(false),
         })
     };
     let expensive = asked.expensive.then_some(limits.expensive_per_day);
-    let rooms = [
+    let mut rooms = [
         room("the period", limits.period, settled.period, reserved),
         room("today", limits.per_day, settled.today, reserved),
         room(
@@ -262,6 +272,9 @@ fn rooms(
             ledger.expensive_reserved(),
         ),
     ];
+    if let [.., Some(expensive)] = &mut rooms {
+        expensive.granted = ledger.granted(true);
+    }
     rooms.into_iter().flatten().collect()
 }
 

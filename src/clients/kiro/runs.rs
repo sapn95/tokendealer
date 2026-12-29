@@ -104,7 +104,9 @@ impl SessionFile {
 ///
 /// The client takes no id for a new session, so the session is found by its
 /// directory and its time: of the sessions created in the run's directory at
-/// or after its start, and not matched with a run before, the earliest one.
+/// or after its start, and not matched with another run, the earliest one. Two
+/// runs that start in one directory at the same moment can get each other's
+/// session that way. Each session still counts once.
 pub(super) fn run_usage(pot: &Pot, home: &Path, run: &RunKey) -> Option<RunUsage> {
     let dir = pot_home(pot, DEFAULT_HOME, home)
         .join(SESSIONS_DIR)
@@ -112,14 +114,19 @@ pub(super) fn run_usage(pot: &Pot, home: &Path, run: &RunKey) -> Option<RunUsage
     let cwd = paths::normalize(run.cwd);
     let is_the_runs = |session: &(Unix, SessionFile, PathBuf)| {
         let (created, file, _) = session;
+        if let Some(own) = run.own {
+            return file.session_id == own;
+        }
         *created >= run.started
             && !run.claimed.contains(&file.session_id)
             && paths::same_dir(&paths::normalize(Path::new(&file.cwd)), &cwd, cfg!(windows))
     };
-    let sessions = states_since(&dir, run.started).filter_map(|path| {
-        let file = read_state(&path)?;
-        Some((time::parse_rfc3339(&file.created_at)?, file, path))
-    });
+    let sessions = states_since(&dir, run.started)?
+        .into_iter()
+        .filter_map(|path| {
+            let file = read_state(&path)?;
+            Some((time::parse_rfc3339(&file.created_at)?, file, path))
+        });
     let (_, file, path) = sessions
         .filter(is_the_runs)
         .min_by_key(|(created, _, _)| *created)?;
@@ -132,14 +139,17 @@ pub(super) fn run_usage(pot: &Pot, home: &Path, run: &RunKey) -> Option<RunUsage
 
 /// The session states in `dir` that were written at `since` or later: every
 /// other one is of a session that ended before the run began, and is not
-/// opened.
-fn states_since(dir: &Path, since: Unix) -> impl Iterator<Item = PathBuf> {
-    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
-    entries.map(|entry| entry.path()).filter(move |path| {
+/// opened. `None` when the directory cannot be listed to its end: the session
+/// of the run could be the one that is missing.
+fn states_since(dir: &Path, since: Unix) -> Option<Vec<PathBuf>> {
+    let entries: Vec<fs::DirEntry> = fs::read_dir(dir).ok()?.collect::<Result<_, _>>().ok()?;
+    let paths = entries.iter().map(fs::DirEntry::path);
+    let is_recent_state = |path: &PathBuf| {
         path.extension().is_some_and(|ext| ext == "json")
             && fs::symlink_metadata(path)
                 .is_ok_and(|meta| meta.is_file() && modified_secs(&meta) >= since)
-    })
+    };
+    Some(paths.filter(is_recent_state).collect())
 }
 
 /// The state in the file at `path`, or `None` when it cannot be read as one:

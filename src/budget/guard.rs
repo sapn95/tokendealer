@@ -1,6 +1,7 @@
 //! Holding the runs of a pot to its budget: the checks before a run, and the
 //! place it takes in the ledger.
 
+use std::cell::OnceCell;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::path::Path;
@@ -139,29 +140,39 @@ impl<'a> Guard<'a> {
         loop {
             let now = self.now();
             self.bury(now)?;
+            let before = Ledger::load(self.world, &self.pot.id)?;
             let tally = self.tally(now)?;
             let key = ledger_key(&self.pot.id);
-            let (facts, claimed) =
-                self.world
-                    .store
-                    .update_strict(&key, |ledger: &mut Ledger| {
-                        ledger.forget(now);
-                        let facts = self.facts(ledger, tally.as_ref(), model, now);
-                        if let Verdict::Admit(cap) = facts.verdict {
-                            ledger.runs.push(Run {
-                                id: id.clone(),
-                                started: now,
-                                model: model.map(str::to_string),
-                                expensive: self.is_expensive(model),
-                                estimate: facts.estimate.amount,
-                                cap,
-                                ended: None,
-                                used: None,
-                                session: None,
-                            });
-                        }
-                        (facts, ledger.claimed())
-                    })?;
+            let facts = self
+                .world
+                .store
+                .update_strict(&key, |ledger: &mut Ledger| {
+                    // A run that ended after the client's count was read is in
+                    // neither: its cost is not in the count, and its place in
+                    // the ledger is free. Count again.
+                    if *ledger != before {
+                        return None;
+                    }
+                    ledger.forget(now);
+                    let facts = self.facts(ledger, tally.as_ref(), model, now);
+                    if let Verdict::Admit(cap) = facts.verdict {
+                        ledger.runs.push(Run {
+                            id: id.clone(),
+                            started: now,
+                            model: model.map(str::to_string),
+                            expensive: self.is_expensive(model),
+                            estimate: facts.estimate.amount,
+                            cap,
+                            ended: None,
+                            used: None,
+                            session: None,
+                        });
+                    }
+                    Some(facts)
+                })?;
+            let Some(facts) = facts else {
+                continue;
+            };
             match &facts.verdict {
                 Verdict::Refuse(why) => return Err(self.too_dear(why, model, now)?),
                 Verdict::Admit(cap) => {
@@ -172,7 +183,7 @@ impl<'a> Guard<'a> {
                         cap: *cap,
                         started: now,
                         cwd: cwd.to_path_buf(),
-                        claimed,
+                        session: OnceCell::new(),
                         _alive: alive,
                         guard: self,
                     });
@@ -271,12 +282,17 @@ impl<'a> Guard<'a> {
                     session: &run.id,
                     started: run.started,
                     cwd: Path::new(""),
+                    own: run.session.as_deref(),
                     claimed: &[],
                 };
                 let usage = self
                     .adapter()
                     .run_usage(self.pot, &self.world.dirs.home, &key);
-                let used = usage.and_then(|usage| usage.amount);
+                let used = usage.and_then(|usage| {
+                    let calls = f64::from(usage.calls);
+                    let by_calls = || self.scale().cost_of(run.model.as_deref(), calls);
+                    usage.amount.or_else(|| (calls > 0.0).then(by_calls))
+                });
                 (run.id.clone(), used.map(|used| used.max(run.estimate)))
             })
             .collect();
@@ -284,7 +300,7 @@ impl<'a> Guard<'a> {
             .store
             .update_strict(&ledger_key(&self.pot.id), |ledger: &mut Ledger| {
                 for (id, used) in gone {
-                    ledger.settle(&id, now, used, None);
+                    ledger.settle(&id, now, used);
                 }
             })
     }

@@ -91,3 +91,24 @@ fn what_was_used_today_and_a_day_on_average_is_counted() {
 fn a_pot_nothing_is_known_of_spends_nothing_that_could_be_shown() {
     assert_eq!(spent(None), None);
 }
+
+#[test]
+fn a_run_whose_process_is_gone_is_not_shown_as_under_way() {
+    use crate::dealer::World;
+    use crate::dealer::fixtures::Machine;
+    let machine = Machine::new("", COPILOT);
+    let runs = ledger([active("run-1", "example-a"), active("run-2", "example-a")]);
+    machine
+        .store
+        .write(&ledger_key("copilot-work"), &runs)
+        .unwrap();
+    let _alive = super::super::alive::Alive::mark(machine.store.root(), "run-1").unwrap();
+    let running = machine.with(|world| {
+        let world = World {
+            clients: crate::clients::client,
+            ..*world
+        };
+        spend(&world, world.config.pot("copilot-work").unwrap()).map(|spend| spend.running)
+    });
+    assert_eq!(running, Some(1));
+}

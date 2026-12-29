@@ -1,9 +1,10 @@
 //! The reading that follows from the event logs.
 
+use std::fs;
 use std::path::Path;
 
 use super::DEFAULT_HOME;
-use super::scan::{scan, session_usage};
+use super::scan::{EVENT_LOG, scan, session_usage};
 use super::state::{CACHE_VERSION, Cache, Used};
 use crate::clients::logs::Budget;
 use crate::clients::{RunKey, RunUsage, SourceCtx, Tally, pot_home};
@@ -61,7 +62,13 @@ fn current_cache(pot: &Pot, ctx: &SourceCtx) -> Result<Option<Cache>> {
         cached = Cache::default();
     }
     if cached.version != CACHE_VERSION {
-        cached.logs.retain(|_, log| log.gone);
+        let is_there = |name: &str| session_state.join(name).join(EVENT_LOG).exists();
+        cached.logs.retain(|name, log| log.gone || !is_there(name));
+        // What these had reached before today is not known any more. They
+        // count for the month, and for no day.
+        for log in cached.logs.values_mut() {
+            (log.before_day_credits, log.before_day_requests) = (log.credits, log.requests);
+        }
     }
     let mut budget = Budget::new(ctx.max_bytes);
     let Some((mut cache, complete)) = scan(&session_state, &cached, &mut budget, ctx.now)? else {
@@ -95,13 +102,14 @@ fn day_usage(cache: &Cache, now: Unix) -> Used {
 
 /// What the one session `run` was given has used so far; see
 /// [`Client::run_usage`](crate::clients::Client::run_usage). `None` while the
-/// client has not written the session's log, and for a log that cannot be
-/// read.
+/// client has not written the session's log.
 pub(super) fn run_usage(pot: &Pot, home: &Path, run: &RunKey) -> Option<RunUsage> {
     let sessions = pot_home(pot, DEFAULT_HOME, home).join(SESSION_STATE);
-    let used = session_usage(&sessions.join(run.session))?;
+    let session = sessions.join(run.session);
+    // A log that is there and cannot be read is a session of unknown cost.
+    fs::symlink_metadata(session.join(EVENT_LOG)).ok()?;
     Some(RunUsage {
-        amount: Some(used.in_unit(pot.unit())),
+        amount: session_usage(&session).map(|used| used.in_unit(pot.unit())),
         calls: 0,
         session: run.session.to_string(),
     })

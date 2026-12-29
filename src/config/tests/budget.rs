@@ -123,3 +123,20 @@ fn the_model_in_the_arguments_of_a_pot_is_found_in_both_spellings() {
     assert_eq!(model("args = [\"--model=example-a\"]"), found);
     assert_eq!(model("args = [\"--agent\", \"example\"]"), None);
 }
+
+#[test]
+fn a_default_model_has_to_be_spelled_like_one() {
+    for model in ["", "-example", "two words"] {
+        let message = refusal(&budgeted(&format!("default_model = \"{model}\"")));
+        assert!(message.contains("not a model name"), "{message}");
+    }
+}
+
+#[test]
+fn arguments_that_pick_two_models_are_refused() {
+    let message = refusal(&with(
+        "id = \"kiro-work\"",
+        "id = \"kiro-work\"\nargs = [\"--model\", \"example-a\", \"--model=example-b\"]",
+    ));
+    assert!(message.contains("more than once"), "{message}");
+}

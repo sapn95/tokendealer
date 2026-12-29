@@ -256,7 +256,7 @@ fn a_run_waits_until_the_first_one_on_its_model_is_measured() {
         waiting(verdict(ledger([run, active("a", "example-a")])));
     }
     let measured = ledger([done("example-a", 60, 5.0), active("a", "example-a")]);
-    assert_eq!(verdict(measured), Verdict::Admit(985.0));
+    assert_eq!(verdict(measured), Verdict::Admit(945.0));
 }
 
 #[test]
@@ -301,4 +301,45 @@ fn an_hour_gets_a_quarter_of_the_day_when_that_holds_a_run() {
     let text = format!("{COPILOT}[pot.budget]\nmax_per_run = 5\nmax_per_day = 80");
     let limits = limits_of(&pot(&text), Some(&tally(0.0, 0.0)));
     assert_eq!(limits.per_hour, Some(20.0));
+}
+
+#[test]
+fn a_run_beside_another_gets_what_that_one_may_not_use() {
+    let limits = Limits {
+        per_day: Some(100.0),
+        ..WIDE
+    };
+    let cap_beside = |cap: f64| {
+        let running = Run {
+            cap,
+            ..active("a", "example-a")
+        };
+        let runs = ledger([done("example-a", 60, 5.0), running]);
+        decide(&ASKED, &limits, NOTHING, &runs, NOW)
+    };
+    assert_eq!(cap_beside(60.0), Verdict::Admit(40.0));
+    // Never less than it is expected to use.
+    assert_eq!(cap_beside(100.0), Verdict::Admit(10.0));
+}
+
+#[test]
+fn a_cheap_run_does_not_take_from_the_allowance_of_an_expensive_one() {
+    let limits = Limits {
+        expensive_per_day: 50.0,
+        ..WIDE
+    };
+    let asked = Asked {
+        expensive: true,
+        ..ASKED
+    };
+    let runs = ledger([done("example-a", 60, 5.0), active("a", "example-b")]);
+    let verdict = decide(&asked, &limits, NOTHING, &runs, NOW);
+    assert_eq!(verdict, Verdict::Admit(50.0));
+}
+
+#[test]
+fn a_run_the_client_does_not_know_of_counts_for_the_period_too() {
+    let runs = ledger([done("example-a", 60, 30.0)]);
+    let used = settled(Some(&tally(10.0, 0.0)), &runs, NOW);
+    assert_eq!((used.today, used.period), (30.0, 30.0));
 }

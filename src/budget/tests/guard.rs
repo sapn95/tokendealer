@@ -329,3 +329,18 @@ fn a_run_on_an_expensive_model_is_noted_as_one() {
         assert_eq!(stored(&machine).runs[0].expensive, expensive, "{model}");
     }
 }
+
+#[test]
+fn a_client_that_failed_and_left_an_unreadable_session_counts_with_the_estimate() {
+    let machine = machine("max_per_run = 40");
+    let said = guarded(&machine, &[], |guard| {
+        let ticket = guard
+            .admit(Some("example-a"), Path::new("/"), 0, &mut |_| {})
+            .unwrap();
+        let session = &ticket.args()[1];
+        machine.dir(&format!(".copilot/session-state/{session}/events.jsonl"));
+        ticket.settle(Some(1))
+    });
+    assert!(said.contains("counts as the estimate"), "{said}");
+    assert_eq!(stored(&machine).runs[0].counts(), 30.0);
+}

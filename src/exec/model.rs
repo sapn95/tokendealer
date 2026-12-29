@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clients::{ClientKind, ExecPlan, Model};
-use crate::config::Pot;
+use crate::config::{MAX_MODEL_CHARS, Pot, is_model_name};
 use crate::dealer::World;
 use crate::error::{Error, Result};
 use crate::process;
@@ -13,9 +13,6 @@ use crate::time::Unix;
 
 use super::usage::{pots_to_refresh, usage_plan};
 use super::{Chosen, RunRequest, USAGE_TIMEOUT_SECS};
-
-/// The longest model name `--model` takes.
-const MAX_MODEL_CHARS: usize = 100;
 
 /// Refuse a `--model` that cannot be meant for the chosen pot: a name with
 /// characters no model name has, a pot whose `args` already pick a model,
@@ -44,19 +41,6 @@ pub fn check_model(world: &World, chosen: &Chosen, request: &RunRequest) -> Resu
         return Ok(());
     }
     check_listed(world, pot, model)
-}
-
-/// Whether `model` is spelled like a model name.
-fn is_model_name(model: &str) -> bool {
-    let plain = |c: char| {
-        c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/' | '@' | '[' | ']')
-    };
-    // A name that starts with `-` would be read by the client as a flag.
-    let starts_well = model
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphanumeric());
-    starts_well && model.len() <= MAX_MODEL_CHARS && model.chars().all(plain)
 }
 
 /// Refuse a `model` that the models known for the pot leave out. Without

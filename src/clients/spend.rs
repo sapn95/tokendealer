@@ -33,7 +33,9 @@ pub struct RunKey<'a> {
     pub started: Unix,
     /// The directory it was started in.
     pub cwd: &'a Path,
-    /// The client's sessions that earlier runs have been matched with.
+    /// The client's session the run has been matched with already.
+    pub own: Option<&'a str>,
+    /// The client's sessions that other runs have been matched with.
     pub claimed: &'a [String],
 }
 

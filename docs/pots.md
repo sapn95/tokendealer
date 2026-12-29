@@ -70,7 +70,9 @@ Amounts are in the unit of the pot's `limit`, and in credits without one.
 | `max_parallel` | Runs that may be under way at once | 1 on Copilot, 4 on Kiro |
 
 Set `default_model` on a Copilot pot. Without it the client picks the model.
-A working day is Monday to Friday; public holidays are not known. A pot whose
+On a Kiro pot your own
+sessions count only where the log scan reads them, which leaves out those of
+the v2 engine. A working day is Monday to Friday; public holidays are not known. A pot whose
 limit is not known has no limit for the hour, the day and the month until
 `limit` is set or `refresh` has read it. A `claude-code` pot cannot have the
 table, because Claude Code reports percentages and not amounts.

@@ -27,6 +27,7 @@ impl Machine {
             session: "example-run",
             started: now(),
             cwd: Path::new(RUN_DIR),
+            own: None,
             claimed,
         };
         Kiro.run_usage(&pot(), self.home.path(), &run)
@@ -114,4 +115,20 @@ fn the_tally_says_from_when_on_runs_are_missing_and_what_today_used() {
     assert_eq!((tally.used, tally.today), (6.5, 2.5));
     assert_eq!(tally.limit, Some(POT_LIMIT));
     assert_eq!(tally.runs_missing_from, Some(tally.start));
+}
+
+#[test]
+fn a_run_that_has_its_session_keeps_it_when_an_earlier_one_appears() {
+    let machine = Machine::new();
+    machine.write_run("own", RUN_DIR, 5, &turn(&[4.0]), "");
+    machine.write_run("earlier", RUN_DIR, 1, &turn(&[1.0]), "");
+    let run = RunKey {
+        session: "example-run",
+        started: now(),
+        cwd: Path::new(RUN_DIR),
+        own: Some("own"),
+        claimed: &[],
+    };
+    let usage = Kiro.run_usage(&pot(), machine.home.path(), &run).unwrap();
+    assert_eq!(usage.amount, Some(4.0));
 }

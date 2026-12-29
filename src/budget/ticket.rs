@@ -1,9 +1,10 @@
 //! A run that was admitted: the watch while it is under way, and the count at
 //! its end.
 
+use std::cell::OnceCell;
 use std::path::PathBuf;
 
-use crate::clients::RunKey;
+use crate::clients::{RunKey, RunUsage};
 use crate::config::Unit;
 use crate::error::Error;
 use crate::process::TIMEOUT_EXIT;
@@ -21,8 +22,6 @@ struct Used {
     amount: f64,
     /// Whether the client stated it; else it follows from its answers.
     stated: bool,
-    /// The client's session it was found in.
-    session: String,
 }
 
 /// The place a run has taken in the ledger of its pot.
@@ -39,8 +38,8 @@ pub(crate) struct Ticket<'a> {
     pub(super) started: Unix,
     /// The directory it runs in.
     pub(super) cwd: PathBuf,
-    /// The client sessions that belong to earlier runs.
-    pub(super) claimed: Vec<String>,
+    /// The client's session, once it is found and noted in the ledger.
+    pub(super) session: OnceCell<String>,
     /// The mark that the run is under way, for as long as the ticket lives.
     pub(super) _alive: Alive,
 }
@@ -60,16 +59,8 @@ impl Ticket<'_> {
     /// What the run has used so far. The amount is the client's own, or
     /// follows from the number of answers while there is none.
     fn used(&self) -> Option<Used> {
+        let usage = self.usage()?;
         let guard = &self.guard;
-        let key = RunKey {
-            session: &self.id,
-            started: self.started,
-            cwd: &self.cwd,
-            claimed: &self.claimed,
-        };
-        let usage = guard
-            .adapter()
-            .run_usage(guard.pot, &guard.world.dirs.home, &key)?;
         let by_calls = || {
             let calls = f64::from(usage.calls);
             (usage.calls > 0).then(|| guard.scale().cost_of(self.model.as_deref(), calls))
@@ -77,8 +68,46 @@ impl Ticket<'_> {
         Some(Used {
             stated: usage.amount.is_some(),
             amount: usage.amount.or_else(by_calls)?,
-            session: usage.session,
         })
+    }
+
+    /// What the client says about the run's session. The session is looked
+    /// for among those no other run has, and noted in the ledger at once, so
+    /// that runs that are under way together never count the same one. A
+    /// session another run took in the same moment is left to it, and the
+    /// next look finds the next one.
+    fn usage(&self) -> Option<RunUsage> {
+        let guard = &self.guard;
+        let claimed = match self.session.get() {
+            Some(_) => Vec::new(),
+            None => Ledger::load(guard.world, &guard.pot.id)
+                .ok()?
+                .claimed_beside(&self.id),
+        };
+        let key = RunKey {
+            session: &self.id,
+            started: self.started,
+            cwd: &self.cwd,
+            own: self.session.get().map(String::as_str),
+            claimed: &claimed,
+        };
+        let usage = guard
+            .adapter()
+            .run_usage(guard.pot, &guard.world.dirs.home, &key)?;
+        if self.session.get().is_none() {
+            let ledger = ledger_key(&guard.pot.id);
+            let store = guard.world.store;
+            let is_ours = store
+                .update_strict(&ledger, |ledger: &mut Ledger| {
+                    ledger.claim(&self.id, &usage.session)
+                })
+                .ok()?;
+            if !is_ours {
+                return None;
+            }
+            let _ = self.session.set(usage.session.clone());
+        }
+        Some(usage)
     }
 
     /// Note what the run used now that it has ended with the exit code
@@ -87,14 +116,15 @@ impl Ticket<'_> {
     /// finds it gone.
     ///
     /// A client that failed without leaving a session, for want of a sign-in
-    /// for example, cost nothing and is not counted. One that succeeded and
-    /// states no credits is not believed: it counts with the estimate.
+    /// for example, cost nothing and is not counted. One whose session is there
+    /// and cannot be read counts with the estimate, and so does one that
+    /// succeeded and states no credits.
     pub(crate) fn settle(self, code: Option<i32>) -> String {
         let pot = self.guard.pot;
         let unit = unit_name(pot.unit());
         let failed = code.is_some_and(|code| code != 0 && code != TIMEOUT_EXIT);
         let used = self.used();
-        if used.is_none() && failed {
+        if used.is_none() && failed && self.usage().is_none() {
             let id = pot.id.clone();
             self.give_back();
             return format!("budget: the run on {id} failed before it used anything");
@@ -113,14 +143,14 @@ impl Ticket<'_> {
                 pot.id
             ),
         };
-        let (amount_used, session) = used.map(|used| (used.amount, used.session)).unzip();
+        let amount_used = used.map(|used| used.amount);
         let now = self.guard.now();
         let noted =
             self.guard
                 .world
                 .store
                 .update_strict(&ledger_key(&pot.id), |ledger: &mut Ledger| {
-                    ledger.settle(&self.id, now, amount_used, session);
+                    ledger.settle(&self.id, now, amount_used);
                 });
         match noted {
             Ok(()) => said,
@@ -128,8 +158,8 @@ impl Ticket<'_> {
         }
     }
 
-    /// Give the place back: the client was never started.
-    pub(crate) fn give_back(self) {
+    /// Give the place back: the client never began.
+    fn give_back(self) {
         let key = ledger_key(&self.guard.pot.id);
         // A place that cannot be given back is buried by the next run.
         let _ = self

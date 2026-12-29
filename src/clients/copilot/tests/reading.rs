@@ -335,6 +335,7 @@ fn run_usage(machine: &Machine, pot: &Pot, session: &str) -> Option<crate::clien
         session,
         started: now(),
         cwd: home(),
+        own: None,
         claimed: &[],
     };
     Copilot.run_usage(pot, &machine.home(), &run)
@@ -360,4 +361,33 @@ fn a_run_has_used_what_its_own_session_states() {
 #[test]
 fn a_run_without_a_log_has_no_usage() {
     assert_eq!(run_usage(&Machine::new(), &credit_pot(), SESSION), None);
+}
+
+#[test]
+fn an_old_cache_keeps_a_deleted_log_for_the_month_and_for_no_day() {
+    for noted_as_gone in [true, false] {
+        let machine = Machine::new();
+        let line = checkpoint(&time::format_rfc3339(now()), 42 * CREDIT, 5);
+        machine.write_log(SESSION, &[line]);
+        let pot = credit_pot();
+        tally_of(&machine, &pot);
+        fs::remove_file(machine.log(SESSION)).unwrap();
+        let mut old = machine.cache(&pot);
+        old.version = 0;
+        for log in old.logs.values_mut() {
+            log.gone = noted_as_gone;
+        }
+        machine.store.write(&scan_key(&pot.id), &old).unwrap();
+        let tally = tally_of(&machine, &pot);
+        assert_eq!((tally.used, tally.today), (42.0, 0.0), "{noted_as_gone}");
+    }
+}
+
+#[test]
+fn a_run_whose_log_cannot_be_read_has_a_session_and_no_amount() {
+    let machine = Machine::new();
+    // A directory where the log should be.
+    fs::create_dir_all(machine.log(SESSION)).unwrap();
+    let usage = run_usage(&machine, &credit_pot(), SESSION).unwrap();
+    assert_eq!(usage.amount, None);
 }

@@ -335,3 +335,40 @@ fn nothing_of_the_task_is_kept_with_the_spending() {
     assert!(bench.state_files_with("Summarise").is_empty());
     assert!(!bench.state_files_with("estimate").is_empty());
 }
+
+#[test]
+fn kiro_runs_that_are_under_way_together_are_each_counted() {
+    let bench = Bench::new(
+        "",
+        "[[pot]]\nid = \"kiro-work\"\nclient = \"kiro\"\nprofiles = [\"work\"]\n\
+         limit = { amount = 1000 }\n[pot.budget]\nmax_per_day = 900",
+    );
+    let body = |then: &str| {
+        format!(
+            r#"dir="$HOME/.kiro/sessions/cli"
+mkdir -p "$dir"
+sleep 1
+at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+echo '{{"session_id":"run-'$$'","cwd":"'"$(pwd -P)"'","created_at":"'$at'","session_state":{{"conversation_metadata":{{"user_turn_metadatas":[{{"metering_usage":[{{"value":2.5,"unit":"credit"}}]}}]}}}}}}' > "$dir/run-$$.json"
+{then}"#
+        )
+    };
+    // The probe, so that the next ones may run side by side.
+    bench.stand_in("kiro-cli", &body(""));
+    assert_eq!(run(&bench, &[]).code, 0);
+    bench.stand_in("kiro-cli", &body("sleep 3"));
+    let runs: Vec<Child> = (0..3).map(|_| start(&bench, &[])).collect();
+    for child in runs {
+        let ran = ends_within(child, PATIENCE);
+        assert!(ran.err.contains("used 2.5 credits"), "{ran:?}");
+        assert!(!ran.err.contains("waiting on"), "{ran:?}");
+    }
+    let ledger = std::fs::read_to_string(bench.state().join("spend/kiro-work.json")).unwrap();
+    let ledger: serde_json::Value = serde_json::from_str(&ledger).unwrap();
+    let runs = ledger["runs"].as_array().unwrap();
+    let sessions: std::collections::BTreeSet<&str> = runs
+        .iter()
+        .filter_map(|run| run["session"].as_str())
+        .collect();
+    assert_eq!((runs.len(), sessions.len()), (4, 4));
+}

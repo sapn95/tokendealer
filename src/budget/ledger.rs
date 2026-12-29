@@ -106,6 +106,13 @@ impl Ledger {
         self.sum(Run::is_active)
     }
 
+    /// What the runs under way are allowed to use together; of the expensive
+    /// ones alone when `expensive` says so.
+    pub(super) fn granted(&self, expensive: bool) -> f64 {
+        let counted = self.active().filter(|run| run.expensive || !expensive);
+        counted.map(|run| run.cap.max(run.estimate)).sum()
+    }
+
     /// What the expensive runs that ended since midnight UTC used.
     pub(super) fn expensive_today(&self, now: Unix) -> f64 {
         let today = time::day_start(now);
@@ -123,38 +130,48 @@ impl Ledger {
         picked.map(Run::counts).sum()
     }
 
-    /// The client sessions that runs have been matched with.
-    pub(super) fn claimed(&self) -> Vec<String> {
-        let sessions = self.runs.iter().filter_map(|run| run.session.clone());
-        sessions.collect()
+    /// The client sessions that runs other than `id` have been matched with.
+    pub(super) fn claimed_beside(&self, id: &str) -> Vec<String> {
+        let others = self.runs.iter().filter(|run| run.id != id);
+        others.filter_map(|run| run.session.clone()).collect()
+    }
+
+    /// Match the run `id` with a client session. `false` when another run
+    /// has it already: a session is counted once.
+    pub(super) fn claim(&mut self, id: &str, session: &str) -> bool {
+        let taken = |run: &Run| run.id != id && run.session.as_deref() == Some(session);
+        if self.runs.iter().any(taken) {
+            return false;
+        }
+        if let Some(run) = self.runs.iter_mut().find(|run| run.id == id) {
+            run.session = Some(session.to_string());
+        }
+        true
     }
 
     /// Note how the run `id` ended. A run whose end is noted already keeps
     /// what was noted: whoever finds a process gone may be a moment late, and
     /// must not write an estimate over a measured amount.
-    pub(super) fn settle(
-        &mut self,
-        id: &str,
-        now: Unix,
-        used: Option<f64>,
-        session: Option<String>,
-    ) {
+    pub(super) fn settle(&mut self, id: &str, now: Unix, used: Option<f64>) {
         let mut active = self.runs.iter_mut().filter(|run| run.is_active());
         if let Some(run) = active.find(|run| run.id == id) {
             run.ended = Some(now);
             run.used = used;
-            run.session = session;
         }
     }
 
-    /// Drop the runs that ended too long ago to matter.
+    /// Drop the runs that ended too long ago to matter, and the oldest ones
+    /// when there are too many. A run of today always stays: the allowance of
+    /// the expensive models is counted from here alone.
     pub(super) fn forget(&mut self, now: Unix) {
         self.runs
             .retain(|run| run.ended.is_none_or(|ended| ended >= now - KEPT_SECS));
         let surplus = self.runs.len().saturating_sub(KEPT_RUNS);
         let mut dropped = 0;
+        // The last hour reaches into yesterday just after midnight.
+        let keep_from = time::day_start(now).min(now - HOUR);
         self.runs.retain(|run| {
-            let drop = dropped < surplus && !run.is_active();
+            let drop = dropped < surplus && run.ended.is_some_and(|ended| ended < keep_from);
             dropped += usize::from(drop);
             !drop
         });

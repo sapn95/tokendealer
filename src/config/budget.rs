@@ -12,6 +12,9 @@ use super::schema::{Pot, Unit};
 /// The models that count as expensive unless a pot says otherwise.
 const DEFAULT_EXPENSIVE: [&str; 2] = ["*opus*", "*fable*"];
 
+/// The longest model name `--model` takes.
+pub(crate) const MAX_MODEL_CHARS: usize = 100;
+
 /// What a pot holds handed-over tasks to. Every amount is in the unit of the
 /// pot's `limit`, credits where it has none. An amount that is left out
 /// follows from what the pot has left; see [`crate::budget`].
@@ -81,6 +84,19 @@ fn covers(globs: &[String], model: &str) -> bool {
     globs.iter().any(|glob| glob::matches(glob, model, true))
 }
 
+/// Whether `model` is spelled like a model name.
+pub(crate) fn is_model_name(model: &str) -> bool {
+    let plain = |c: char| {
+        c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/' | '@' | '[' | ']')
+    };
+    // A name that starts with `-` would be read by the client as a flag.
+    let starts_well = model
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric());
+    starts_well && model.len() <= MAX_MODEL_CHARS && model.chars().all(plain)
+}
+
 impl Pot {
     /// What the pot's amounts are counted in: the unit of its limit, and
     /// credits without one.
@@ -117,6 +133,10 @@ impl Pot {
     /// all, a glob that covers nothing, and a default model that a run would
     /// then be refused for.
     pub(super) fn check_budget(&self) -> Result<()> {
+        let picks = |arg: &&String| *arg == "--model" || arg.starts_with("--model=");
+        if self.args.iter().filter(picks).count() > 1 {
+            return self.invalid("args pick a model more than once; only one can hold");
+        }
         let Some(budget) = &self.budget else {
             return Ok(());
         };
@@ -156,6 +176,9 @@ impl Pot {
         let Some(model) = &budget.default_model else {
             return Ok(());
         };
+        if !is_model_name(model) {
+            return self.invalid("budget.default_model is not a model name");
+        }
         if self.model_in_args().is_some() {
             return self.invalid("budget.default_model is set, but args already picks a model");
         }

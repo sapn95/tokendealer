@@ -145,8 +145,10 @@ pub fn run(world: &World, request: &RunRequest, say: &mut dyn FnMut(&str)) -> Re
             say(&ticket.settle(None));
             Err(error)
         }
+        // The client was not found, or could not be waited for. Whether it
+        // left a session tells which, and what it cost.
         Err(error) => {
-            ticket.give_back();
+            say(&ticket.settle(Some(1)));
             Err(error)
         }
     }

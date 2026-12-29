@@ -127,7 +127,8 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   scan does not read. Its credits show up with the next `tokendealer
   refresh`, which takes the client's own count.
 - The budget of a pot holds for `run` only. A session you start yourself
-  counts towards the day and is never stopped, and a program that starts the
+  counts towards the day and is never stopped. On Kiro that holds for the
+  sessions the log scan reads, and one of the v2 engine is not among them. A program that starts the
   client itself is not held. A `run` that is killed frees its place while its
   client may still be at work. A Copilot client then still has its own limit
   in credits. A Kiro client has none.
@@ -135,8 +136,10 @@ without asking, so the assistant can pin a profile wherever no rule answers.
   a call that is under way is still paid for. Kiro states the cost of a task
   only at its end, so until then its answers are counted and multiplied by the
   usual price of the model. A Kiro session is matched with its run by
-  directory and time. A session you start in the same directory within the
-  same moments can be taken for it.
+  directory and time, and each session counts for one run only. Runs that
+  start together in one directory can get each other's session, which leaves
+  their sum right. A session you start there within the same moments can be
+  taken for a run.
 - The flags of the budget have not been run against the real Copilot. That
   the client takes `--session-id` and `--max-ai-credits`, that it accepts no
   limit below 30, and that one call can go past the limit is taken from its

@@ -1,12 +1,15 @@
-# Builds the program for the six targets of deny.toml when a tag `v*` is
-# pushed, attests where each archive came from, and publishes a release with
-# the archives, .deb and .rpm packages, the install script and their
-# checksums. On a tag, SignPath signs the Windows executables before they are
-# packed, once the repository variable SIGNPATH_ORGANIZATION_ID is set
-# (docs/code-signing.md). The tag must match the version in Cargo.toml, so a release can
-# only show the version its binary reports. Started by hand, it builds and
-# attests the same archives and publishes nothing, to try the workflow before a
-# tag.
+# Builds the program for the six targets of deny.toml for a tag `v*`, attests
+# where each archive came from, and publishes a release with the archives, .deb
+# and .rpm packages, the install script and their checksums. On a tag, SignPath
+# signs the Windows executables before they are packed, once the repository
+# variable SIGNPATH_ORGANIZATION_ID is set (docs/code-signing.md). The tag must
+# match the version in Cargo.toml, so a release can only show the version its
+# binary reports.
+#
+# tag.yml creates the tag and starts this workflow on it with `publish` set. A
+# tag pushed by hand does the same. Started by hand without `publish`, it builds
+# and attests the same archives and publishes nothing, to try the workflow
+# before a release.
 #
 # After the release, the jobs below hand it to the package managers that are
 # pushed to: crates.io, winget, the AUR and Chocolatey. Each needs an account
@@ -19,6 +22,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release; only on a tag
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,7 +38,7 @@ concurrency:
 jobs:
   version:
     name: tag matches Cargo.toml
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -50,7 +58,7 @@ jobs:
   build:
     name: build (${{ matrix.target }})
     needs: version
-    # A run started by hand has no tag to compare and skips that job.
+    # A run that does not publish has no tag to compare and skips that job.
     if: ${{ !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
     # A signing request waits for a person to approve it, for up to an hour.
@@ -93,7 +101,7 @@ jobs:
       # build nobody publishes.
       - name: unsigned
         id: unsigned
-        if: matrix.sign && github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: matrix.sign && needs.version.result == 'success' && vars.SIGNPATH_ORGANIZATION_ID != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unsigned-${{ matrix.target }}
@@ -141,13 +149,13 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           TAG: ${{ github.ref_name }}
-          EVENT: ${{ github.event_name }}
+          COMPARED: ${{ needs.version.result }}
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # A tag that was compared names the release; a run by hand names
+          # A tag that was compared names the release; any other run names
           # its commit, since a branch name may hold a slash.
-          if [ "$EVENT" = push ]; then label="$TAG"; else label="${SHA:0:12}"; fi
+          if [ "$COMPARED" = success ]; then label="$TAG"; else label="${SHA:0:12}"; fi
           name="tokendealer-$label-$TARGET"
           mkdir "$name"
           cp LICENSE README.md "$name/"
@@ -172,9 +180,9 @@ jobs:
   release:
     name: publish
     needs: build
-    # Only a pushed tag publishes; a run started by hand never does, also on
-    # a tag.
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    # Only a tag publishes, and a run started by hand on one only with
+    # `publish`.
+    if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -282,8 +290,27 @@ jobs:
       - name: no token
         if: env.WINGET_TOKEN == ''
         run: echo "::notice::WINGET_TOKEN is not set, so winget is not updated"
-      - name: komac
+      # komac updates a package that is there. Until the first pull request
+      # to microsoft/winget-pkgs is merged there is nothing to update. Only a
+      # 404 says so; any other failure is one.
+      - name: package known to winget
+        id: known
         if: env.WINGET_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          path="repos/microsoft/winget-pkgs/contents/manifests/s/sapn95/tokendealer"
+          if error="$(gh api "$path" --silent 2>&1)"; then
+            echo "known=true" >> "$GITHUB_OUTPUT"
+          elif grep -qF "HTTP 404" <<<"$error"; then
+            echo "::warning::sapn95.tokendealer is not in microsoft/winget-pkgs yet, so winget is not updated"
+          else
+            echo "$error" >&2
+            exit 1
+          fi
+      - name: komac
+        if: steps.known.outputs.known == 'true'
         env:
           KOMAC_VERSION: 2.17.2
           KOMAC_SHA256: b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966
@@ -295,7 +322,7 @@ jobs:
           echo "$KOMAC_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" komac
       - name: submit
-        if: env.WINGET_TOKEN != ''
+        if: steps.known.outputs.known == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
           REPO: ${{ github.repository }}

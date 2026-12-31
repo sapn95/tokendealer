@@ -46,7 +46,8 @@ With Rust 1.100, `make install` builds the program into `~/.local/bin`.
 
 ## How a release reaches each package manager
 
-A tag `v*` runs `.github/workflows/release.yml`. The tag must match the
+A version bump that is merged gets its tag from `.github/workflows/tag.yml`,
+which starts `.github/workflows/release.yml` on it. The tag must match the
 version in `Cargo.toml`. The workflow builds the archives for six targets,
 attests them, and publishes the GitHub release with the archives, the .deb and
 .rpm packages, the install script and the checksums. Then it hands the release
@@ -86,8 +87,8 @@ it is set up in the repository:
 .deb, .rpm and Chocolatey definitions, `scripts/aur.sh` writes the AUR
 `PKGBUILD`.
 
-Started by hand, the workflow builds and attests the same archives and
-publishes nothing. That is how to try it before a tag.
+Started by hand without `publish`, the workflow builds and attests the same
+archives and publishes nothing. That is how to try it before a release.
 
 ## Setting up
 

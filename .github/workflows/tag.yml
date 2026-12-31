@@ -1,0 +1,55 @@
+# Releases a version once its bump is on main: when Cargo.toml names a version
+# that has no tag, this creates the tag `v<version>` on that commit and starts
+# release.yml on it. Merging the pull request that raises the version is all a
+# release takes.
+#
+# A tag created with GITHUB_TOKEN starts no workflow, so release.yml is
+# dispatched here. It is not chained with `workflow_run` or called as a
+# reusable workflow, because crates.io trusts release.yml itself.
+name: tag
+
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: tag a new version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # to create the tag
+      actions: write # to start release.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')"
+          tag="v$version"
+          # Every ref that starts with the name, so that an API error fails
+          # the job instead of reading as "no such tag".
+          refs="$(gh api "repos/$REPO/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          if grep -qxF "refs/tags/$tag" <<<"$refs"; then
+            echo "$tag exists, nothing to release"
+            exit 0
+          fi
+          gh api "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$SHA" --silent
+          gh workflow run release.yml --repo "$REPO" --ref "$tag" -f publish=true
+          echo "::notice::tagged $tag and started its release"

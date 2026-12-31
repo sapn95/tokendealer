@@ -80,10 +80,14 @@ rule is kept by reading.
 ## Releases
 
 Release notes are on the
-[Releases](https://github.com/sapn95/tokendealer/releases) page. A tag `v*`
-that matches the version in `Cargo.toml` builds and publishes a release
-(`.github/workflows/release.yml`). How a release reaches each package manager
-is in [install.md](install.md).
+[Releases](https://github.com/sapn95/tokendealer/releases) page. To
+release, merge a pull request that raises the version in `Cargo.toml`.
+`.github/workflows/tag.yml` then creates the tag `v<version>` and starts
+`.github/workflows/release.yml`, which builds and publishes the release. How a
+release reaches each package manager is in [install.md](install.md).
+
+If the tag is there and the release did not start, start it with
+`gh workflow run release.yml --ref v<version> -f publish=true`.
 
 ## Decision records
 

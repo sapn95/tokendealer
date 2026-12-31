@@ -20,6 +20,7 @@ include = [
     "/examples/project.toml",
     "/docs/adr/**",
     "/README.md",
+    "/PRIVACY.md",
     "/SECURITY.md",
     "/LICENSE",
     "/Cargo.lock",

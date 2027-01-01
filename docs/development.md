@@ -59,9 +59,9 @@ not need every time.
 | `coverage` | `cargo llvm-cov`, failing below 95% of the lines |
 | `test` | `cargo test --locked --no-fail-fast` on Linux, macOS and Windows, and a `cargo check` for the other architecture of each |
 
-`mutants.yml` runs `cargo mutants` every Monday in eight shards. It blocks
-nothing; a surviving mutant in its report points at a test that checks less
-than it seems to.
+`mutants.yml` runs `cargo mutants` every Monday, split into shards. It blocks
+nothing; a surviving mutant in the summary of the run points at a test that
+checks less than it seems to. A red shard did not get through its mutants.
 
 ## Invented names
 

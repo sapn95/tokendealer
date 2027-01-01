@@ -2,7 +2,10 @@
 # (a `<` for a `<=`, a return value for a default) and expects some test to
 # fail each time. A mutant that survives points at a test that checks less
 # than it seems to. It takes far too long for every pull request, so it runs
-# once a week and on demand, in eight shards, and blocks nothing.
+# once a week and on demand, in shards, and blocks nothing.
+#
+# A surviving mutant is a finding, not a failure: it goes into the summary of
+# the run. A job is red when it did not get through its mutants.
 name: mutants
 
 on:
@@ -19,13 +22,20 @@ concurrency:
 
 jobs:
   mutants:
-    name: mutants (${{ matrix.shard }}/8)
+    name: mutants (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      # The account has 20 jobs at a time; the rest stays free for the CI of
+      # the other repositories.
+      max-parallel: 16
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        # About 5000 mutants at 20 to 25 seconds each: 155 a shard is an hour.
+        shard: [
+          0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+          16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+        ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -38,7 +48,38 @@ jobs:
       - name: cargo mutants
         env:
           SHARD: ${{ matrix.shard }}
-        run: cargo mutants --cargo-arg=--locked --shard "$SHARD/8" --no-shuffle
+          SHARDS: ${{ strategy.job-total }}
+          # Nobody debugs a mutant, and the build is half of the time.
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          # A mutant can turn a loop that fills a vector into an endless one.
+          # Without a limit it takes all the memory long before its timeout,
+          # and the runner goes down with it. With one, only the test dies.
+          ulimit -v $((6 * 1024 * 1024))
+          code=0
+          cargo mutants --cargo-arg=--locked --shard "$SHARD/$SHARDS" --no-shuffle || code=$?
+          # 2: some mutants survived. 3: some ran into the timeout. Both mean
+          # that every mutant of the shard was tried.
+          case "$code" in
+            0 | 2 | 3) ;;
+            *) exit "$code" ;;
+          esac
+          {
+            echo "### Shard $SHARD of $SHARDS"
+            echo
+            echo "| caught | survived | timed out | did not build |"
+            echo "| --- | --- | --- | --- |"
+            for outcome in caught missed timeout unviable; do
+              printf '| %s ' "$(wc -l < "mutants.out/$outcome.txt")"
+            done
+            echo "|"
+            if [ -s mutants.out/missed.txt ]; then
+              echo
+              echo "Survived:"
+              echo
+              sed 's/^/    /' mutants.out/missed.txt
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
